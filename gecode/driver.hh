@@ -41,6 +41,7 @@
 #endif
 
 #include <memory>
+#include <type_traits>
 
 /*
  * Configure linking
@@ -85,24 +86,26 @@ namespace Gecode {
      * \brief Different modes for executing scripts
      * \ingroup TaskDriverCmd
      */
-    enum ScriptMode {
+    enum class ScriptMode {
         SM_SOLUTION, ///< Print solution and some statistics
         SM_TIME,     ///< Measure average runtime
         SM_STAT,     ///< Print statistics for script
         SM_GIST,     ///< Run script in Gist
     };
+    using enum ScriptMode;
 
     /**
      * \brief Different modes for restart-based search
      * \ingroup TaskDriverCmd
      */
-    enum RestartMode {
+    enum class RestartMode {
         RM_NONE,     ///< No restarts
         RM_CONSTANT, ///< Restart with constant sequence
         RM_LINEAR,   ///< Restart with linear sequence
         RM_LUBY,     ///< Restart with Luby sequence
         RM_GEOMETRIC ///< Restart with geometric sequence
     };
+    using enum RestartMode;
 
     class BaseOptions;
 
@@ -235,6 +238,25 @@ namespace Gecode {
             void help(void) override;
             /// Destructor
             ~StringOption(void) override;
+        };
+
+        /**
+         * \brief String-valued option whose values are enumerators of \a E
+         *
+         * Each value of \a E must fit in an int.
+         */
+        template <class E>
+            requires std::is_enum_v<E>
+        class EnumOption : public StringOption {
+        public:
+            /// Initialize for option \a o and explanation \a e and default value \a v
+            EnumOption(const char* o, const char* e, E v);
+            /// Set default value to \a v
+            void value(E v);
+            /// Return current option value
+            E value(void) const;
+            /// Add option value for value \a v, string \a o, and help text \a h
+            void add(E v, const char* o, const char* h = nullptr);
         };
 
         /**
@@ -490,7 +512,7 @@ namespace Gecode {
         Driver::DoubleOption _time;                   ///< Cutoff for time
         Driver::UnsignedIntOption _assets;            ///< Number of assets in a portfolio
         Driver::UnsignedIntOption _slice;             ///< Size of a portfolio slice
-        Driver::StringOption _restart;                ///< Restart method option
+        Driver::EnumOption<RestartMode> _restart;     ///< Restart method option
         Driver::DoubleOption _r_base;                 ///< Restart base
         Driver::UnsignedIntOption _r_scale;           ///< Restart scale factor
         Driver::UnsignedLongLongIntOption _r_limit;   ///< Cutoff for number of restarts
@@ -506,7 +528,7 @@ namespace Gecode {
 
         /// \name Execution options
         //@{
-        Driver::StringOption _mode;            ///< Script mode to run
+        Driver::EnumOption<ScriptMode> _mode;  ///< Script mode to run
         Driver::UnsignedIntOption _samples;    ///< How many samples
         Driver::UnsignedIntOption _iterations; ///< How many iterations per sample
         Driver::BoolOption _print_last;        ///< Print only last solution found

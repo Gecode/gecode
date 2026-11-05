@@ -225,11 +225,11 @@ namespace Gecode { namespace FlatZinc {
         Gecode::Driver::UnsignedLongLongIntOption _node; ///< Cutoff for number of nodes
         Gecode::Driver::UnsignedLongLongIntOption _fail; ///< Cutoff for number of failures
         Gecode::Driver::DoubleOption _time;              ///< Cutoff for time
-        Gecode::Driver::DoubleOption _time_limit;   ///< Cutoff for time (for compatibility with flatzinc command line)
-        Gecode::Driver::RandomOption _seed;         ///< Random seed or state
-        Gecode::Driver::StringOption _restart;      ///< Restart method option
-        Gecode::Driver::DoubleOption _r_base;       ///< Restart base
-        Gecode::Driver::UnsignedIntOption _r_scale; ///< Restart scale factor
+        Gecode::Driver::DoubleOption _time_limit; ///< Cutoff for time (for compatibility with flatzinc command line)
+        Gecode::Driver::RandomOption _seed;       ///< Random seed or state
+        Gecode::Driver::EnumOption<RestartMode> _restart;   ///< Restart method option
+        Gecode::Driver::DoubleOption _r_base;               ///< Restart base
+        Gecode::Driver::UnsignedIntOption _r_scale;         ///< Restart scale factor
         Gecode::Driver::UnsignedLongLongIntOption _r_limit; ///< Cutoff for number of restarts
         Gecode::Driver::BoolOption _nogoods;                ///< Whether to use no-goods
         Gecode::Driver::UnsignedIntOption _nogoods_limit;   ///< Depth limit for extracting no-goods
@@ -239,9 +239,9 @@ namespace Gecode { namespace FlatZinc {
 
         /// \name Execution options
         //@{
-        Gecode::Driver::StringOption _mode;        ///< Script mode to run
-        Gecode::Driver::BoolOption _stat;          ///< Emit statistics
-        Gecode::Driver::StringValueOption _output; ///< Output file
+        Gecode::Driver::EnumOption<Gecode::ScriptMode> _mode; ///< Script mode to run
+        Gecode::Driver::BoolOption _stat;                     ///< Emit statistics
+        Gecode::Driver::StringValueOption _output;            ///< Output file
 
 #ifdef GECODE_HAS_CPPROFILER
         Gecode::Driver::ProfilerOption _profiler; ///< Use this execution id for the CP-profiler
@@ -323,7 +323,7 @@ namespace Gecode { namespace FlatZinc {
             if (_time_limit.value()) {
                 _time.value(_time_limit.value());
             }
-            if (_stat.value() && (_mode.value() == Gecode::SM_SOLUTION))
+            if (_stat.value() && (mode() == Gecode::SM_SOLUTION))
                 _mode.value(Gecode::SM_STAT);
         }
 
@@ -387,7 +387,7 @@ namespace Gecode { namespace FlatZinc {
 
         Gecode::ScriptMode
         mode(void) const {
-            return static_cast<Gecode::ScriptMode>(_mode.value());
+            return _mode.value();
         }
 
         double
@@ -396,7 +396,7 @@ namespace Gecode { namespace FlatZinc {
         }
         RestartMode
         restart(void) const {
-            return static_cast<RestartMode>(_restart.value());
+            return _restart.value();
         }
         void
         restart(RestartMode rm) {
@@ -491,11 +491,12 @@ namespace Gecode { namespace FlatZinc {
      */
     class GECODE_FLATZINC_EXPORT FlatZincSpace : public Space {
     public:
-        enum Meth {
+        enum class Meth {
             SAT, //< Solve as satisfaction problem
             MIN, //< Solve as minimization problem
             MAX  //< Solve as maximization problem
         };
+        using enum Meth;
 
     protected:
         /// Initialisation data (only used for posting constraints)
