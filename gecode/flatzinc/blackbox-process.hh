@@ -27,12 +27,12 @@ namespace Gecode { namespace FlatZinc {
     class BlackBoxProcessSession {
     protected:
         std::thread::id owner;
-        BlackBoxProcessSession(void) : owner(std::this_thread::get_id()) {}
+        BlackBoxProcessSession() : owner(std::this_thread::get_id()) {}
 
     public:
-        virtual ~BlackBoxProcessSession(void) = default;
+        virtual ~BlackBoxProcessSession() = default;
         bool
-        owned_by_current_thread(void) const {
+        owned_by_current_thread() const {
             return owner == std::this_thread::get_id();
         }
         virtual std::string exchange(const std::string& request) = 0;
