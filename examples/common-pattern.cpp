@@ -46,8 +46,8 @@ protected:
     Driver::StringValueOption _file;
     Driver::StringValueOption _support;
     Driver::StringValueOption _required;
-    Driver::StringOption _format;
-    Driver::StringOption _language;
+    Driver::EnumOption<PatternMining::Format> _format;
+    Driver::EnumOption<PatternMining::Language> _language;
     Driver::UnsignedIntOption _min_length;
     Driver::BoolOption _motif;
     std::unique_ptr<PatternMining::Database> input;
@@ -60,19 +60,19 @@ public:
           _file("file", "sequence database; one sequence per line", ""),
           _support("support", "minimum supporting sequences, as a percentage", "100"),
           _required("required", "items that must occur, comma-separated letters or IDs", ""),
-          _format("format", "database format", static_cast<int>(PatternMining::Format::LETTERS)),
-          _language("language", "pattern language", static_cast<int>(PatternMining::Language::DEFAULT)),
+          _format("format", "database format", PatternMining::Format::LETTERS),
+          _language("language", "pattern language", PatternMining::Language::DEFAULT),
           _min_length("min-length", "minimum pattern length", 1),
           _motif("motif", "default language starts with A and ends with C", true), threshold(0) {
-        _format.add(static_cast<int>(PatternMining::Format::LETTERS), "letters");
-        _format.add(static_cast<int>(PatternMining::Format::INTEGERS), "integers");
-        _format.add(static_cast<int>(PatternMining::Format::SPMF), "spmf");
-        _language.add(static_cast<int>(PatternMining::Language::DEFAULT), "default", "use -motif");
-        _language.add(static_cast<int>(PatternMining::Language::NONE), "none");
-        _language.add(static_cast<int>(PatternMining::Language::MOTIF), "motif");
-        _language.add(static_cast<int>(PatternMining::Language::RE10), "re10");
-        _language.add(static_cast<int>(PatternMining::Language::RE14), "re14");
-        _language.add(static_cast<int>(PatternMining::Language::RE2), "re2");
+        _format.add(PatternMining::Format::LETTERS, "letters");
+        _format.add(PatternMining::Format::INTEGERS, "integers");
+        _format.add(PatternMining::Format::SPMF, "spmf");
+        _language.add(PatternMining::Language::DEFAULT, "default", "use -motif");
+        _language.add(PatternMining::Language::NONE, "none");
+        _language.add(PatternMining::Language::MOTIF, "motif");
+        _language.add(PatternMining::Language::RE10, "re10");
+        _language.add(PatternMining::Language::RE14, "re14");
+        _language.add(PatternMining::Language::RE2, "re2");
         add(_sequences);
         add(_file);
         add(_format);
@@ -140,7 +140,7 @@ public:
     }
     PatternMining::Format
     format(void) const {
-        return static_cast<PatternMining::Format>(_format.value());
+        return _format.value();
     }
     bool
     letters(void) const {
@@ -148,7 +148,7 @@ public:
     }
     PatternMining::Language
     language(void) const {
-        const auto selected = static_cast<PatternMining::Language>(_language.value());
+        const auto selected = _language.value();
         if (selected == PatternMining::Language::DEFAULT)
             return _motif.value() ? PatternMining::Language::MOTIF : PatternMining::Language::NONE;
         return selected;

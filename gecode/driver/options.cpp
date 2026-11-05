@@ -391,8 +391,8 @@ namespace Gecode {
         int
         IplOption::parse(int argc, char* argv[]) {
             if (char* a = argument(argc, argv)) {
-                int b = IPL_DEF;
-                int m = IPL_DEF;
+                IntPropLevel b = IPL_DEF;
+                IntPropLevel m = IPL_DEF;
                 do {
                     // Search for a comma
                     char* c = a;
@@ -426,7 +426,7 @@ namespace Gecode {
 
                 } while (*a != 0);
 
-                cur = static_cast<IntPropLevel>(b | m);
+                cur = b | m;
                 return 2;
             }
             return 0;
@@ -455,9 +455,9 @@ namespace Gecode {
             if ((cur & IPL_FULL) == IPL_FULL)
                 cerr << ",full";
             else {
-                if (cur & IPL_BASIC)
+                if ((cur & IPL_BASIC) != IPL_DEF)
                     cerr << ",basic";
-                if (cur & IPL_ADVANCED)
+                if ((cur & IPL_ADVANCED) != IPL_DEF)
                     cerr << ",advanced";
             }
             cerr << '\n' << "\t\t" << exp << '\n' << std::flush;

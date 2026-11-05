@@ -62,6 +62,32 @@ namespace Gecode {
         }
 
         /*
+         * Enumeration option
+         *
+         */
+        template <class E>
+            requires std::is_enum_v<E>
+        inline EnumOption<E>::EnumOption(const char* o, const char* e, E v) : StringOption(o, e, static_cast<int>(v)) {}
+        template <class E>
+            requires std::is_enum_v<E>
+        inline void
+        EnumOption<E>::value(E v) {
+            StringOption::value(static_cast<int>(v));
+        }
+        template <class E>
+            requires std::is_enum_v<E>
+        inline E
+        EnumOption<E>::value(void) const {
+            return static_cast<E>(StringOption::value());
+        }
+        template <class E>
+            requires std::is_enum_v<E>
+        inline void
+        EnumOption<E>::add(E v, const char* o, const char* h) {
+            StringOption::add(static_cast<int>(v), o, h);
+        }
+
+        /*
          * Integer option
          *
          */
@@ -419,7 +445,7 @@ namespace Gecode {
     }
     inline RestartMode
     Options::restart(void) const {
-        return static_cast<RestartMode>(_restart.value());
+        return _restart.value();
     }
 
     inline void
@@ -495,7 +521,7 @@ namespace Gecode {
     }
     inline ScriptMode
     Options::mode(void) const {
-        return static_cast<ScriptMode>(_mode.value());
+        return _mode.value();
     }
 
     inline void
