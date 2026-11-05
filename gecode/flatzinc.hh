@@ -261,7 +261,7 @@ namespace Gecode { namespace FlatZinc {
               _fail("fail", "failure cutoff (0 = none, solution mode)"),
               _time("time", "time (in ms) cutoff (0 = none, solution mode)"),
               _time_limit("t", "time (in ms) cutoff (0 = none, solution mode)"), _seed("r", "random seed", 0),
-              _restart("restart", "restart sequence type", RM_NONE),
+              _restart("restart", "restart sequence type", RESTART_NONE),
               _r_base("restart-base", "base for geometric restart sequence", 1.5),
               _r_scale("restart-scale", "scale factor for restart sequence", 250),
               _r_limit("restart-limit", "restart cutoff (0 = none, solution mode)"),
@@ -278,13 +278,13 @@ namespace Gecode { namespace FlatZinc {
 #endif
         {
             _mode.add(Gecode::SM_SOLUTION, "solution");
-            _mode.add(Gecode::SM_STAT, "stat");
+            _mode.add(Gecode::SM_STATISTICS, "stat");
             _mode.add(Gecode::SM_GIST, "gist");
-            _restart.add(RM_NONE, "none");
-            _restart.add(RM_CONSTANT, "constant");
-            _restart.add(RM_LINEAR, "linear");
-            _restart.add(RM_LUBY, "luby");
-            _restart.add(RM_GEOMETRIC, "geometric");
+            _restart.add(RESTART_NONE, "none");
+            _restart.add(RESTART_CONSTANT, "constant");
+            _restart.add(RESTART_LINEAR, "linear");
+            _restart.add(RESTART_LUBY, "luby");
+            _restart.add(RESTART_GEOMETRIC, "geometric");
 
             add(_solutions);
             add(_threads);
@@ -324,7 +324,7 @@ namespace Gecode { namespace FlatZinc {
                 _time.value(_time_limit.value());
             }
             if (_stat.value() && (mode() == Gecode::SM_SOLUTION))
-                _mode.value(Gecode::SM_STAT);
+                _mode.value(Gecode::SM_STATISTICS);
         }
 
         void
