@@ -741,7 +741,7 @@ namespace Gecode {
           _time("time", "time (in ms) cutoff (0 = none, solution mode)"),
           _assets("assets", "#portfolio assets (#engines)", 0),
           _slice("slice", "portfolio slice (in #failures)", Search::Config::slice),
-          _restart("restart", "restart sequence type", RM_NONE),
+          _restart("restart", "restart sequence type", RESTART_NONE),
           _r_base("restart-base", "base for geometric restart sequence", Search::Config::base),
           _r_scale("restart-scale", "scale factor for restart sequence", Search::Config::slice),
           _r_limit("restart-limit", "restart cutoff (0 = none, solution mode)"),
@@ -774,14 +774,14 @@ namespace Gecode {
 
         _mode.add(SM_SOLUTION, "solution");
         _mode.add(SM_TIME, "time");
-        _mode.add(SM_STAT, "stat");
+        _mode.add(SM_STATISTICS, "stat");
         _mode.add(SM_GIST, "gist");
 
-        _restart.add(RM_NONE, "none");
-        _restart.add(RM_CONSTANT, "constant");
-        _restart.add(RM_LINEAR, "linear");
-        _restart.add(RM_LUBY, "luby");
-        _restart.add(RM_GEOMETRIC, "geometric");
+        _restart.add(RESTART_NONE, "none");
+        _restart.add(RESTART_CONSTANT, "constant");
+        _restart.add(RESTART_LINEAR, "linear");
+        _restart.add(RESTART_LUBY, "luby");
+        _restart.add(RESTART_GEOMETRIC, "geometric");
 
         add(_model);
         add(_symmetry);
