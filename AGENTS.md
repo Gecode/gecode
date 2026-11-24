@@ -48,6 +48,16 @@ when that is clearer. Gecode builds as C++23.
 Add abstractions only when they solve a concrete maintenance or correctness
 problem.
 
+Gecode code uses `down_cast` where the author knows the dynamic type of an
+object passed through a base class, such as the space passed to
+`Space::constrain` and `Space::compare`, the choice passed to
+`Brancher::commit`, and the advisor passed to `Propagator::advise`. It asserts
+the type in debug builds. These casts, and existing `static_cast`s at such
+sites, are deliberate: do not replace them with `dynamic_cast` and an error
+path, and do not report them as unchecked casts.
+`Space::clone()` returns the static type of the cloned space, so cloning a
+model needs no cast.
+
 ## Implementing propagators, branchers, and engines
 
 Propagators:
