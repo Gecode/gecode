@@ -1,0 +1,257 @@
+name: Release matrix
+
+# Broader checks for release preparation, or whenever wanted: the standard
+# test suite, plus the platforms and build variants that per-PR CI leaves out.
+# It runs on release candidate branches, on pull requests that change it, and
+# on demand:
+#   gh workflow run release-matrix.yml --repo Gecode/gecode --ref <branch>
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'release/**'
+  pull_request:
+    paths:
+      - .github/workflows/release-matrix.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  # CI runs only the small check set. This runs every standard test, including
+  # FlatZinc, with experimental APIs enabled.
+  standard-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      CC: gcc-14
+      CXX: g++-14
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    - name: Install build deps
+      shell: bash
+      run: |
+        # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
+        sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        sudo apt-get update
+        sudo apt-get install -y g++-14 libgmp-dev libmpfr-dev ninja-build
+
+    - name: Configure CMake
+      shell: bash
+      run: >
+        cmake -S "$GITHUB_WORKSPACE" -B "$GITHUB_WORKSPACE/build" -G Ninja
+        "-DCMAKE_BUILD_TYPE=$BUILD_TYPE"
+        -DGECODE_ENABLE_EXPERIMENTAL=ON
+
+    - name: Build tests
+      shell: bash
+      run: >
+        cmake --build "$GITHUB_WORKSPACE/build"
+        --target gecode-test gecode-test-blackbox-exec gecode-test-blackbox-dll
+
+    - name: Standard test suite
+      shell: bash
+      # check-standard runs one test at a time; -threads 0 uses every core, as check does.
+      run: |
+        build="$GITHUB_WORKSPACE/build"
+        GECODE_TEST_BLACKBOX_EXEC="$build/bin/gecode-test-blackbox-exec" \
+        GECODE_TEST_BLACKBOX_DLL="$(find "$build" -name 'libgecode-test-blackbox-dll.so' -print -quit)" \
+        GECODE_TEST_BLACKBOX_LOG="$build/gecode-test-blackbox" \
+          "$build/bin/gecode-test" -tag standard -threads 0
+
+  build-macos:
+    runs-on: macos-15
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    - name: Configure CMake
+      shell: bash
+      run: cmake -S "$GITHUB_WORKSPACE" -B "$GITHUB_WORKSPACE/build" "-DCMAKE_BUILD_TYPE=$BUILD_TYPE"
+
+    - name: Build
+      shell: bash
+      run: cmake --build "$GITHUB_WORKSPACE/build" --parallel 3
+
+    - name: Check
+      shell: bash
+      run: cmake --build "$GITHUB_WORKSPACE/build" --target check
+
+    - name: Install CMake package
+      shell: bash
+      run: cmake --install "$GITHUB_WORKSPACE/build" --prefix "$GITHUB_WORKSPACE/install"
+
+    - name: Consumer smoke tests
+      shell: bash
+      run: >
+        bash .github/ci/cmake-consumer-smoke.sh
+        "$GITHUB_WORKSPACE/install" "$GITHUB_WORKSPACE/install/include" core
+
+    - name: Package version checks
+      shell: bash
+      run: bash .github/ci/cmake-package-version-checks.sh "$GITHUB_WORKSPACE/install"
+
+  build-windows-static:
+    runs-on: windows-2022
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    # Experimental APIs follow the shared build in CI, so this build leaves them out.
+    - name: Configure CMake
+      shell: pwsh
+      run: >
+        cmake -S "${{ github.workspace }}" -B "${{ github.workspace }}\\build"
+        -G "Visual Studio 17 2022" -A x64
+        -DGECODE_ENABLE_QT=OFF
+        -DGECODE_ENABLE_GIST=OFF
+        -DGECODE_ENABLE_MPFR=OFF
+        -DGECODE_BUILD_SHARED=OFF
+        -DGECODE_BUILD_STATIC=ON
+
+    - name: Build
+      shell: pwsh
+      run: cmake --build "${{ github.workspace }}\\build" --config ${{ env.BUILD_TYPE }}
+
+    - name: Check
+      shell: pwsh
+      run: cmake --build "${{ github.workspace }}\\build" --config ${{ env.BUILD_TYPE }} --target check
+
+    - name: Install CMake package
+      shell: pwsh
+      run: cmake --install "${{ github.workspace }}\\build" --config ${{ env.BUILD_TYPE }} --prefix "${{ github.workspace }}\\install"
+
+    - name: Consumer smoke tests
+      shell: pwsh
+      run: .\.github\ci\cmake-consumer-smoke.ps1 "${{ github.workspace }}\install"
+
+    - name: Installed test-library consumer
+      shell: pwsh
+      run: |
+        $prefix = "${{ github.workspace }}\install"
+        $build = "$env:RUNNER_TEMP\test-library-consumer"
+        cmake -S test/package/public-test-component -B $build "-DCMAKE_PREFIX_PATH=$prefix"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cmake --build $build --config $env:BUILD_TYPE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $env:PATH = "$prefix\bin;$env:PATH"
+        ctest --test-dir $build -C $env:BUILD_TYPE --output-on-failure
+
+  build-windows-vcpkg:
+    runs-on: windows-2022
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    - name: Cache vcpkg binary packages
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}\vcpkg-binary-cache
+        key: vcpkg-${{ runner.os }}-x64-windows-37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00-${{ hashFiles('vcpkg.json') }}
+        restore-keys: |
+          vcpkg-${{ runner.os }}-x64-windows-37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00-
+
+    - name: Setup vcpkg
+      shell: pwsh
+      run: |
+        $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
+        $vcpkgBinaryCache = Join-Path $env:RUNNER_TEMP "vcpkg-binary-cache"
+        New-Item -ItemType Directory -Force -Path $vcpkgBinaryCache | Out-Null
+        git clone https://github.com/microsoft/vcpkg $vcpkgRoot
+        git -C $vcpkgRoot checkout 37bb045f3c7a747d3e5d1c13b6fe6a0aec4b5d00
+        & (Join-Path $vcpkgRoot "bootstrap-vcpkg.bat") -disableMetrics
+        "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        "VCPKG_DEFAULT_BINARY_CACHE=$vcpkgBinaryCache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Configure CMake (preset)
+      shell: pwsh
+      run: cmake --preset vs2022-vcpkg
+
+    - name: Build
+      shell: pwsh
+      run: cmake --build --preset vs2022-vcpkg-release
+
+    - name: Check
+      shell: pwsh
+      run: cmake --build --preset vs2022-vcpkg-check
+
+    - name: Install CMake package
+      shell: pwsh
+      run: cmake --install "${{ github.workspace }}\\build\\vs2022-vcpkg" --config ${{ env.BUILD_TYPE }} --prefix "${{ github.workspace }}\\install-vcpkg"
+
+    - name: Consumer smoke tests
+      shell: pwsh
+      run: .\.github\ci\cmake-consumer-smoke-vcpkg.ps1 "${{ github.workspace }}\install-vcpkg"
+
+  build-windows-msys2:
+    runs-on: windows-2022
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Setup MSYS2
+      uses: msys2/setup-msys2@e9898307ac31d1a803454791be09ab9973336e1c
+      with:
+        msystem: UCRT64
+        update: true
+        install: >-
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-ninja
+
+    - name: Configure CMake
+      shell: msys2 {0}
+      run: |
+        workspace=$(cygpath -u "$GITHUB_WORKSPACE")
+        cmake -S "$workspace" -B "$workspace/build-msys2" -G Ninja \
+          -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+          -DGECODE_ENABLE_QT=OFF \
+          -DGECODE_ENABLE_GIST=OFF \
+          -DGECODE_ENABLE_MPFR=OFF \
+          -DGECODE_BUILD_SHARED=OFF \
+          -DGECODE_BUILD_STATIC=ON \
+          -DGECODE_ENABLE_EXPERIMENTAL=ON \
+          -DGECODE_ENABLE_EXAMPLES=OFF \
+          -DGECODE_ENABLE_FLATZINC=OFF
+
+    - name: Build and install static package
+      shell: msys2 {0}
+      run: |
+        workspace=$(cygpath -u "$GITHUB_WORKSPACE")
+        cmake --build "$workspace/build-msys2"
+        cmake --install "$workspace/build-msys2" --prefix "$workspace/install-msys2"
+
+    - name: Static package consumer smoke
+      shell: msys2 {0}
+      run: |
+        workspace=$(cygpath -u "$GITHUB_WORKSPACE")
+        bash "$workspace/.github/ci/cmake-consumer-smoke-msys2.sh" "$workspace/install-msys2"
