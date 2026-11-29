@@ -506,7 +506,7 @@ failed iteration.
 
 [RELEASE]
 Version: 6.6.1
-Date: unreleased
+Date: 2026-11-29
 [DESCRIPTION]
 This release fixes the FlatZinc blackbox_exec backend, which started a new
 external process for every propagation and never closed the old ones. Long
