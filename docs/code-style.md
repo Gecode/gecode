@@ -1,141 +1,155 @@
 # Code style
 
-Use clang-format **22** for first-party C and C++ sources. `.clang-format`
-defines the exact formatting; `.editorconfig` supplies the matching editor
-defaults.
+First-party C and C++ sources are formatted with clang-format **22** according
+to `.clang-format`; `.editorconfig` supplies the matching editor defaults.
 
 ## Formatting
 
-C++ uses four-space indentation and a 120-column limit. Braces stay on the
-opening line, namespace bodies remain indented, and pointer and reference
-markers bind to the type. Function definitions retain a separate
-return-type line. Include order and comment wrapping are preserved. Comment
-indentation follows the surrounding code, including copyright notices and
-Doxygen text.
+C++ uses four-space indentation and a 120-column line limit, with opening
+braces on the same line, indented namespace bodies, pointer and reference
+markers bound to the type, and a separate return-type line on function
+definitions. Include order and comment wrapping are preserved; comment
+indentation follows the surrounding code, including copyright headers and
+Doxygen blocks. Four-space indentation separates nested control flow, and 120
+columns leaves room for namespace-qualified calls, templates, and scheduling
+expressions without awkward wrapping.
 
-Four spaces distinguish nested control flow. The 120-column limit leaves room
-for namespace-qualified calls, templates, and generated scheduling expressions.
-A comparison across six representative files produced 9,411 lines at 100 columns
-and 9,299 at 120, versus 9,665 at 80. Only 146 additional lines exceeded 100
-columns at 120, so the wider limit mainly avoids awkward wrapping. Continuation
-indentation stays at four spaces; comments retain their existing wrapping.
+Python uses four spaces; CMake and YAML use two. Keep editor settings in
+`.editorconfig` rather than per-file indentation comments.
 
-Python uses four spaces; CMake and YAML use two. Editor settings belong in
-`.editorconfig` rather than per-file indentation headers.
+### Generated files
 
-## Generated files
+The variable-header generator formats its output with clang-format 22 (via
+`CLANG_FORMAT`, `clang-format-22`, or `clang-format` on `PATH`); ordinary builds
+use the checked-in headers and need no LLVM tools. Edit generator inputs and
+regenerate rather than editing checked-in outputs by hand.
 
-The variable-header generator formats its output with clang-format 22. Set
-`CLANG_FORMAT` to its executable, or put `clang-format-22` or `clang-format`
-on `PATH`. Builds using the checked-in headers do not require this tool.
-Apply changes to the generator or its inputs, regenerate the outputs, and
-check freshness. Formatting the checked-in outputs alone would make the next
-regeneration undo the change.
-
-The generated FlatZinc parser and lexer retain Bison and Flex formatting;
-their upstream scaffolding is excluded from clang-format. Regenerate these
-files from `.yxx` and `.lxx` inputs rather than editing the output by hand.
+The generated FlatZinc parser and lexer keep Bison and Flex formatting and are
+excluded from clang-format; edit their `.yxx` and `.lxx` inputs instead.
 
 ## Naming
 
-Functions, variables, and members use `snake_case`. Types retain `PascalCase`
-and macros `UPPER_CASE`. Enum constants use `UPPER_CASE` or `PascalCase`:
-existing constants keep their case, and a new enum uses `PascalCase`, as in
-`EndReason::Limit`, unless `UPPER_CASE` suits it better. Existing private-member
-leading or trailing underscores are accepted when the name itself is snake_case.
+- Functions, variables, parameters, and members use `snake_case`. Existing
+  leading or trailing underscores on private members are fine when the stem is
+  `snake_case`.
+- Types use `PascalCase`; macros use `UPPER_CASE`. `forceinline` stays
+  lowercase so it reads like `inline`.
+- Constants and functions that stand for constant values (`ME_INT_VAL`,
+  `PC_INT_DOM`, `ES_SUBSUMED`, `INT_VAR_SIZE_MIN()`) may use `UPPER_CASE`.
+- Enum constants use `PascalCase` in new scoped enums (e.g.,
+  `EndReason::Limit`), or `UPPER_CASE` in converted legacy enums.
+- Separate words clearly; a casing linter cannot catch run-together names such
+  as `dfsengine` or `modeventdelta`.
+- External interfaces (Qt overrides, parser tokens, protocol strings) keep the
+  spellings their APIs require.
 
-Constants may use `UPPER_CASE`, and so may functions that stand for constant
-values. Modification events and propagation conditions (`ME_INT_VAL`,
-`PC_INT_DOM`), propagator status helpers (`ES_SUBSUMED`, `ES_FIX_PARTIAL`),
-and branching selectors (`INT_VAR_SIZE_MIN()`, `INT_VAL_MIN()`) belong to the
-same vocabulary as the enum constants they appear with, such as `ES_FIX` and
-`IRT_EQ`, and keep their spelling.
-Names should separate words and describe their purpose. A casing check cannot
-identify word boundaries in names such as `dfsengine` and `modeventdelta`;
-those require explicit review.
+For the Gecode 6 to 7 API renames, see
+[Gecode 7 migration notes](gecode-7-migration.md).
 
-Representative API changes include:
+## C++ conventions
 
-| Previous spelling | Current spelling |
-|---|---|
-| `IRT_LE`, `FRT_LE`, `SRT_LE` | `IRT_LT`, `FRT_LT`, `SRT_LT` |
-| `RM_NONE`, `RM_CONSTANT`, `RM_LINEAR`, `RM_LUBY`, `RM_GEOMETRIC` | `RESTART_NONE`, `RESTART_CONSTANT`, `RESTART_LINEAR`, `RESTART_LUBY`, `RESTART_GEOMETRIC` |
-| `RM_PMI` | `RM_RIMP` |
-| `TT_FIXP`, `TT_FIXS`, `TT_FIXE` | `TT_FIXED_PROCESSING`, `TT_FIXED_START`, `TT_FIXED_END` |
-| `SRT_DISJ`, `SRT_CMPL` | `SRT_DISJOINT`, `SRT_COMPLEMENT` |
-| `SOT_DUNION`, `SOT_INTER` | `SOT_DISJOINT_UNION`, `SOT_INTERSECTION` |
-| `SM_STAT` | `SM_STATISTICS` |
-| `RR_NO`, `RR_SOL`, `RR_CMPL`, `RR_LIM` | `RR_NONE`, `RR_SOLUTION`, `RR_COMPLETE`, `RR_LIMIT` |
-| `SearchTracer::AOE` | `SearchTracer::OTHER` |
-| `CPLT_ASSIGNMENT` | `COMPLETE_ASSIGNMENT` |
-| `MT_ANY`, `MT_NOT`, `MT_FIRST` | `MATCH_ANY`, `MATCH_NOT`, `MATCH_FIRST` |
-| `EF_MRKLB`, `EF_MRKUB`, `EF_LM`, `EF_UM`, `EF_DEL` | `EF_MARKED_LBC`, `EF_MARKED_UBC`, `EF_MATCHED_LBC`, `EF_MATCHED_UBC`, `EF_DELETED` |
-| `RET_FST`, `RET_LST` | `RET_START`, `RET_FINISH` |
-| `IT_SHRT` | `IT_SHORT` |
-| `BT_COMP` | `BT_COMPLEMENT` |
-| `EVENT_CHCK`, `EVENT_PRUN` | `EVENT_CHECK`, `EVENT_PRUNE` |
-| `nooverlap(...)` | `no_overlap(...)` |
-| `binpacking(...)` | `bin_packing(...)` |
-| `modeventdelta(...)` | `modevent_delta(...)` |
-| `dfsengine(...)` | `make_dfs_engine(...)` |
-| `clearall(value)` | `clear_all(value)` |
-| `arg2intvarargs(...)` | `to_int_var_args(...)` |
+### Enums
 
-Strict-less relation constants use `_LT`; `_LQ` continues to mean less-or-equal.
-The former `_LE` names have no compatibility aliases, and neither do the other
-former constant spellings in the table.
+New enums are `enum class` with `PascalCase` constants used qualified (such as
+`MetaEvent::Solution`). Use a plain `enum` only when an existing API requires
+it or when values are bit masks stored in an `int` (such as `TraceEvent`).
 
-Qt overrides and other external interfaces retain the spellings their APIs
-require. Parser tokens and protocol strings remain unchanged.
-
-## Enums
-
-New enums are `enum class`. Use a plain `enum` only where an existing API
-requires it, or where the values are bits or bit positions held in an `int`,
-as with `TraceEvent`.
-
-A public enum converted from a plain enum keeps its `UPPER_CASE` constants
-usable without qualification through `using enum`, on the line after the enum
-and at the same scope:
+Legacy public enums converted to `enum class` keep their unqualified
+`UPPER_CASE` constants available via `using enum` on the following line at the
+same scope:
 
 ```cpp
 enum class IntRelType { IRT_EQ, IRT_NQ, ... };
 using enum IntRelType;
 ```
 
-`using enum` cannot name a dependent type, so an enum in a class template
-declares one `static constexpr` alias per constant instead, as
-`CompactStatus<Advisor>::StatusType` does.
+In a class template, where `using enum` cannot name a dependent type, declare
+`static constexpr` aliases instead (as in `CompactStatus<Advisor>::StatusType`).
 
-A new enum names its constants in `PascalCase` and is always used qualified,
-as in `MetaEvent::Solution`, so it has no `using enum`.
+Give an enum bitwise operators only when it models a bit set (`IntPropLevel`,
+with an unsigned underlying type because `IntPropLevels` stores it in
+bit-fields; test bits with `(ipl & IPL_BASIC) != IPL_DEF`). All other integer
+conversions use `std::to_underlying` or `static_cast`; command-line options
+selecting an enum value use `Driver::EnumOption`, which needs no casts.
 
-Give an enum operators only if its values form a real bit set. `IntPropLevel`
-is the one such enum, with `operator|`, `operator&`, and `operator|=`. Test a
-bit with `(ipl & IPL_BASIC) != IPL_DEF`. Its underlying type is unsigned
-because `IntPropLevels` stores levels in bit-fields, where a signed type would
-change their values.
+### Parameter lists and value passing
 
-All other conversions are explicit: `std::to_underlying` or `static_cast` for
-an array index, a bit position, or a packed field, and `static_cast` back to
-the enum. A command-line option that chooses an enum value is a
-`Driver::EnumOption`, which needs no casts.
+Empty parameter lists are `()`, never `(void)`, including in function pointer
+types and `std::function` signatures. `(void)` stays only in C sources; casts
+such as `(void)new (p) T()` are value discards, not parameter lists.
 
-## Parameter lists and forceinline
+Pass non-trivial read-only parameters by `const&`. When the callee takes
+ownership and the type has a cheap move (`std::function`, `std::string`,
+`std::vector`, branching configurations), take it by value and `std::move` it
+into place.
 
-An empty parameter list is `()`, also in function pointer types and
-`std::function` signatures. `(void)` is a C spelling and stays only in C
-sources, where it means something different.
-`modernize-redundant-void-arg` enforces the rule. A cast to `void` that discards
-a value, such as `(void)new (p) T()`, is a different construct and stays.
+Gecode's shallow handles are trivially copyable and passed by value: `Home`,
+propagator/brancher groups, `Pos`, `Reify`, variables, variable arrays,
+`ViewArray`, open variable/view lists, `LocalHandle`, `AFC`, and views. Keep
+them trivial by declaring no copy/move members or destructor (or defaulting
+them on their first declaration); `test/array.cpp` checks this property.
+Owned and reference-counted types (`SharedHandle` subclasses such as `IntSet`,
+`TupleSet`, `DFA`, `Rnd`, `Action`, `CHB`; `SharedArray`, `*Args`, `REG`,
+strings, callbacks) and `FloatVal` follow the `const&` / move rule above.
 
-`forceinline` stays lowercase, although it is a macro, so that it reads like
-`inline`.
+### Special members
+
+Follow the rule of zero when members already copy, move, and destroy
+themselves. When a special member must be declared, write `= default` on its
+first declaration (an out-of-line `= default` is user-provided and breaks
+triviality; virtual destructors may stay out of line to anchor the vtable).
+Forbid operations with a public `= delete`, not an undefined private member.
+
+Hand-written bodies with `// NOLINTNEXTLINE(modernize-use-equals-default)` stay
+only where defaulting changes semantics: cloning constructors (`Space(Space&)`,
+which write forwarding pointers into their source), empty default constructors
+that intentionally avoid zero-initialization under `T()` or `alloc<T>(n)`, and
+constructors that are empty only in some build configurations.
+
+### Comparisons
+
+Use C++20 defaulted `bool operator==(const T&) const = default;` for
+field-wise equality and `auto operator<=>(const T&) const = default;` (with
+`<compare>`) for lexicographical field-order comparison, without declaring
+`operator!=` or redundant relational operators. Write expressions (`a != b`),
+not explicit calls (`operator!=(a, b)`).
+
+Keep hand-written `operator==`/`operator<` for non-field-wise equality or
+custom sort keys, modelling-expression operators (`IntVar < IntVar`), and
+`FloatVal` interval comparisons. Keep `operator!=` only where C++20's reversed
+candidates would cause ambiguity: `ConstView`, `VarImpView`, `DerivedView`,
+and `TupleSet` (where `true != t` would otherwise be ambiguous between its
+`int` constructor and `bool` conversion).
+
+### Explicit object parameters (deducing `this`)
+
+Keep a const/non-const overload pair unless merging with
+`template <class Self> auto& f(this Self&& self)` eliminates a multi-statement
+duplicated body (beyond `assert`) or a `const_cast` forwarding idiom without
+changing accepted receivers or return types. Note four constraints:
+
+- Member lookup through `self` happens in the receiver's class, which breaks
+  private inheritance that re-exports a member via `using` (this is why
+  `Matrix::operator()` keeps its overload pair).
+- Storage reached through a pointer does not inherit `const` from `self`; use
+  `std::forward_like<Self&>`.
+- Explicit-object members cannot be `virtual` or `static`, and their address is
+  a plain function pointer rather than a pointer to member.
+- Because the merged member is a template, its definition must live in a header.
+
+### Streams and `noexcept`
+
+Use `'\n'` inside formatted records; flush explicitly only for complete
+solutions, progress updates, protocol responses, or diagnostics. Explicit
+`(void)` casts are accepted for reviewed unused return values such as ownership
+handoffs. Never add `noexcept` to a potentially throwing operation just to
+silence a diagnostic; check allocation-failure and interval-rounding semantics
+first.
 
 ## Checking changes
 
-Put LLVM 22 tools on `PATH`, or set `CLANG_FORMAT` and `CLANG_TIDY` to their
-executables. The checker rejects other major versions. Use:
+Put LLVM 22 tools on `PATH` (or set `CLANG_FORMAT` and `CLANG_TIDY`; other
+major versions are rejected):
 
 ```sh
 uv run misc/check.py format
@@ -144,236 +158,101 @@ uv run misc/check.py lint --build-dir build/local
 uv run misc/check.py all --build-dir build/local --jobs 4
 ```
 
-CMake provides `format`, `check-format`, `check-lint`, and `check-extended`
-targets for the same commands. Formatting checks need no configured build.
-Lint requires a Ninja or Makefiles compilation database configured with
-`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; it checks compiled sources and their
-maintained headers. The command reports sources outside that build so optional
-modules cannot silently disappear from the coverage report.
-Bison/Flex grammar syntax is reviewed manually; clang-tidy checks the owned C++
-action ranges in their generated translation units.
+CMake exposes the same steps as `format`, `check-format`, `check-lint`, and
+`check-extended`.
 
-The extended command also checks the changelog and generated-source freshness,
-builds the configured targets, runs CTest integrity and enabled fault suites,
-installs into `check-install` under the build directory, and builds, tests, and lints the
-allocator and public-test-component package consumers. It also builds the
-documentation (Doxygen 1.18.0 or newer). The full `check-standard` and
-`check-sweep` suites remain separate targets: the standard suite alone contains
-over 54,000 cases and defaults to five iterations per case.
-Besides LLVM 22, the extended check requires uv, Bison 3.8.2, Flex 2.6.4, Ninja,
-and Doxygen 1.18.0 or newer. Configure with `BUILD_TESTING`, `GECODE_INSTALL`,
-`GECODE_ENABLE_ALLOCATOR`, search, integer variables, minimodel, and driver
-enabled. Lint always analyzes assertions by undefining `NDEBUG`, regardless of
-the selected build type. Ordinary compilation and runtime tests retain the
-configured build settings.
-Enable optional and experimental modules in the build when checking them;
-platform-specific code also needs its corresponding CI toolchain. Normal
-builds use checked-in generated sources and do not require LLVM tools.
+`lint` requires a Ninja or Makefiles build configured with
+`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; it checks compiled sources, maintained
+headers, and the owned C++ action ranges inside the generated FlatZinc parser
+and lexer, and lists any sources outside the build so disabled modules are
+visible. Lint undefines `NDEBUG` so assertions are always analyzed.
 
-Performance checks cover hidden loop copies, associative-container lookup,
-vector growth, string operations, and missed moves as well as unnecessary
-copies. Use `'\n'` inside a formatted record. Flush explicitly when publishing
-a solution, progress update, protocol response, or complete diagnostic; a
-printer should not flush each row of a multi-line solution.
-The unused-return-value check accepts explicit `(void)` discards for reviewed
-operations such as ownership handoff after successful engine construction.
-
-`performance-unnecessary-value-param` reports parameters that are copied but
-only read. Take such a parameter by `const&`. When the callee keeps the value
-and the type has a real move constructor, such as `std::function`,
-`std::string`, `std::vector`, or a branching configuration, take it by value
-and `std::move` it into place instead.
-
-Gecode's shallow handles are trivially copyable, so the check never reports
-them: `Home`, the groups, `Pos`, `Reify`, the variables (`IntVar` and so
-on), the variable arrays and `ViewArray`, the open variable and view lists,
-`LocalHandle`, `AFC`, and the views. Copying one copies a few pointers or ids,
-with no reference count or allocation, and Gecode code relies on their value
-semantics. Keep them so: define no copy member, move member, or destructor
-for a handle that only copies its members, or default it on its first
-declaration. `test/array.cpp` asserts the property. Owned and reference-counted
-types are not exempt: `SharedHandle` types such as `IntSet`, `TupleSet`,
-`DFA`, `Rnd`, `Action`, and `CHB`, `SharedArray`, the `*Args` arrays, `REG`,
-strings, and callbacks. Their copies touch a reference count or allocate, so
-they follow the rule above. `FloatVal` is trivially copyable, so the check
-does not report it, but it is two doubles, not a handle: pass it by `const&`.
-
-Special members follow the rule of zero: a class whose members copy, move,
-and destroy themselves declares no copy member, move member, or destructor.
-Where a special member must be declared, for example a default constructor
-beside other constructors or a virtual destructor, write `= default` instead
-of an empty body or a member-wise copy, on the member's first declaration in
-the class. A member defaulted out of line is user-provided and keeps the
-class non-trivial. Virtual destructors may stay out of line: their class is
-never trivial, and one defined in a .cpp file decides where the vtable is
-emitted. A member that must not be called is a public `= delete`, not a
-private member without a definition. `modernize-use-equals-default` and
-`modernize-use-equals-delete` enforce these rules.
-
-Some hand-written members stay, each after a
-`// NOLINTNEXTLINE(modernize-use-equals-default)` line. Cloning constructors
-such as `Space(Space&)` are copy constructors despite their non-const
-parameter, so the compiler declares no implicit copy or move constructor beside
-them. They take their source by non-const reference because cloning writes
-forwarding pointers into it, and they update their variables with `update()`.
-An empty default constructor stays where defaulting it would change what
-value-initialization does: `T()`, `T{}`, and the `alloc<T>(n)` functions of
-spaces, regions, and the heap zero a class whose default constructor is not
-user-provided, while the empty constructor leaves fields without an initializer
-untouched. A constructor whose body is empty only in some configurations stays
-as well.
-
-Comparisons use the C++20 forms. A class whose equality compares every field
-declares `bool operator==(const T&) const = default;`. A class ordered
-lexicographically by its fields in declaration order declares
-`auto operator<=>(const T&) const = default;` instead, which also provides
-`==`; its header includes `<compare>`. Declare no `operator!=` and no `<`,
-`<=`, `>`, or `>=` beside them: the compiler rewrites `a != b` as
-`!(a == b)` and the relational operators through `operator<=>`, in either
-argument order. A hand-written `operator==` stays where equality is not
-field-wise, for example a deep comparison of a shared object or a comparison
-of the address an allocator refers to, and it gets no `operator!=` either. A
-hand-written `operator<` stays where the order is not the field order, such
-as a sort key. Operators that build modelling expressions, such as
-`IntVar < IntVar`, keep all their operators, and so do the possibly/certainly
-interval comparisons of `FloatVal`. The kernel's heterogeneous `ConstView`,
-`VarImpView`, and `DerivedView` templates keep `operator!=`: without it, their
-reversed `operator==` candidates would join every view comparison. A class
-with both an implicit converting constructor and an implicit conversion
-operator keeps `operator!=` as well. `TupleSet` is one: without its
-`operator!=`, `true != t` is ambiguous between its `int` constructor and its
-`bool` conversion. Rewriting
-covers only operator expressions, so write `a != b`, not `operator!=(a, b)` or
-`a.operator<(b)`. No clang-tidy check enforces this rule.
-
-A const/non-const overload pair stays a pair unless one member with an
-explicit object parameter, `template <class Self> auto& f(this Self&& self)`,
-removes a duplicated body of more than one statement, not counting `assert`,
-or a `const_cast` forwarding idiom. A pair whose bodies are one statement each
-stays: the merged template is not shorter. Merge only when the merged member
-returns the same type and accepts the same receivers as the pair, including
-rvalues and calls through derived classes. A member reached through `self`
-is looked up in the receiver's class, so a derived class can hide it, and a
-class that inherits privately and re-exports the member with `using` makes
-the base inaccessible, so the call no longer compiles. Storage reached
-through a pointer does not inherit const from `self`; return it through
-`std::forward_like<Self&>`. An explicit-object member cannot be virtual or
-static, takes no trailing cv or ref qualifier, and its address is a plain
-function pointer rather than a member pointer. The merged member is a
-template over `Self`, so its definition must be visible to callers: a pair
-defined in a .cpp file moves to a header. `Matrix::operator()` keeps its pair
-for the derived-class reason: its two bodies duplicate a range check, but a
-merged member would reject a privately derived matrix. No clang-tidy check
-enforces this rule.
-
-Never add `noexcept` to a potentially throwing operation just to satisfy a
-diagnostic. Review `noexcept` guarantees, destructor triviality, and math
-promotion against allocation-failure handling and interval-rounding semantics.
+`all` / `check-extended` runs formatting, lint, changelog and generated-source
+freshness checks, build, CTest integrity and enabled fault suites, package
+installation and downstream consumer tests, and Doxygen (`1.18.0+`). It needs
+LLVM 22, `uv`, Bison 3.8.2, Flex 2.6.4, Ninja, Doxygen 1.18.0+, and a build
+with `BUILD_TESTING`, `GECODE_INSTALL`, `GECODE_ENABLE_ALLOCATOR`, search, int,
+minimodel, and driver enabled. The full `check-standard` and `check-sweep`
+suites remain separate targets.
 
 ## Clang-tidy check selection
 
-`.clang-tidy` enables the `bugprone`, `concurrency`, `misc`, `modernize`,
-`performance`, `portability`, and `readability` groups as a whole, and the
-analyzer groups `core`, `cplusplus`, `deadcode`, `nullability`, `optin`,
-`security`, `unix`, and `valist`. Checks from `cert`, `cppcoreguidelines`,
-`google`, and `hicpp` are named one by one. When a new diagnostic appears, fix
-the code. Use a `NOLINT` naming the check and the reason only for a false
-positive or a deliberate exception. Add an exclusion only for a reason like
-those below.
+`.clang-tidy` enables `bugprone`, `concurrency`, `misc`, `modernize`,
+`performance`, `portability`, `readability`, and the analyzer groups `core`,
+`cplusplus`, `deadcode`, `nullability`, `optin`, `security`, `unix`, and
+`valist`, plus individual checks from `cert`, `cppcoreguidelines`, `google`,
+and `hicpp`. Fix new diagnostics in code; use `NOLINT(check)` with a reason
+only for false positives or deliberate exceptions.
 
-Review fix-its before committing them, and build the tests with them.
-`modernize-use-using` drops `const` from aliases such as `const_iterator`.
-`modernize-use-integer-sign-comparison` turns `x != static_cast<size_t>(-1)`
-into a comparison that is always true. `readability-simplify-boolean-expr`
-rewrites tests that exercise the comparison operators themselves.
-`modernize-loop-convert` calls the element of every loop `i`; give it a name
-that fits.
+Review fix-its before committing and rebuild the tests:
+`modernize-use-using` can drop `const` from aliases such as `const_iterator`;
+`modernize-use-integer-sign-comparison` can turn
+`x != static_cast<size_t>(-1)` into an always-true comparison;
+`readability-simplify-boolean-expr` rewrites tests that directly exercise
+comparison operators; and `modernize-loop-convert` names every loop variable
+`i`.
 
-These checks are excluded because the code is deliberately written the way they
-reject:
+### Excluded checks
 
-- `bugprone-derived-method-shadowing-base-method`: static polymorphism.
-- `bugprone-multi-level-implicit-pointer-conversion`: allocator templates.
-- `bugprone-signed-char-misuse`: `signed char` is a small integer here.
-- `bugprone-throwing-static-initialization`: tests register through statics.
-- `concurrency-mt-unsafe`: `exit` and `getenv` run before threads start.
-- `misc-confusable-identifiers`: `I` as a template parameter next to `l`.
-- `misc-multiple-inheritance`, `misc-no-recursion`,
-  `misc-non-private-member-variables-in-classes`: common and intended.
-- `misc-new-delete-overloads`: delete-only overloads are intended.
-- `misc-use-anonymous-namespace`: `static` is allowed.
-- `modernize-avoid-c-arrays`: fixed tables and space-allocated arrays.
-- `modernize-use-std-numbers`: rounded or specification-defined constants, such
-  as the TSPLIB value of pi.
-- `performance-enum-size`: would change layouts and ABI.
-- `performance-no-int-to-ptr`: pointer tagging.
-- `portability-template-virtual-member-function`: reports every virtual member
-  that a translation unit leaves uninstantiated, and the MSVC builds compile
-  them anyway.
-- `readability-convert-member-functions-to-static`,
-  `readability-make-member-function-const`: views implement a shared interface
-  whose members mutate in some views only.
-- `readability-implicit-bool-conversion`: `if (p)` is the local idiom.
+Excluded because Gecode deliberately relies on the pattern:
 
-These checks are excluded because following them makes the code worse or their
-reports are mostly noise:
+| Check(s) | Reason |
+|---|---|
+| `bugprone-derived-method-shadowing-base-method` | Static polymorphism |
+| `bugprone-multi-level-implicit-pointer-conversion` | Allocator templates |
+| `bugprone-signed-char-misuse` | `signed char` used as a small integer |
+| `bugprone-throwing-static-initialization` | Static test registration |
+| `concurrency-mt-unsafe` | `exit` and `getenv` run before threads start |
+| `misc-confusable-identifiers` | Template parameter `I` next to `l` |
+| `misc-multiple-inheritance`, `misc-no-recursion`, `misc-non-private-member-variables-in-classes` | Intended across kernel and propagators |
+| `misc-new-delete-overloads` | Delete-only overloads are intended |
+| `misc-use-anonymous-namespace` | File-local `static` is allowed |
+| `modernize-avoid-c-arrays` | Fixed tables and space-allocated arrays |
+| `modernize-use-std-numbers` | Spec-defined constants (e.g., TSPLIB pi) |
+| `performance-enum-size` | Changing underlying sizes alters ABI and layouts |
+| `performance-no-int-to-ptr` | Pointer tagging |
+| `portability-template-virtual-member-function` | Reports uninstantiated virtuals that MSVC compiles |
+| `readability-convert-member-functions-to-static`, `readability-make-member-function-const` | Views share an interface that mutates only in some views |
+| `readability-implicit-bool-conversion` | `if (p)` is the local idiom |
 
-- `bugprone-branch-clone`: parallel cases read better, and none of its reports
-  was a bug.
-- `bugprone-easily-swappable-parameters`: nearly every posting function.
-- `bugprone-implicit-widening-of-multiplication-result`: values are int-sized by
-  design.
-- `bugprone-inc-dec-in-conditions`: reports sequenced `&&` conditions.
-- `bugprone-macro-parentheses`: macro arguments are names or types.
-- `bugprone-narrowing-conversions`: casts would silence the reports, not verify
-  them.
-- `bugprone-switch-missing-default-case`: option values and tests.
-- `bugprone-unchecked-string-to-number-conversion`: command-line parsing, where
-  a change would alter behaviour.
-- `misc-const-correctness`: `const` on shallow handles misleads.
-- `misc-header-include-cycle`, `misc-include-cleaner`: umbrella headers and
-  `.hpp` files that are not self-contained by design.
-- `misc-static-assert`: only reports `GECODE_NEVER`, which is `assert(false)`.
-- `modernize-pass-by-value`: most parameters are handles and views with no
-  cheaper move, and the rest are strings on setup paths.
-- `modernize-return-braced-init-list`, `modernize-use-auto`,
-  `modernize-use-designated-initializers`,
-  `modernize-use-trailing-return-type`: the written types and forms are useful
-  at the declaration.
-- `modernize-use-default-member-init`: constructor lists keep all of an actor's
-  state in one place, and a default initializer adds stores to clone
-  constructors that leave members unset on purpose.
-- `modernize-use-nodiscard`: applies to nearly every accessor.
-- `readability-avoid-nested-conditional-operator`: compact view code.
-- `readability-braces-around-statements`, `readability-identifier-length`,
-  `readability-isolate-declaration`, `readability-magic-numbers`,
-  `readability-math-missing-parentheses`, `readability-named-parameter`: these
-  contradict the existing style.
-- `readability-function-cognitive-complexity`, `readability-function-size`:
-  propagators are long by nature.
-- `readability-redundant-declaration`: documented repeats, and its fix-it breaks
-  templates.
-- `readability-use-anyofallof`: the loops are clearer.
+Excluded because the reports are mostly noise or worsen readability:
 
-These analyzer checks are excluded after review of their reports:
+| Check(s) | Reason |
+|---|---|
+| `bugprone-branch-clone` | Parallel cases read better |
+| `bugprone-easily-swappable-parameters` | Flags nearly every constraint posting function |
+| `bugprone-implicit-widening-of-multiplication-result` | Values are `int`-sized by design |
+| `bugprone-inc-dec-in-conditions` | Flags sequenced `&&` conditions |
+| `bugprone-macro-parentheses` | Macro arguments are names or types |
+| `bugprone-narrowing-conversions` | Silencing casts would not verify bounds |
+| `bugprone-switch-missing-default-case` | Option values and tests |
+| `bugprone-unchecked-string-to-number-conversion` | Changing command-line parsing alters behavior |
+| `misc-const-correctness` | `const` on shallow handles is misleading |
+| `misc-header-include-cycle`, `misc-include-cleaner` | Umbrella headers and non-self-contained `.hpp` files |
+| `misc-static-assert` | Only flags `GECODE_NEVER` (`assert(false)`) |
+| `modernize-pass-by-value` | Most parameters are handles/views or cold setup strings |
+| `modernize-return-braced-init-list`, `modernize-use-auto`, `modernize-use-designated-initializers`, `modernize-use-trailing-return-type` | Explicit types and forms are clearer at declarations |
+| `modernize-use-default-member-init` | Keeps actor state together and avoids extra stores in clone constructors |
+| `modernize-use-nodiscard` | Applies to nearly every accessor |
+| `readability-avoid-nested-conditional-operator`, `readability-use-anyofallof` | Existing forms are clearer |
+| `readability-braces-around-statements`, `readability-identifier-length`, `readability-isolate-declaration`, `readability-magic-numbers`, `readability-math-missing-parentheses`, `readability-named-parameter` | Contradict Gecode style |
+| `readability-function-cognitive-complexity`, `readability-function-size` | Propagators are long by nature |
+| `readability-redundant-declaration` | Documented repeats; fix-it breaks templates |
 
-- `clang-analyzer-cplusplus.NewDeleteLeaks`: tests register self-owning objects
-  with `(void)new`.
-- `clang-analyzer-optin.core.EnumCastOutOfRange`: flag combinations.
-- `clang-analyzer-optin.cplusplus.UninitializedObject`: `Delta` and similar
-  types leave fields unset on purpose.
-- `clang-analyzer-optin.performance.Padding`: its one report is a small static
-  table whose field order follows the table's columns.
-- `clang-analyzer-security.ArrayBound`: cannot see loop invariants or trailing
-  arrays.
-- `clang-analyzer-unix.Malloc`: cannot see reference counts.
+Excluded analyzer checks:
 
-`cppcoreguidelines-prefer-member-initializer` is not enabled: it moves
-statements across side effects, such as `e >> n` before an allocation of size
-`n`, and into initializer lists guarded by `#ifdef`. The other checks of
-`cppcoreguidelines`, `cert`, `google`, and `hicpp` are not enabled because they
-are aliases of enabled checks, restate a rejected check, or forbid techniques
-that the kernel depends on, such as raw memory and pointer arithmetic. The
-`abseil`, `altera`, `android`, `boost`, `darwin`, `fuchsia`, `linuxkernel`,
-`llvm`, `llvmlibc`, `mpi`, `objc`, `openmp`, and `zircon` groups target other
-projects and platforms.
+| Check | Reason |
+|---|---|
+| `clang-analyzer-cplusplus.NewDeleteLeaks` | Tests register self-owning objects with `(void)new` |
+| `clang-analyzer-optin.core.EnumCastOutOfRange` | Flag combinations |
+| `clang-analyzer-optin.cplusplus.UninitializedObject` | `Delta` and similar types leave fields unset deliberately |
+| `clang-analyzer-optin.performance.Padding` | One small static table ordered by columns |
+| `clang-analyzer-security.ArrayBound` | Cannot track loop invariants or trailing arrays |
+| `clang-analyzer-unix.Malloc` | Cannot track reference counts |
+
+`cppcoreguidelines-prefer-member-initializer` is left off because it moves
+statements across side effects (such as `e >> n` before allocating `n`
+elements) and into `#ifdef`-guarded initializer lists. The remaining checks in
+`cppcoreguidelines`, `cert`, `google`, and `hicpp` duplicate enabled checks or
+forbid raw memory and pointer arithmetic that the kernel relies on; groups such
+as `abseil`, `boost`, `llvm`, and `objc` target other projects or platforms.

@@ -1,8 +1,110 @@
 # Gecode 7 migration notes
 
-## Meta-search hooks: hub() and spoke() take contexts
+Gecode 7 is a major release with source- and build-level breaking changes. This
+guide summarizes how to adapt Gecode 6 code; see `changelog.in` for the full
+list of changes.
 
-The hooks `master()` and `slave()` and the class `MetaInfo` are replaced:
+## Build and toolchain requirements
+
+- **C++23**: Gecode and code including its headers require C++23 with explicit
+  object parameters (deducing `this`): GCC 14, Clang 18, AppleClang 17, or
+  MSVC 19.32 (Visual Studio 2022 17.2) or newer.
+- **CMake only**: Autoconf and Makefile builds are removed. See the
+  [CMake build reference](cmake-build.md).
+- **Qt 6**: Qt 5 support is removed; Gist and Qt-backed FlatZinc features
+  require Qt 6.
+- **Linking and `config.hpp`**: MSVC auto-linking
+  (`gecode/support/auto-link.hpp`) and the Autoconf `PACKAGE_*` and
+  `GECODE_HAS_BUILTIN_*` macros are removed. Link through `Gecode::*` CMake
+  targets and check `Gecode_VERSION` or `GECODE_VERSION`.
+- **32-bit x86 floats**: x87 arithmetic is no longer supported; 32-bit x86 GCC
+  builds need `-msse2 -mfpmath=sse`.
+
+## Naming and enum constants
+
+Functions, variables, and member functions use `snake_case`, and abbreviated
+enum constants use descriptive names. Strict-less relation constants use `_LT`,
+while less-or-equal keeps `_LQ`. None of the old spellings have compatibility
+aliases.
+
+| Gecode 6 | Gecode 7 |
+|---|---|
+| `IRT_LE`, `FRT_LE`, `SRT_LE` | `IRT_LT`, `FRT_LT`, `SRT_LT` |
+| `RM_NONE`, `RM_CONSTANT`, `RM_LINEAR`, `RM_LUBY`, `RM_GEOMETRIC` | `RESTART_NONE`, `RESTART_CONSTANT`, `RESTART_LINEAR`, `RESTART_LUBY`, `RESTART_GEOMETRIC` |
+| `RM_PMI` | `RM_RIMP` |
+| `TT_FIXP`, `TT_FIXS`, `TT_FIXE` | `TT_FIXED_PROCESSING`, `TT_FIXED_START`, `TT_FIXED_END` |
+| `SRT_DISJ`, `SRT_CMPL` | `SRT_DISJOINT`, `SRT_COMPLEMENT` |
+| `SOT_DUNION`, `SOT_INTER` | `SOT_DISJOINT_UNION`, `SOT_INTERSECTION` |
+| `SM_STAT` | `SM_STATISTICS` |
+| `SearchTracer::AOE` | `SearchTracer::OTHER` |
+| `CPLT_ASSIGNMENT` (test) | `COMPLETE_ASSIGNMENT` |
+| `MT_ANY`, `MT_NOT`, `MT_FIRST` (test) | `MATCH_ANY`, `MATCH_NOT`, `MATCH_FIRST` |
+| `nooverlap`, `binpacking`, `modeventdelta` | `no_overlap`, `bin_packing`, `modevent_delta` |
+| `dfsengine`, `clearall`, `arg2intvarargs` | `make_dfs_engine`, `clear_all`, `to_int_var_args` |
+
+## Scoped enums
+
+Existing public enums are now `enum class`, with `using enum` at their scope so
+unqualified spellings such as `IRT_EQ`, `SS_FAILED`, and `IntVarBranch::SEL_RND`
+still compile. Their values no longer convert implicitly to `int` or `bool`, or
+mix with other enums; convert explicitly with `std::to_underlying` or
+`static_cast`.
+
+`IntPropLevel` is an `enum class` with underlying type `unsigned int` and
+defines `|`, `&`, and `|=`. Test bits explicitly with
+`(ipl & IPL_BASIC) != IPL_DEF`. `IPL_BITS_` is removed. For command-line
+options choosing an enum value, use `Driver::EnumOption<E>` instead of casting
+to `int`.
+
+## Optimization, cloning, and downcasts
+
+Best-solution search now ranks solutions with `Space::compare()` while
+`constrain()` continues to prune search. The standard optimization base classes
+(`IntMinimizeSpace`, `FloatMaximizeSpace`, and so on) implement `compare()`.
+Models with a custom `constrain()` must also override `compare()`, returning
+`SpaceComparison` (`Better`, `Equivalent`, `Worse`, or `Incomparable`). The
+helpers `compare_int()`, `compare_float()`, and `compare_lex()` cover standard
+objectives with `Sense::Minimize` or `Sense::Maximize`:
+
+```cpp
+void constrain(const Space& best) override {
+    const auto& b = down_cast<const Model&>(best);
+    rel(*this, cost, IRT_LT, b.cost.val());
+}
+
+SpaceComparison compare(const Space& other) const override {
+    const auto& o = down_cast<const Model&>(other);
+    return compare_int(cost.val(), o.cost.val(), Sense::Minimize);
+}
+```
+
+`down_cast<T>` checks the type with `dynamic_cast` when assertions are enabled
+and compiles to `static_cast` otherwise; use it where the dynamic type is
+known, such as in `constrain()`, `compare()`, `Brancher::commit()`, and
+`Propagator::advise()`.
+
+`Space::clone()` now returns the static type of the space it is called on, so
+cloning a `Model` returns `Model*` without a cast (cloning through a `Space*`
+still returns `Space*`). Because `clone()` is a template with an explicit object
+parameter, pointers to member to it no longer work.
+
+## Random number generation (`Rnd`)
+
+`Rnd` is now a splittable value type (SplitMix by default, or any engine via
+`RndGenerator`) with complete state save/restore:
+
+- The seed constructor is `explicit`: write `INT_VAL_RND(Rnd(42))` instead of
+  `INT_VAL_RND(42)`, and `opt.rnd()` instead of `Rnd(opt.seed())`.
+- Use `state()` and `state(text)` instead of `seed()`.
+- Copying an `Rnd` no longer advances the original. Pass a distinct split to
+  each consumer (for example `relax(*this, x, sx, rnd.split(sc), p)` in
+  `spoke()`).
+- Seeded sequences differ from Gecode 6.
+
+## Meta-search hooks: `hub()` and `spoke()`
+
+`master()`, `slave()`, and `MetaInfo` are replaced with no compatibility
+aliases (including `FlatZincSpace::slave()`):
 
 ```cpp
 // Gecode 6
@@ -14,176 +116,108 @@ void hub(Gecode::HubContext& hc) override;
 void spoke(Gecode::SpokeContext& sc) override;
 ```
 
-There are no compatibility aliases. `MetaInfo` no longer exists, so an old
-override fails to compile. Restart-based search (RBS) calls `hub()` on its
-hub and `spoke()` on each spoke, a clone of the hub that one episode
-searches. Portfolio-based search (PBS) calls `hub()` once and `spoke()` on
-the spoke of each asset.
+RBS calls `hub()` on its hub and `spoke()` on each spoke (a clone searched for
+one episode); PBS calls `hub()` once and `spoke()` on each asset's spoke.
 
-Both contexts provide what `MetaInfo` provided:
+Context accessors:
 
-| Gecode 6                               | Gecode 7                                           |
-|----------------------------------------|----------------------------------------------------|
-| `mi.type()`: `RESTART`, `PORTFOLIO`    | `engine()`: `MetaEngine::Restart`, `Portfolio`     |
-| `mi.reason()`: `RR_INIT`               | `event()`: `MetaEvent::Start`                      |
-| `RR_SOL`                               | `MetaEvent::Solution`                              |
-| `RR_LIM`                               | `MetaEvent::Limit`                                 |
-| `RR_CMPL`                              | `MetaEvent::Exhausted`                             |
-| (none)                                 | `MetaEvent::Incomplete`, such as LDS at its limit  |
-| `RR_NO` (portfolio)                    | `MetaEvent::Start`                                 |
-| `mi.restart()`                         | `episode()`                                        |
-| `mi.fail()`                            | `statistics().fail`                                |
-| `mi.solution()`                        | none: `event()` tells whether there was a solution |
-| `mi.last()`                            | `last()`                                           |
-| `mi.nogoods()`                         | `nogoods()`                                        |
-| `mi.asset()`                           | `asset()`, and `assets()` for their number         |
+| Gecode 6 (`MetaInfo`) | Gecode 7 (`HubContext` / `SpokeContext`) |
+|---|---|
+| `mi.type()`: `RESTART`, `PORTFOLIO` | `engine()`: `MetaEngine::Restart`, `Portfolio` |
+| `mi.reason()`: `RR_INIT` / `RR_NO` | `event()`: `MetaEvent::Start` |
+| `RR_SOL`, `RR_LIM`, `RR_CMPL` | `MetaEvent::Solution`, `Limit`, `Exhausted` |
+| (none) | `MetaEvent::Incomplete` (e.g., LDS at its limit) |
+| `mi.restart()`, `mi.fail()` | `episode()`, `statistics().fail` |
+| `mi.solution()` | check `event()` |
+| `mi.last()`, `mi.nogoods()` | `last()`, `nogoods()` |
+| `mi.asset()` | `asset()`, and `assets()` for the count |
 
-`episode()` counts from zero and increases by one for every new spoke,
-whatever ended the previous episode. In `hub()` it is the episode that
-ended, in `spoke()` the episode that starts. `statistics()` holds the
-statistics of the episode that ended. `last()` is only valid while the hook
-runs; clone the solution to keep it.
+`episode()` starts at zero and increments for every new spoke; it names the
+ended episode in `hub()` and the starting episode in `spoke()`. `last()` is
+valid only while the hook runs; clone it to keep it.
 
-The return values become explicit decisions:
+Decisions and spoke coverage replace the Boolean return values:
 
-| Gecode 6                               | Gecode 7                                               |
-|----------------------------------------|--------------------------------------------------------|
-| `master()` returns `true`              | `hc.decision(MetaDecision::Restart)`, the default      |
-| `master()` returns `false` after a solution | `hc.decision(MetaDecision::Continue)`             |
-| (none)                                 | `hc.decision(MetaDecision::Continue)` after a limit    |
-| (none)                                 | `hc.decision(MetaDecision::Finish)`                    |
-| `slave()` returns `true`               | nothing, `SpokeCoverage::Full` is the default          |
-| `slave()` returns `false`              | `sc.coverage(SpokeCoverage::Partial)`                  |
-| (none)                                 | `sc.coverage(SpokeCoverage::Reduced)`                  |
+| Gecode 6 | Gecode 7 |
+|---|---|
+| `master()` returns `true` | `hc.decision(MetaDecision::Restart)` (default) |
+| `master()` returns `false` | `hc.decision(MetaDecision::Continue)` (legal after `Solution` or `Limit`) |
+| (none) | `hc.decision(MetaDecision::Finish)` (ends with `EndReason::Incomplete`) |
+| `slave()` returns `true` | `SpokeCoverage::Full` (default) |
+| `slave()` returns `false` | `sc.coverage(SpokeCoverage::Partial)` |
+| (none) | `sc.coverage(SpokeCoverage::Reduced)` |
 
-`Continue` is only legal after `MetaEvent::Solution` and `MetaEvent::Limit`;
-setting it for another event throws `IllegalMetaDecision`. `Finish` ends the
-engine with `EndReason::Incomplete`. To prove that no further solution
-exists, fail the hub.
+Setting `Continue` on another event throws `IllegalMetaDecision`. To prove no
+further solution exists, fail the hub instead of choosing `Finish`.
 
-The coverage tells the engine what a spoke covers of the hub's search space:
+Coverage tells the engine what a spoke covers of the hub's search space (the
+engine trusts the declaration):
 
-- `Full`: the spoke adds only branching and constraints that the hub
-  implies. Exhausting it is a proof, and its no-goods hold in the hub.
-- `Reduced`: the spoke prunes solutions but keeps one, or an optimal one, if
-  any exists, such as symmetry breaking. Exhausting it is a proof, but its
-  no-goods do not hold in the hub. Search for all solutions misses the
-  solutions that the spoke prunes.
-- `Partial`: the spoke searches part of the hub's search space, such as a
-  large neighbourhood. Exhausting it is no proof, and its no-goods do not
-  hold in the hub.
+- `Full`: only branching and hub-implied constraints. Exhausting it is a proof,
+  and its no-goods hold in the hub.
+- `Reduced`: prunes solutions while keeping at least one (or one optimal)
+  solution, such as symmetry breaking. Exhausting it is a proof, but its
+  no-goods do not hold in the hub.
+- `Partial`: searches a subset of the hub's space, such as LNS. Exhausting it
+  is not a proof, and its no-goods do not hold in the hub.
 
-The engine trusts the declared coverage. A spoke that declares more than it
-covers, such as `Full` for a spoke that removes solutions, gives undefined
-results.
+`nogoods()` is empty unless the ended spoke was `Full`, and PBS drops an
+exhausted `Partial` asset instead of ending the portfolio. Other behavioral
+changes:
 
-`nogoods()` is empty unless the spoke of the episode that ended was `Full`.
-PBS honours the coverage of each asset: an asset whose `Partial` spoke
-exhausts is dropped instead of ending the portfolio.
+- RBS calls `hub()` with `MetaEvent::Start` before cloning the first spoke, and
+  with `MetaEvent::Incomplete` after an incomplete episode (defaulting to
+  `Finish` for `Full`/`Reduced` and `Restart` for `Partial`).
+- For best-solution engines (`RBS<T, BAB>`), RBS constrains the hub before
+  calling `hub()`, so overrides that skip the default `hub()` keep the bound;
+  `RBS<T, DFS>` no longer calls `constrain()`.
+- PBS propagates the hub (`status()`) after `hub()`, so `hub()` may post
+  constraints. If the hub had branchers and a spoke has none after `spoke()`,
+  PBS throws `Search::SpokeNoBrancher` instead of returning an unassigned
+  solution.
 
-Other changes to the hooks:
+See `examples/crossword.cpp` (posting no-goods and continuing),
+`examples/photo.cpp` (LNS with `SpokeCoverage::Partial`), and
+`examples/qcp.cpp` (per-asset PBS branching).
 
-- RBS calls `hub()` with `MetaEvent::Start` before it clones the first
-  spoke. Gecode 6 did not call `master()` then.
-- For a best solution engine such as `RBS<T, BAB>`, the engine constrains
-  the hub with the last solution before it calls `hub()`. The default
-  `hub()` no longer calls `constrain()`, and an override that does not call
-  the default keeps the bound. For other engines, such as `RBS<T, DFS>`,
-  RBS no longer calls `constrain()` at all.
-- After an episode that ends without a proof, such as LDS at its
-  discrepancy limit, RBS calls `hub()` with `MetaEvent::Incomplete`. By
-  default, it finishes when the spoke was `Full` or `Reduced`, as a new
-  spoke would repeat the same search, and restarts when it was `Partial`.
-  Both `Restart` and `Finish` are legal.
-- PBS calls `status()` on the hub after `hub()`, so `hub()` can post
-  constraints. In Gecode 6, cloning such a hub threw `SpaceNotStable`.
-- The default PBS `hub()` still removes all branchers, so `spoke()` must post
-  the branching of each asset. When the hub had branchers but a spoke has
-  none after `spoke()`, PBS throws `Search::SpokeNoBrancher` instead of
-  returning the unassigned spoke as a solution.
+## `Cutoff::copy()`
 
-The examples show typical overrides:
-
-- `examples/crossword.cpp`: a `hub()` that posts no-goods and continues
-  after a solution instead of restarting.
-- `examples/photo.cpp`: an RBS `spoke()` that relaxes the last solution for
-  large neighbourhood search and declares `SpokeCoverage::Partial`.
-- `examples/qcp.cpp`: a PBS `spoke()` that posts a different branching for
-  each asset.
-
-## Cutoff generators implement copy()
-
-`Search::Cutoff` has a new pure virtual member function:
-
-```cpp
-virtual Gecode::Search::Cutoff* copy(void) const;
-```
-
-It returns a copy of the generator in its current state that continues the
-sequence on its own. A copy of `Cutoff::rnd()` uses a different seed, so
-the assets can restart at different times (unless every value of the range
-is the same). A portfolio of restart-based engines, `PBS<T, RBS>`, gives
-each asset its own copy of the cutoff in its options and deletes the
-original once the portfolio is built. A portfolio of a single asset whose
-spoke does not declare `SpokeCoverage::Partial` needs no portfolio engine
-and passes the cutoff itself to that asset.
-In Gecode 6.6, the assets drew their values from one shared cutoff sequence.
-
-A custom cutoff generator must implement `copy()`. For a generator whose
-state is plain data, the copy constructor suffices:
+`Search::Cutoff` adds a pure virtual `copy()` member function so each asset in
+a `PBS<T, RBS>` portfolio gets its own cutoff sequence (with distinct seeds for
+`Cutoff::rnd()`):
 
 ```cpp
 Gecode::Search::Cutoff*
-MyCutoff::copy(void) const {
-  return new MyCutoff(*this);
+MyCutoff::copy() const {
+    return new MyCutoff(*this);
 }
 ```
 
-A generator that owns other generators copies them with their own
-`copy()`.
+Cutoffs owning child generators copy them with `copy()`.
 
-## stopped() is replaced by end_reason()
+## `end_reason()` replaces `stopped()`
 
-`Search::Engine::stopped()` and `Search::Base<T>::stopped()` are removed,
-and so is the experimental `limited()`. After `next()` returns no solution,
-`end_reason()` tells why:
+`Search::Engine::stopped()`, `Search::Base<T>::stopped()`, and the experimental
+`limited()` are removed. After `next()` returns `nullptr`, inspect
+`end_reason()` (`Gecode::Search::EndReason`):
 
-```cpp
-enum class Gecode::Search::EndReason : unsigned char {
-  NotEnded, Exhausted, Incomplete, Limit
-};
-```
+| Gecode 6 | Gecode 7 |
+|---|---|
+| `stopped()` is `true` | `end_reason() == EndReason::Limit` |
+| `stopped()` is `false` after no solution | `EndReason::Exhausted` or `EndReason::Incomplete` |
+| `limited()` is `true` (`AStar`, `CABS`) | `EndReason::Incomplete` |
+| last `next()` returned a solution | `EndReason::NotEnded` |
 
-| Gecode 6                                      | Gecode 7                                        |
-|-----------------------------------------------|-------------------------------------------------|
-| `stopped()` is true                           | `end_reason() == EndReason::Limit`              |
-| `stopped()` is false after no solution        | `end_reason() == EndReason::Exhausted` or `EndReason::Incomplete` |
-| `limited()` is true (AStar, CABS)             | `end_reason() == EndReason::Incomplete`         |
-| last `next()` returned a solution             | `end_reason() == EndReason::NotEnded`           |
+Use `EndReason::Exhausted` when a proof of unsatisfiability or optimality is
+required; `EndReason::Incomplete` ends without a proof (for example LDS at its
+discrepancy limit) and cannot be resumed. To resume after `EndReason::Limit`,
+reset or raise the stop object before calling `next()` again.
 
-`Exhausted` means that the engine explored everything it was asked to
-explore: there is no further solution, and the last solution of a
-branch-and-bound search is optimal. `Incomplete` means that the engine ended
-on its own without that proof, for example limited discrepancy search at its
-discrepancy limit or CABS at its width limit. Calling `next()` again does not
-continue an incomplete search. `Limit` means that a stop object stopped the
-engine, and calling `next()` again continues the search.
+## Portfolio stop objects
 
-Code that used `!stopped()` as a proof, such as reporting optimality, should
-test for `EndReason::Exhausted`. Code that resumes a search after a limit
-should test for `EndReason::Limit`, and first lift the limit: a stop object
-that still fires, such as an expired `TimeStop`, stops the search again
-right away. Reset the `TimeStop` or raise the limit of a `NodeStop` or
-`FailStop` before calling `next()` again.
-
-## Portfolio stop objects see the whole portfolio
-
-The stop object in the options of `PBS` is now checked with the statistics
-of the whole portfolio, the sum over all assets. In Gecode 6, it was checked
-for each asset with the statistics of that asset, so a failure limit of
-`n` for a portfolio of `k` assets allowed up to `k * n` failures. A stop
-object that should limit each asset on its own belongs in the options of an
-engine builder:
+`PBS` now checks its own stop object against the combined statistics of the
+whole portfolio rather than per asset. Put per-asset limits in the options of
+each engine builder:
 
 ```cpp
 Gecode::Search::Options a, b;
@@ -192,3 +226,24 @@ b.stop = &lds_stop;
 Gecode::SEBs sebs({Gecode::dfs<Model>(a), Gecode::lds<Model>(b)});
 Gecode::PBS<Model> engine(model, sebs, portfolio_options);
 ```
+
+## Other API and module changes
+
+- **Parameter passing**: owned and reference-counted types (`IntSet`, `DFA`,
+  `Rnd`, `Action`, `CHB`, `*Args`, etc.) and `FloatVal` are passed by `const&`,
+  or by value and moved (so non-movable types no longer compile there).
+  Propagators overriding `solution_distribution` or `domain_size_sum` must take
+  their `SendMarginal` or `InDecision` parameter by `const&`.
+- **Special members and operators**: copy assignment of `Home` and `Space` is
+  deleted. Because range and value iterators (`IntSetRanges`, `IntVarValues`,
+  etc.) now use defaulted constructors, `const IntSetRanges r;` no longer
+  compiles without an initializer. Redundant `operator!=` definitions are
+  removed; write `a != b` rather than `operator!=(a, b)`.
+- **Heap contract**: `Heap` allocation and reallocation require positive sizes;
+  use `rfree()` instead of `rrealloc(..., 0)`.
+- **Float**: Gecode's native `Float::Interval` replaces the bundled Boost
+  interval library. `Float::RoundingBase` and `Float::Rounding` drop the Boost
+  rounding API (`RoundingControl`, `unprotected_rounding`, `get_rounding_mode`,
+  etc.), and `FloatVal::FloatValImpType` is now `Float::Interval`.
+- **FlatZinc**: `FlatZinc::Error` and `FlatZinc::AST::TypeError` derive from
+  `std::exception`; `AST::TypeError::what()` returns `const char*`.
