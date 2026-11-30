@@ -47,6 +47,8 @@ jobs:
       run: |
         # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
         sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        # Ubuntu mirrors have answered 503 for minutes; apt backs off between retries.
+        echo 'Acquire::Retries "10";' | sudo tee /etc/apt/apt.conf.d/80-retries
         sudo apt-get update
         sudo apt-get install -y g++-14 libgmp-dev libmpfr-dev ninja-build
 
