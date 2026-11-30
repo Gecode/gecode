@@ -41,6 +41,8 @@ jobs:
         echo 'deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main' | sudo tee /etc/apt/sources.list.d/llvm.list
         # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
         sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        # Ubuntu mirrors have answered 503 for minutes; apt backs off between retries.
+        echo 'Acquire::Retries "10";' | sudo tee /etc/apt/apt.conf.d/80-retries
         sudo apt-get update
         sudo apt-get install -y clang-22 clang-format-22 clang-tidy-22 clang-tools-22 \
           ninja-build bison flex graphviz libgmp-dev libmpfr-dev \
@@ -111,6 +113,8 @@ jobs:
       run: |
         # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
         sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        # Ubuntu mirrors have answered 503 for minutes; apt backs off between retries.
+        echo 'Acquire::Retries "10";' | sudo tee /etc/apt/apt.conf.d/80-retries
         sudo apt-get update
         sudo apt-get install -y g++-14 g++-14-multilib libgmp-dev libmpfr-dev ninja-build
 
