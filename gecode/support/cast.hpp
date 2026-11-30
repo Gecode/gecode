@@ -45,22 +45,18 @@ namespace Gecode {
      * \brief Cast \a from to a derived type that it is known to have
      *
      * Use down_cast where the dynamic type of an object passed through a
-     * base-class pointer or reference is known, such as the space passed to
-     * Space::constrain, the choice passed to Brancher::commit, or the advisor
-     * passed to Propagator::advise. The code calling down_cast is responsible
-     * for the type being right, so it needs no error path. Use
-     * \c dynamic_cast where the dynamic type is genuinely unknown.
+     * base-class pointer or reference is known, such as in Space::constrain,
+     * Space::compare, Brancher::commit, or Propagator::advise. The caller is
+     * responsible for the type being right; use \c dynamic_cast when the
+     * dynamic type is unknown.
      *
-     * With assertions enabled and a polymorphic source type, the cast is
-     * checked by an assertion using \c dynamic_cast. Otherwise it is a plain
-     * \c static_cast, which UBSan can verify with \c -fsanitize=vptr. A cast
-     * through a virtual base, where \c static_cast is ill-formed, uses
-     * \c dynamic_cast.
-     *
-     * \a To is a pointer type for a pointer argument and an lvalue reference
-     * type for a reference argument, and it must keep the argument's const
-     * qualification, as in <code>down_cast<const Model&>(other)</code>. A null
-     * pointer is returned unchanged.
+     * Checks polymorphic casts with an assertion using \c dynamic_cast when
+     * assertions are enabled, and otherwise uses \c static_cast (or
+     * \c dynamic_cast when casting through a virtual base). \a To must be a
+     * pointer for pointer arguments or an lvalue reference for reference
+     * arguments, preserving const qualification (e.g.
+     * <code>down_cast<const Model&>(other)</code>). Null pointers are returned
+     * unchanged.
      *
      * \ingroup FuncSupport
      */

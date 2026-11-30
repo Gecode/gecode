@@ -1718,16 +1718,13 @@ namespace Gecode {
     /**
      * \defgroup TaskModelScriptMeta Meta search hooks
      *
-     * A meta search engine keeps a \e hub space and searches clones of it,
-     * the \e spokes, with an inner engine. Restart-based search (RBS) runs
-     * one spoke after the other, each search of a spoke being an
-     * \e episode. Portfolio-based search (PBS) runs one spoke for each of
-     * its assets.
+     * A meta search engine keeps a \e hub space and searches clones of it
+     * (\e spokes) with an inner engine: RBS runs spokes sequentially in
+     * \e episodes; PBS runs one spoke per asset.
      *
-     * The engines call Space::hub() on the hub and Space::spoke() on each
-     * spoke. A HubContext or SpokeContext tells the hook why it is called,
-     * and the hook answers through it: hub() with a MetaDecision, spoke()
-     * with a SpokeCoverage.
+     * Engines call Space::hub() on the hub with a HubContext (answered via
+     * MetaDecision) and Space::spoke() on each spoke with a SpokeContext
+     * (answered via SpokeCoverage).
      *
      * \ingroup TaskModelScript
      */
@@ -1740,32 +1737,25 @@ namespace Gecode {
     };
 
     /**
-     * \brief Why a meta search engine calls a hook
+     * \brief Event triggering a meta search hook
      *
-     * In Space::hub(), the event that ended the episode, or \c Start before
-     * the first one. In Space::spoke(), the event that ended the previous
-     * episode, or \c Start for the first episode and for the assets of a
-     * portfolio.
+     * In Space::hub(), the event that ended the episode (or \c Start before
+     * the first). In Space::spoke(), the event that ended the previous episode
+     * (or \c Start for the first episode and for portfolio assets).
      */
     enum class MetaEvent : unsigned char {
-        Start,    ///< Search starts: no episode has run yet
-        Solution, ///< The episode found a solution
-        /**
-         * The episode exhausted its spoke. This is a proof only for a spoke
-         * of SpokeCoverage::Full or SpokeCoverage::Reduced, and then the
-         * engine has already ended: a hook only sees this event after a
-         * spoke of SpokeCoverage::Partial.
-         */
+        Start,    ///< Search starts; no episode has run yet
+        Solution, ///< Episode found a solution
+        /// Episode exhausted a SpokeCoverage::Partial spoke (Full/Reduced end the engine directly)
         Exhausted,
-        Incomplete, ///< The inner engine ended without a proof (such as LDS)
-        Limit,      ///< The episode reached the cutoff
+        Incomplete, ///< Inner engine ended without a proof (e.g. LDS)
+        Limit,      ///< Episode reached the cutoff
     };
 
     /**
-     * \brief What a meta search engine does after Space::hub() returns
+     * \brief Action a meta search engine takes after Space::hub() returns
      *
-     * The engine sets the default before it calls hub(). Which decisions are
-     * legal depends on the event:
+     * The engine sets a default before calling hub(). Legality by event:
      *
      * | Event         | Restart   | Continue | Finish    |
      * |---------------|-----------|----------|-----------|
@@ -1775,28 +1765,21 @@ namespace Gecode {
      * | \c Exhausted  | default   | illegal  | legal     |
      * | \c Incomplete | see below | illegal  | see below |
      *
-     * After \c Incomplete, the default is \c Finish when the spoke of the
-     * episode has SpokeCoverage::Full or SpokeCoverage::Reduced, as a new
-     * spoke would repeat the same search, and \c Restart when it has
-     * SpokeCoverage::Partial.
-     *
-     * Setting an illegal decision throws IllegalMetaDecision. PBS calls
-     * hub() only with MetaEvent::Start.
+     * After \c Incomplete, the default is \c Finish for SpokeCoverage::Full or
+     * SpokeCoverage::Reduced, and \c Restart for SpokeCoverage::Partial.
+     * Setting an illegal decision throws IllegalMetaDecision. PBS calls hub()
+     * only with MetaEvent::Start.
      */
     enum class MetaDecision : unsigned char {
         /// Search a new spoke (at \c Start: start search)
         Restart,
         /**
-         * Continue the current episode: after \c Solution, search the same
-         * spoke for the next solution; after \c Limit, resume the same spoke
-         * with the next cutoff as a fresh budget.
-         *
-         * The spoke is not rebuilt, so constraints that hub() posts reach only
-         * the spokes of later episodes, and exhausting the spoke proves that
-         * the hub had no further solution when the spoke was created. In best
-         * solution search the engine still constrains the spoke with each new
-         * solution. A hook that restricts the hub in a way that the current
-         * spoke must respect selects \c Restart instead.
+         * Continue the current spoke: after \c Solution, search for the next
+         * solution; after \c Limit, resume with the next cutoff as a fresh
+         * budget. Constraints posted in hub() affect only later spokes (though
+         * best-solution search still constrains the current spoke with each
+         * solution); select \c Restart if the current spoke must respect new
+         * hub constraints.
          */
         Continue,
         /// End the engine: next() returns nullptr with EndReason::Incomplete
@@ -1804,34 +1787,23 @@ namespace Gecode {
     };
 
     /**
-     * \brief How much of the hub's search space a spoke covers
+     * \brief Fraction of the hub's search space covered by a spoke
      *
-     * Space::spoke() declares the coverage of its spoke. It decides whether
-     * exhausting the spoke proves that the hub has no further solution, and
-     * whether the no-goods recorded in the spoke hold in the hub.
-     *
-     * The engine trusts the declaration: a spoke that declares more coverage
-     * than it has, such as a spoke that removes solutions but declares
-     * \c Full, gives undefined results.
+     * Declared in Space::spoke(). Determines whether exhausting the spoke
+     * proves that the hub has no further solutions and whether spoke no-goods
+     * hold in the hub. Overstating coverage yields undefined results.
      */
     enum class SpokeCoverage : unsigned char {
-        /**
-         * The spoke adds only branching and constraints that the hub
-         * implies: exhaustion is a proof, and its no-goods hold in the hub
-         */
+        /// Adds only branching and implied constraints: exhaustion is a proof, no-goods hold in the hub
         Full,
         /**
-         * The spoke prunes solutions but keeps one, or an optimal one, if
-         * any exists, such as symmetry breaking or dominance: exhaustion is
-         * a proof, but its no-goods do not hold in the hub. Search for all
-         * solutions misses the solutions that the spoke prunes.
+         * Prunes solutions while preserving at least one (or an optimal one)
+         * if any exists, e.g. symmetry breaking or dominance: exhaustion is a
+         * proof, but no-goods do not hold in the hub and all-solutions search
+         * misses pruned solutions.
          */
         Reduced,
-        /**
-         * The spoke explores part of the hub's search space, such as a large
-         * neighbourhood search fragment: exhaustion is no proof, and its
-         * no-goods do not hold in the hub
-         */
+        /// Explores a subset of the hub (e.g. LNS): exhaustion is no proof and no-goods do not hold
         Partial,
     };
 
@@ -1875,12 +1847,10 @@ namespace Gecode {
         /// Return why the hook is called
         MetaEvent event() const;
         /**
-         * \brief Return the episode, counting from zero
+         * \brief Return the zero-based episode index (always 0 for PBS)
          *
-         * Each new spoke of RBS starts a new episode, whatever ended the
-         * previous one. In hub(), this is the episode that ended (zero for
-         * \c Start); in spoke(), the episode that starts. PBS always passes
-         * zero.
+         * Increments on each new RBS spoke: in hub(), the finished episode
+         * (0 for \c Start); in spoke(), the starting episode.
          */
         unsigned long int episode() const;
         /// Return the asset of a portfolio, counting from zero (zero for RBS)
@@ -1888,12 +1858,11 @@ namespace Gecode {
         /// Return the number of assets of a portfolio (one for RBS)
         unsigned int assets() const;
         /**
-         * \brief Return the best solution the engine knows, or nullptr if none
+         * \brief Return the best solution known to the engine, or nullptr
          *
-         * This is the most recent solution of the engine, or a better one that
-         * constrain() passed to the engine since, for example from another
-         * asset of a portfolio. The engine owns the solution, and the pointer is valid only while
-         * the hook runs: clone the solution to keep it.
+         * Either the engine's latest solution or a better one passed via
+         * constrain(). Owned by the engine and valid only during the hook;
+         * clone it to retain it.
          */
         const Space* last() const;
         /**
@@ -2428,17 +2397,15 @@ namespace Gecode {
          */
         GECODE_KERNEL_EXPORT virtual void constrain(const Space& best);
         /**
-         * \brief Compare function for best solution search
+         * \brief Compare solutions for best-solution search
          *
-         * Must return whether this solution is better than, equivalent to,
-         * worse than, or incomparable with solution \a other, without modifying
-         * either. The result must agree with constrain: solutions admitted by
-         * constrain(b) are better than b, and a better b admits no more solutions.
-         *
-         * An override can convert \a other to its own class with down_cast.
-         *
-         * The default function throws SpaceNoComparison, so a space overriding
-         * constrain must also override compare.
+         * Returns whether this solution is better than, equivalent to, worse
+         * than, or incomparable with \a other without modifying either. Must
+         * agree with constrain(): solutions admitted by constrain(b) are
+         * better than b, and a better b admits no more solutions. An override
+         * can convert \a other to its own class with down_cast. Throws
+         * SpaceNoComparison by default, so any override of constrain() must
+         * also override compare().
          *
          * \ingroup TaskModelScript
          */
@@ -2446,36 +2413,24 @@ namespace Gecode {
         /**
          * \brief Hub hook for meta search engines
          *
-         * Restart-based search (RBS) calls hub() on its hub when search
-         * starts and whenever an episode ends with a solution, at the
-         * cutoff, or without a proof (see MetaEvent). An episode that
-         * exhausts a spoke of SpokeCoverage::Full or SpokeCoverage::Reduced
-         * ends RBS with Search::EndReason::Exhausted instead.
-         * Portfolio-based search (PBS) calls hub() once, with
-         * MetaEvent::Start, before it creates the assets.
+         * RBS calls hub() on the hub at \c Start and after episodes ending
+         * with a solution, cutoff, partial exhaustion, or incomplete search
+         * (exhausting a \c Full or \c Reduced spoke ends RBS directly with
+         * Search::EndReason::Exhausted). PBS calls hub() once at \c Start
+         * before creating assets.
          *
-         * The hook may post constraints in the hub and sets what the engine
-         * does next with \a hc.decision() (see MetaDecision for the legal
-         * decisions and the default). The constraints reach the current spoke
-         * only with MetaDecision::Restart, which searches a new spoke. If the hub fails, the engine ends
-         * with Search::EndReason::Exhausted whatever the decision: failing
-         * the hub is how a hook declares that no further solution exists.
+         * May post constraints in the hub and choose the next action via
+         * \a hc.decision() (see MetaDecision); new constraints reach spokes
+         * only on MetaDecision::Restart. Failing the hub ends the engine with
+         * Search::EndReason::Exhausted regardless of decision. In best-solution
+         * search, RBS constrains the hub with each new solution before calling
+         * hub().
          *
-         * In best solution search, RBS constrains the hub with each new
-         * solution before it calls hub(), so an override cannot lose the
-         * bound by not calling the default.
-         *
-         * The default hook posts \a hc.nogoods() for RBS. For PBS, it
-         * removes all branchers, so spoke() must post the branching of each
-         * asset.
-         *
-         * No-goods refer to the branchers that created their choices. RBS
-         * keeps a brancher that hub() posts from taking the identity of a
-         * brancher that spoke() posted, so the no-goods of a spoke are never
-         * posted for the wrong brancher. This does not cover branchers that
-         * other branchers post while a spoke is searched: if there are such
-         * branchers and the spoke has SpokeCoverage::Full, hub() must not
-         * post branchers.
+         * Default: posts \a hc.nogoods() for RBS; removes all branchers for
+         * PBS so spoke() defines each asset's branching. RBS reserves brancher
+         * ids used in spoke() so hub branchers do not collide with spoke
+         * no-goods, except for branchers posted dynamically during search (if
+         * present in a \c Full spoke, hub() must not post branchers).
          *
          * \ingroup TaskModelScript
          */
@@ -2484,24 +2439,16 @@ namespace Gecode {
         /**
          * \brief Spoke hook for meta search engines
          *
-         * RBS calls spoke() on each new spoke, a clone of the hub, before
-         * searching it: for the first episode with MetaEvent::Start, and
-         * for each later episode with the event that ended the previous
-         * one. PBS calls spoke() once on the spoke of each asset, the hub
-         * or a clone of it, with MetaEvent::Start and the asset number.
+         * RBS calls spoke() on each newly cloned spoke before searching it
+         * (with MetaEvent::Start on the first episode and the preceding
+         * episode's event thereafter). PBS calls spoke() once per asset with
+         * MetaEvent::Start and the asset index.
          *
-         * The hook may post constraints and branching in the spoke and
-         * declares with \a sc.coverage() how much of the hub's search space
-         * the spoke covers (see SpokeCoverage, the default is Full). Large
-         * neighbourhood search, for example, fixes part of \a sc.last() and
-         * declares SpokeCoverage::Partial. The no-goods recorded while
-         * searching a spoke only hold in the hub for SpokeCoverage::Full, so
-         * RBS passes no no-goods to hub() for any other spoke.
-         *
-         * PBS throws Search::SpokeNoBrancher if the hub had branchers before
-         * hub() and a spoke that has not failed has none after spoke().
-         *
-         * The default hook does nothing.
+         * May post constraints and branchers and set \a sc.coverage() (default
+         * SpokeCoverage::Full; only \c Full spokes contribute no-goods to
+         * hub()). PBS throws Search::SpokeNoBrancher if the hub had branchers
+         * before hub() and a non-failed spoke has none after spoke(). Default
+         * does nothing.
          *
          * \ingroup TaskModelScript
          */
@@ -2723,18 +2670,15 @@ namespace Gecode {
         GECODE_KERNEL_EXPORT
         void print(const Choice& c, unsigned int a, std::ostream& o) const;
         /**
-         * \brief Give the random selectors of all branchers the stream of spoke \a c
+         * \brief Split all branchers' random selectors for spoke \a c
          *
-         * Meta search engines call this on every spoke after Space::spoke()
-         * returns, so spokes cloned from one hub do not repeat its random
-         * decisions, and branchers that spoke() posts are included. It splits
-         * by a separator that no alternative uses, one for RBS and another for
-         * PBS, and then by the high and low 32 bits of the episode (RBS) or
-         * the asset (PBS). Zero splits as well, so each level of nested engines
-         * adds its own splits and nested spokes (0,1) and (1,0) differ. The
-         * first spoke thus does not repeat a search without a meta engine.
-         * Generators that the model owns are not split here; split them with
+         * Called by meta search engines after Space::spoke() so spokes cloned
+         * from one hub (and branchers posted in spoke()) draw independent
+         * streams. Splits by an engine-specific separator and the 64-bit
+         * episode (RBS) or asset (PBS), including index 0 so nested engines
+         * remain distinct. Model-owned generators are not split here; use
          * RndGenerator::split(const MetaContext&).
+         *
          * \ingroup TaskSearch
          */
         GECODE_KERNEL_EXPORT

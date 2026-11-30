@@ -232,14 +232,14 @@ namespace Gecode::Support {
         return z ^ (z >> 31);
     }
 
-    /** \brief Splittable SplitMix with two 64-bit state words
+    /**
+     * \brief Splittable SplitMix engine with two 64-bit state words
      *
-     * Implements the SplitMix design of Steele, Lea, and Flood (OOPSLA 2014),
-     * using Stafford's Mix13 output permutation and the MurmurHash3 finalizer
-     * for gamma selection. Indexed splitting returns the child of the (a+1)th
-     * successive split without changing the parent. For a 32-bit alternative
-     * index, the inputs s + (2*a+1)*gamma are distinct: gamma is odd and the
-     * offsets span less than 2^64. Mix13 is bijective, so child states differ.
+     * Implements SplitMix (Steele, Lea, Flood, OOPSLA 2014) with Stafford's
+     * Mix13 output permutation and the MurmurHash3 finalizer for gamma.
+     * split(a) returns the (a+1)th child without modifying the parent; because
+     * gamma is odd and Mix13 is bijective, all 32-bit indices yield distinct
+     * child states.
      *
      * \ingroup FuncSupport
      */
@@ -306,22 +306,18 @@ namespace Gecode::Support {
         }
     };
 
-    /** \brief One-word xorshift64* engine with hashed indexed splitting
+    /**
+     * \brief One-word xorshift64* engine with hashed indexed splitting
      *
-     * Uses shifts 12, 25, 27 and Vigna's multiplier, for the odd constant g.
-     * Seed v starts from Mix13(v + g), the first SplitMix64 output for v, as
-     * the recurrence is linear and related raw seeds would give related
-     * streams. The one seed hashing to zero shares the state of seed 0.
-     * Restoring zero state is an error.
+     * Uses shifts (12, 25, 27) and Vigna's multiplier. Seeding initializes the
+     * state via Mix13(v + g) so related seeds do not produce correlated linear
+     * streams (mapping a zero hash to the state of seed 0); restoring a zero
+     * state throws std::invalid_argument.
      *
-     * Alternative a hashes s + (2a+1)*g with Mix13. For a 32-bit index these
-     * inputs are distinct, as in SplitMix, and Mix13 is bijective, so sibling
-     * states differ. Only a zero input hashes to zero; that sibling hashes
-     * (2a+1)*g instead, the input of the excluded state zero. Each split is
-     * thus a bijection on nonzero states, so distinct nodes stay distinct
-     * along equal alternative sequences. Unlike jumps along the recurrence,
-     * which add up so that split(0) of split(0) equals split(1), hashed states
-     * of other nodes coincide only by chance.
+     * split(a) hashes s + (2a+1)*g with Mix13 (substituting (2a+1)*g if the
+     * sum is zero), forming a bijection on nonzero states with distinct
+     * sibling states and no additive collisions across split chains.
+     *
      * \ingroup FuncSupport
      */
     class Xorshift64Star {
@@ -383,24 +379,21 @@ namespace Gecode::Support {
         }
     };
 
-    /** \brief Value-type generator with reproducible bounded draws and state
+    /**
+     * \brief Value-type generator with reproducible bounded draws and state
      *
-     * Engine supplies a nonempty State = std::array<uint64_t,N> containing
-     * all mutable state and stream parameters. It accepts a uint64_t seed in
-     * its constructor and seed(), with a defined rule for every seed. Its
-     * next(), min(), and max() describe raw output in [0,UINT64_MAX] or
-     * [1,UINT64_MAX]. name() identifies the algorithm and state format.
+     * \a Engine must provide a nonempty `State = std::array<uint64_t, N>`
+     * holding all state and parameters, `uint64_t` seeding in its constructor
+     * and seed(), name(), and next() with output in `[min(), max()]` where
+     * `min() <= 1` and `max() == UINT64_MAX`. state() captures full state;
+     * state(const State&) validates before mutating and restores draws and
+     * splits exactly. Copying preserves state independently.
      *
-     * state() captures complete state. state(const State&) must validate
-     * before mutation and restore subsequent draws and splits exactly,
-     * without seed expansion. Copying preserves state independently.
-     * Search engines additionally supply split(uint32_t) const, returning
-     * a child without changing the parent. Different sibling indices must
-     * produce distinct states, not merely different first outputs. Branching,
-     * posting, and meta search derive streams by chains of splits, so chains
-     * along different paths should give equal states only by chance; a jump
-     * by an index-dependent distance does not qualify. This does not require
-     * non-overlapping streams across an unbounded tree.
+     * Engines used in search also provide `split(uint32_t) const`, returning a
+     * child without modifying the parent. Distinct indices must produce
+     * distinct states, and distinct split chains must not systematically
+     * collide (additive jumps do not qualify).
+     *
      * \ingroup FuncSupport
      */
     template <class Engine>
