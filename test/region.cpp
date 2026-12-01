@@ -137,7 +137,7 @@ namespace Test {
 
     /// Test whether shrinking in \a a destroys exactly the removed objects
     template <class Allocator>
-    bool
+    static bool
     shrink_destroys_tail(Allocator& a) {
         int destroyed = 0;
         CountedObject* b = a.template alloc<CountedObject>(4);
@@ -160,7 +160,7 @@ namespace Test {
             EmptySpace home;
             int* p = home.alloc<int>(8);
             int* tail = p + 4;
-            p = home.realloc<int>(p, 8, 4);
+            (void)home.realloc<int>(p, 8, 4);
             return (home.fl_alloc<4 * sizeof(int)>() == tail) && shrink_destroys_tail(home);
         }
     };
