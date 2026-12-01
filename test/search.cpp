@@ -771,6 +771,7 @@ namespace Test {
                     return;
                 // With an objective, restart from a bound improving on the last solution
                 if (htc != HTC_NONE) {
+                    // NOLINTNEXTLINE(bugprone-parent-virtual-call): the default hook restarts, TestSpace::hub continues
                     Space::hub(hc);
                     return;
                 }
@@ -1811,6 +1812,7 @@ namespace Test {
                 } catch (const Exception&) {
                     return true;
                 } catch (...) {
+                    // Ignored: the check after this block reports the failure
                 }
                 return false;
             }
@@ -2197,6 +2199,7 @@ namespace Test {
                     delete missing;
                     return false;
                 } catch (const SpaceNoComparison&) {
+                    // Expected
                 }
                 delete missing;
                 return true;
@@ -2344,6 +2347,7 @@ namespace Test {
                     } catch (const ComparisonError&) {
                         preserved = true;
                     } catch (const SpaceNoComparison&) {
+                        // Expected
                     }
                 }
                 if (!reported || !preserved)
@@ -2397,6 +2401,7 @@ namespace Test {
                             delete s;
                         return false;
                     } catch (const ComparisonError&) {
+                        // Expected
                     }
                     recovered = reset_search(e.get());
                 }
@@ -2420,6 +2425,7 @@ namespace Test {
                             delete s;
                         return false;
                     } catch (const Gecode::Search::Incomparable&) {
+                        // Expected
                     }
                     recovered = reset_search(e.get());
                 }
@@ -2545,6 +2551,7 @@ namespace Test {
                     } catch (const ComparisonError&) {
                         preserved = true;
                     } catch (const SpaceNoComparison&) {
+                        // Expected
                     }
                 }
                 if (!reported || !preserved)
@@ -2778,11 +2785,13 @@ namespace Test {
                     (void)mzero.compare(m10);
                     return false;
                 } catch (const SpaceIncompatibleObjectives&) {
+                    // Expected
                 }
                 try {
                     (void)m10.compare(x10);
                     return false;
                 } catch (const DynamicCastFailed&) {
+                    // Expected
                 }
 
 #ifdef GECODE_HAS_THREADS
@@ -2884,17 +2893,20 @@ namespace Test {
                     (void)open.compare(one);
                     return false;
                 } catch (const Int::ValOfUnassignedVar&) {
+                    // Expected
                 }
                 try {
                     (void)one.compare(high);
                     return false;
                 } catch (const DynamicCastFailed&) {
+                    // Expected
                 }
                 LexObjective short_cost(1, 0, 2, 1);
                 try {
                     (void)lp.compare(short_cost);
                     return false;
                 } catch (const SpaceIncompatibleObjectives&) {
+                    // Expected
                 }
                 {
                     IntVarArgs a;
@@ -2911,6 +2923,7 @@ namespace Test {
                     (void)plain.compare(plain);
                     return false;
                 } catch (const SpaceNoComparison&) {
+                    // Expected
                 }
                 return true;
             }
@@ -3605,8 +3618,7 @@ namespace Test {
                         o.cutoff = Gecode::Search::Cutoff::constant(1);
                         Gecode::RBS<ThrowingSpoke, Gecode::DFS> rbs(&root, o);
                         try {
-                            if (ThrowingSpoke* s = rbs.next())
-                                delete s;
+                            delete rbs.next();
                         } catch (const std::runtime_error&) {
                             thrown = true;
                         }
@@ -4301,8 +4313,7 @@ namespace Test {
                     Gecode::PBS<IllegalContinue, Gecode::RBS> pbs(&root, o);
                     bool thrown = false;
                     try {
-                        if (IllegalContinue* s = pbs.next())
-                            delete s;
+                        delete pbs.next();
                     } catch (const Gecode::IllegalMetaDecision&) {
                         thrown = true;
                     }
@@ -4372,6 +4383,7 @@ namespace Test {
                         delete pbs.next();
                         return false;
                     } catch (const StatisticsFailure&) {
+                        // Expected
                     }
                 }
                 return true;

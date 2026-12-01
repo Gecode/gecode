@@ -39,9 +39,9 @@ namespace Gecode {
         if (ref != nullptr)
             increment();
     }
-    const SymmetryHandle&
+    SymmetryHandle&
     SymmetryHandle::operator=(const SymmetryHandle& h) {
-        if (h.ref == ref)
+        if ((this == &h) || (h.ref == ref))
             return *this;
         if (ref != nullptr)
             decrement();
