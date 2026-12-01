@@ -32,7 +32,6 @@
 
 #include "test/int.hh"
 
-#include <algorithm>
 #include <gecode/minimodel.hh>
 #include <gecode/search.hh>
 
@@ -167,7 +166,7 @@ namespace Test::Int::Cumulatives {
 
     /// Check whether event \a e is valid
     template <class C>
-    bool
+    static bool
     valid(std::vector<Event> e, C comp) {
         std::ranges::sort(e, {}, &Event::p);
         unsigned int i = 0;

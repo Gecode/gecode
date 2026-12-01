@@ -106,7 +106,7 @@ namespace Test::FlatZinc {
 
         void
         reset_log(const std::string& log) {
-            std::remove(log.c_str());
+            (void)std::remove(log.c_str());
         }
 
         std::vector<std::pair<std::string, std::string>>
@@ -294,7 +294,7 @@ namespace Test::FlatZinc {
 
 #ifdef GECODE_HAS_THREADS
         template <class T>
-        bool
+        static bool
         parallel_runs(T& black_box) {
             bool echoed[2] = {false, false};
             std::exception_ptr exception[2];

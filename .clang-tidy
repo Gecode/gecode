@@ -3,6 +3,28 @@
 Checks: >-
   -*,
   clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-nullability.*,
+  clang-analyzer-optin.*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-optin.cplusplus.UninitializedObject,
+  -clang-analyzer-optin.performance.Padding,
+  clang-analyzer-security.*,
+  -clang-analyzer-security.ArrayBound,
+  clang-analyzer-unix.*,
+  -clang-analyzer-unix.Malloc,
+  clang-analyzer-valist.*,
+  cert-err33-c,
+  google-default-arguments,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-rvalue-reference-param-not-moved,
+  cppcoreguidelines-misleading-capture-default-by-value,
+  cppcoreguidelines-missing-std-forward,
+  google-build-explicit-make-pair,
+  google-global-names-in-headers,
+  hicpp-exception-baseclass,
   bugprone-*,
   -bugprone-branch-clone,
   -bugprone-derived-method-shadowing-base-method,
@@ -30,11 +52,8 @@ Checks: >-
   -misc-non-private-member-variables-in-classes,
   -misc-static-assert,
   -misc-use-anonymous-namespace,
-  -misc-use-internal-linkage,
   modernize-*,
   -modernize-avoid-c-arrays,
-  -modernize-avoid-c-style-cast,
-  -modernize-avoid-variadic-functions,
   -modernize-pass-by-value,
   -modernize-return-braced-init-list,
   -modernize-use-auto,
@@ -71,6 +90,7 @@ FormatStyle: file
 CheckOptions:
   # Explicit discards document intentional ownership handoffs.
   bugprone-unused-return-value.AllowCastToVoid: true
+  cert-err33-c.AllowCastToVoid: true
   bugprone-empty-catch.IgnoreCatchWithKeywords: 'Expected;Ignored'
   # main reports nothing useful by catching, and the move members this
   # reports are implicit ones of value types and lambdas.
@@ -78,6 +98,10 @@ CheckOptions:
   bugprone-exception-escape.CheckMoveMemberFunctions: false
   # glibc needs this feature macro defined before any system header.
   bugprone-reserved-identifier.AllowedIdentifiers: '_GNU_SOURCE'
+  # Checking functions finds the real cases; classes and test registration
+  # objects in .cpp files would only need wrapping in anonymous namespaces.
+  misc-use-internal-linkage.AnalyzeTypes: false
+  misc-use-internal-linkage.AnalyzeVariables: false
   # De Morgan rewrites do not make these conditions easier to read.
   readability-simplify-boolean-expr.SimplifyDeMorgan: false
   # Sites without a fix-it declare variables in the condition.
