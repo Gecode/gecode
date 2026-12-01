@@ -53,11 +53,11 @@ namespace Gecode {
             return false;
         }
         /// View type
-        typedef View_ View;
+        using View = View_;
         /// Corresponding variable type
-        typedef typename View::VarType Var;
+        using Var = View::VarType;
         /// Value type
-        typedef Val_ Val;
+        using Val = Val_;
 
         /// Constructor for initialization
         ValSel(Space& home, const ValBranch<Var>& vb);
@@ -74,11 +74,11 @@ namespace Gecode {
     class ValSelFunction : public ValSel<View, typename BranchTraits<typename View::VarType>::ValType> {
     public:
         /// The corresponding variable type
-        typedef typename ValSel<View, typename BranchTraits<typename View::VarType>::ValType>::Var Var;
+        using Var = ValSel<View, typename BranchTraits<typename View::VarType>::ValType>::Var;
         /// The corresponding value type
-        typedef typename ValSel<View, typename BranchTraits<typename View::VarType>::ValType>::Val Val;
+        using Val = ValSel<View, typename BranchTraits<typename View::VarType>::ValType>::Val;
         /// The corresponding value function
-        typedef typename BranchTraits<Var>::Val ValFunction;
+        using ValFunction = BranchTraits<Var>::Val;
 
     protected:
         /// The user-defined value function
@@ -127,7 +127,7 @@ namespace Gecode {
     ValSelFunction<View>::ValSelFunction(Space& home, ValSelFunction<View>& vs)
         : ValSel<View, Val>(home, vs), v(vs.v) {}
     template <class View>
-    forceinline typename ValSelFunction<View>::Val
+    forceinline ValSelFunction<View>::Val
     ValSelFunction<View>::val(const Space& home, View x, int i) {
         typename View::VarType y(x.varimp());
         GECODE_VALID_FUNCTION(v());

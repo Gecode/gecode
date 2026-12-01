@@ -86,7 +86,7 @@ namespace Gecode { namespace Support {
 
         // Interface for conforming to C++ UniformRandomBitGenerator
         /// Type of the produced values
-        typedef unsigned int result_type;
+        using result_type = unsigned int;
         /// Minimum value that may be produced when no bound is specified
         static constexpr result_type
         min() {
@@ -193,7 +193,7 @@ namespace Gecode { namespace Support {
      *
      * \ingroup FuncSupport
      */
-    typedef LinearCongruentialGenerator<2147483647, 48271, 44488, 3399> LegacyRandomGenerator;
+    using LegacyRandomGenerator = LinearCongruentialGenerator<2147483647, 48271, 44488, 3399>;
 
     /**
      * \brief Parse a decimal or hexadecimal 64-bit seed without truncation
@@ -410,7 +410,7 @@ namespace Gecode { namespace Support {
 
     public:
         using EngineType = Engine;
-        using State = typename Engine::State;
+        using State = Engine::State;
         using result_type = uint64_t;
         static_assert(Engine::max() == UINT64_MAX && Engine::min() <= 1,
                       "Random engine must generate full or nonzero 64-bit words");
@@ -466,7 +466,7 @@ namespace Gecode { namespace Support {
         template <class Type>
         Type
         operator()(Type bound) {
-            static_assert(std::is_integral<Type>::value && sizeof(Type) <= 8,
+            static_assert(std::is_integral_v<Type> && sizeof(Type) <= 8,
                           "Random bound must be an integer of at most 64 bits");
             if (bound <= 1)
                 return 0;
@@ -500,7 +500,7 @@ namespace Gecode { namespace Support {
         state(const std::string& text) {
             const std::string prefix = std::string(name()) + ':';
             State words{};
-            if ((text.compare(0, prefix.size(), prefix) != 0) || (text.size() != prefix.size() + 17 * words.size() - 1))
+            if (!text.starts_with(prefix) || (text.size() != prefix.size() + 17 * words.size() - 1))
                 throw std::invalid_argument("Invalid or incompatible random state");
             size_t pos = prefix.size();
             for (size_t i = 0; i < words.size(); ++i) {

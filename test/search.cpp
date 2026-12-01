@@ -57,21 +57,19 @@
 #include <utility>
 #include <vector>
 
-static_assert(std::is_copy_constructible<Gecode::NoGoods>::value, "NoGoods must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::NoGoods>::value, "NoGoods must remain copy assignable");
-static_assert(std::is_copy_constructible<Gecode::Search::NodeStop>::value, "NodeStop must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::Search::NodeStop>::value, "NodeStop must remain copy assignable");
-static_assert(std::is_copy_constructible<Gecode::Search::FailStop>::value, "FailStop must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::Search::FailStop>::value, "FailStop must remain copy assignable");
-static_assert(std::is_copy_constructible<Gecode::Search::TimeStop>::value, "TimeStop must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::Search::TimeStop>::value, "TimeStop must remain copy assignable");
-static_assert(std::is_copy_constructible<Gecode::Search::RestartStop>::value,
-              "RestartStop must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::Search::RestartStop>::value, "RestartStop must remain copy assignable");
-static_assert(std::is_copy_constructible<Gecode::Search::WorkerControl>::value,
+static_assert(std::is_copy_constructible_v<Gecode::NoGoods>, "NoGoods must remain copy constructible");
+static_assert(std::is_copy_assignable_v<Gecode::NoGoods>, "NoGoods must remain copy assignable");
+static_assert(std::is_copy_constructible_v<Gecode::Search::NodeStop>, "NodeStop must remain copy constructible");
+static_assert(std::is_copy_assignable_v<Gecode::Search::NodeStop>, "NodeStop must remain copy assignable");
+static_assert(std::is_copy_constructible_v<Gecode::Search::FailStop>, "FailStop must remain copy constructible");
+static_assert(std::is_copy_assignable_v<Gecode::Search::FailStop>, "FailStop must remain copy assignable");
+static_assert(std::is_copy_constructible_v<Gecode::Search::TimeStop>, "TimeStop must remain copy constructible");
+static_assert(std::is_copy_assignable_v<Gecode::Search::TimeStop>, "TimeStop must remain copy assignable");
+static_assert(std::is_copy_constructible_v<Gecode::Search::RestartStop>, "RestartStop must remain copy constructible");
+static_assert(std::is_copy_assignable_v<Gecode::Search::RestartStop>, "RestartStop must remain copy assignable");
+static_assert(std::is_copy_constructible_v<Gecode::Search::WorkerControl>,
               "WorkerControl must remain copy constructible");
-static_assert(std::is_copy_assignable<Gecode::Search::WorkerControl>::value,
-              "WorkerControl must remain copy assignable");
+static_assert(std::is_copy_assignable_v<Gecode::Search::WorkerControl>, "WorkerControl must remain copy assignable");
 
 namespace Test {
 
@@ -103,7 +101,7 @@ namespace Test {
                 int cost, bound, rank, best;
                 std::vector<int> children;
             };
-            typedef std::vector<Node> Graph;
+            using Graph = std::vector<Node>;
             std::shared_ptr<const Graph> graph;
             bool maximize;
             int vertex, ceiling;
@@ -1519,10 +1517,10 @@ namespace Test {
                 if (in_use) {
                     Gecode::Search::Options bound;
                     bound.worker_control = control;
-                    binding.reset(new Gecode::DFS<SolveImmediate>(&binding_root, bound));
+                    binding = std::make_unique<Gecode::DFS<SolveImmediate>>(&binding_root, bound);
                 }
                 int live = 0;
-                std::unique_ptr<PortfolioSeed> root(new PortfolioSeed(live));
+                std::unique_ptr<PortfolioSeed> root = std::make_unique<PortfolioSeed>(live);
                 PortfolioSeed* seed = clone ? root.get() : root.release();
                 Gecode::Search::Options o;
                 o.assets = 1;
@@ -1556,7 +1554,7 @@ namespace Test {
                     for (bool clone : {false, true})
                         for (int failing : {-1, 0, 1}) {
                             int live = 0;
-                            std::unique_ptr<PortfolioSeed> root(new PortfolioSeed(live));
+                            std::unique_ptr<PortfolioSeed> root = std::make_unique<PortfolioSeed>(live);
                             PortfolioSeed* seed = clone ? root.get() : root.release();
                             Gecode::Search::Options o;
                             o.assets = 2;
@@ -2755,12 +2753,10 @@ namespace Test {
 
                 // Equal keys give identical cuts; better keys only tighten them.
                 const FloatVal probes[] = {FloatVal(8.4), FloatVal(8.5), FloatVal(8.9), FloatVal(9.0)};
-                for (unsigned int i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
-                    if (admitted<FloatMinObjective>(probes[i], 1.0, m10) !=
-                        admitted<FloatMinObjective>(probes[i], 1.0, m10b))
+                for (const FloatVal& probe : probes) {
+                    if (admitted<FloatMinObjective>(probe, 1.0, m10) != admitted<FloatMinObjective>(probe, 1.0, m10b))
                         return false;
-                    if (admitted<FloatMinObjective>(probes[i], 1.0, m9) &&
-                        !admitted<FloatMinObjective>(probes[i], 1.0, m10))
+                    if (admitted<FloatMinObjective>(probe, 1.0, m9) && !admitted<FloatMinObjective>(probe, 1.0, m10))
                         return false;
                 }
                 if (admitted<FloatMinObjective>(FloatVal(10.0), 0.0, mzero) ||
@@ -3966,7 +3962,7 @@ namespace Test {
         /// The stop object of a portfolio built from builders stops the builders
         class PBSBuilderStop : public Base {
             /// Function returning an engine builder
-            typedef Gecode::SEB (*Builder)(const Gecode::Search::Options&);
+            using Builder = Gecode::SEB (*)(const Gecode::Search::Options&);
             template <template <class> class Engine>
             static bool
             test(unsigned int threads, Builder builder) {

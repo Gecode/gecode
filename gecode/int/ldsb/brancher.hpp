@@ -137,7 +137,7 @@ namespace Gecode { namespace Int { namespace LDSB {
         std::set<Literal> seen;
 
         seen.insert(Literal(choice_pos, choice_val));
-        queue.push_back(Literal(choice_pos, choice_val));
+        queue.emplace_back(choice_pos, choice_val);
 
         do {
             Literal l = queue[0];
@@ -145,10 +145,10 @@ namespace Gecode { namespace Int { namespace LDSB {
 
             for (int i = 0; i < _nsyms; i++) {
                 ArgArray<Literal> to_exclude = _syms[i]->symmetric(l, this->x);
-                for (int j = 0; j < to_exclude.size(); ++j) {
-                    if (!seen.contains(to_exclude[j]))
-                        queue.push_back(to_exclude[j]);
-                    seen.insert(to_exclude[j]);
+                for (auto j : to_exclude) {
+                    if (!seen.contains(j))
+                        queue.push_back(j);
+                    seen.insert(j);
                 }
             }
         } while (!queue.empty());

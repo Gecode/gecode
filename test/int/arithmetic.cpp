@@ -1086,17 +1086,17 @@ namespace Test { namespace Int {
                     {-4, 0, -24, -5},  // Nonpositive
                     {-4, 3, -24, 24}   // Mixed across zero
                 };
-                for (unsigned int i = 0; i < sizeof(cases) / sizeof(Case); i++) {
+                for (auto c : cases) {
                     TestSpace home;
                     IntVar x(home, -100, 100);
-                    IntVar q(home, cases[i].qmin, cases[i].qmax);
+                    IntVar q(home, c.qmin, c.qmax);
                     IntVar y(home, 20, 24);
                     product(home, IntVarArgs({x, q}), y);
-                    if ((home.status() == SS_FAILED) || !bounds(x, cases[i].xmin, cases[i].xmax)) {
+                    if ((home.status() == SS_FAILED) || !bounds(x, c.xmin, c.xmax)) {
                         if (opt.log)
-                            olog << "Inverse bounds, cofactor [" << cases[i].qmin << "," << cases[i].qmax
-                                 << "]: x=" << x << ", q=" << q << ", y=" << y << "; expected x=[" << cases[i].xmin
-                                 << "," << cases[i].xmax << "]" << '\n';
+                            olog << "Inverse bounds, cofactor [" << c.qmin << "," << c.qmax << "]: x=" << x
+                                 << ", q=" << q << ", y=" << y << "; expected x=[" << c.xmin << "," << c.xmax << "]"
+                                 << '\n';
                         return false;
                     }
                 }
@@ -1268,8 +1268,8 @@ namespace Test { namespace Int {
             solution(const Assignment& x) const override {
                 long long int p = 1;
                 const int v[] = {c, x[0], c, x[0], x[1], c};
-                for (int i = 0; i < 6; i++)
-                    p = (p * ((v[i] % m + m) % m)) % m;
+                for (int vi : v)
+                    p = (p * ((vi % m + m) % m)) % m;
                 return p == x[2];
             }
             void
@@ -2638,7 +2638,7 @@ namespace Test { namespace Int {
             /// %Test whether \a x is solution
             bool
             solution(const Assignment& x) const override {
-                return std::min(std::min(x[0], x[1]), x[2]) == x[3];
+                return std::min({x[0], x[1], x[2]}) == x[3];
             }
             /// Post constraint on \a x
             void
@@ -2660,7 +2660,7 @@ namespace Test { namespace Int {
             /// %Test whether \a x is solution
             bool
             solution(const Assignment& x) const override {
-                return std::min(std::min(x[0], x[1]), x[2]) == x[1];
+                return std::min({x[0], x[1], x[2]}) == x[1];
             }
             /// Post constraint on \a x
             void
@@ -2682,7 +2682,7 @@ namespace Test { namespace Int {
             /// %Test whether \a x is solution
             bool
             solution(const Assignment& x) const override {
-                return std::max(std::max(x[0], x[1]), x[2]) == x[3];
+                return std::max({x[0], x[1], x[2]}) == x[3];
             }
             /// Post constraint on \a x
             void
@@ -2704,7 +2704,7 @@ namespace Test { namespace Int {
             /// %Test whether \a x is solution
             bool
             solution(const Assignment& x) const override {
-                return std::max(std::max(x[0], x[1]), x[2]) == x[1];
+                return std::max({x[0], x[1], x[2]}) == x[1];
             }
             /// Post constraint on \a x
             void

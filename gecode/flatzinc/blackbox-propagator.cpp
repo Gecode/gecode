@@ -54,11 +54,7 @@ namespace Gecode { namespace FlatZinc {
             }
             explicit BlackBoxHandle(const SharedHandle& handle) : SharedHandle(handle) {}
             BlackBoxHandle(const BlackBoxHandle& handle) = default;
-            BlackBoxHandle&
-            operator=(const BlackBoxHandle& handle) {
-                SharedHandle::operator=(handle);
-                return *this;
-            }
+            BlackBoxHandle& operator=(const BlackBoxHandle& handle) = default;
             BlackBoxBackend*
             operator()() const {
                 return static_cast<BlackBoxBackend*>(object());
@@ -132,7 +128,7 @@ namespace Gecode { namespace FlatZinc {
                 }
             }
             BlackBoxHandle handle(new BlackBoxExec(target, args));
-            exec.push_back(ExecEntry(target, args, handle));
+            exec.emplace_back(target, args, handle);
             return handle;
         }
         if (mode == "dll") {

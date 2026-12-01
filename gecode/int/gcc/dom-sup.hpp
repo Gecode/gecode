@@ -1,3 +1,5 @@
+#include <utility>
+
 /*
  *  Main authors:
  *     Patrick Pekczynski <pekczynski@ps.uni-sb.de>
@@ -390,9 +392,9 @@ namespace Gecode { namespace Int { namespace GCC {
     class VarValGraph {
     private:
         /// Temporary stack for nodes
-        typedef Support::StaticStack<Node*, Region> NodeStack;
+        using NodeStack = Support::StaticStack<Node*, Region>;
         /// Bitset
-        typedef Support::BitSet<Region> BitSet;
+        using BitSet = Support::BitSet<Region>;
         /// Variable partition representing the problem variables
         VarNode** vars;
         /**
@@ -1252,7 +1254,7 @@ namespace Gecode { namespace Int { namespace GCC {
         for (int i = n_var; i--;) {
 
             VarNode* vrn = vars[i];
-            if (static_cast<int>(x[i].size()) != vrn->noe) {
+            if (std::cmp_not_equal(x[i].size(), vrn->noe)) {
                 // if the variable is already assigned
                 if (x[i].assigned()) {
                     int v = x[i].val();
