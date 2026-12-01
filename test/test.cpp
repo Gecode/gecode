@@ -121,8 +121,7 @@ namespace Test {
      */
     Base::Base(std::string s) : Base(std::move(s), TestTags::standard()) {}
 
-    Base::Base(std::string s, TestTags t)
-        : _name(std::move(s)), _tags(t), _next(_tests), _rand(Gecode::Support::RandomGenerator()) {
+    Base::Base(std::string s, TestTags t) : _name(std::move(s)), _tags(t), _next(_tests) {
         _tests = this;
         _n_tests++;
     }
@@ -342,7 +341,7 @@ namespace Test {
                 const auto& type = type_pattern.first;
                 const auto& pattern = type_pattern.second;
                 if (type == MATCH_NOT) { // Negative pattern
-                    if (test_name.find(pattern) != std::string::npos) {
+                    if (test_name.contains(pattern)) {
                         // Test matches a negative pattern, should not run
                         return false;
                     }
@@ -351,7 +350,7 @@ namespace Test {
                     positive_patterns = true;
                     if (!match_found) {
                         // No match found yet, test with current pattern
-                        if (((type == MATCH_ANY) && (test_name.find(pattern) != std::string::npos)) ||
+                        if (((type == MATCH_ANY) && (test_name.contains(pattern))) ||
                             ((type == MATCH_FIRST) && (test_name.find(pattern) == 0)))
                             match_found = true;
                     }
@@ -361,17 +360,15 @@ namespace Test {
             if (positive_patterns && match_found) {
                 // Some positive pattern matched the test name
                 return true;
-            } else if (positive_patterns && !match_found) {
+            }
+            if (positive_patterns && !match_found) {
                 // No positive pattern matched the test name
                 return false;
-            } else {
-                // No positive patterns, but no negative pattern ruled the test name out
-                return true;
-            }
-        } else {
-            // With no test-patterns, all tests should run.
+            } // No positive patterns, but no negative pattern ruled the test name out
             return true;
-        }
+
+        } // With no test-patterns, all tests should run.
+        return true;
     }
 
     bool
@@ -428,7 +425,7 @@ namespace Test {
         Gecode::Support::RandomGenerator seed_sequence(options.seed);
         size_t passed = 0;
         size_t failed = 0;
-        for (auto test : tests) {
+        for (auto* test : tests) {
             uint64_t test_seed = seed_sequence.next();
             if (run_test(test, test_seed, options, std::cout)) {
                 ++passed;
@@ -483,8 +480,8 @@ namespace Test {
 
     public:
         TestExecutionControl(const std::vector<Base*>& tests0, const Options& options0, int thread_count)
-            : tests(tests0), options(options0), output_mutex(), next_tests(0), passed(0), failed(0),
-              running_threads(thread_count), execution_done_wait_started(false), execution_done_event() {}
+            : tests(tests0), options(options0), next_tests(0), passed(0), failed(0), running_threads(thread_count),
+              execution_done_wait_started(false) {}
 
         /// Report the results after all threads have finished and return the exit status.
         int
@@ -584,7 +581,7 @@ namespace Test {
                     if (!tec.continue_testing()) {
                         break;
                     }
-                    auto test = tec.tests[i];
+                    auto* test = tec.tests[i];
                     uint64_t test_seed = seed_sequence.next();
                     std::ostringstream test_output;
                     tec.record_result(run_test(test, test_seed, tec.options, test_output));
@@ -622,7 +619,7 @@ namespace Test {
         bool started = options.start_from == nullptr;
         for (Base* t = Base::tests(); t != nullptr; t = t->next()) {
             if (!started) {
-                if (t->name().find(options.start_from) != std::string::npos) {
+                if (t->name().contains(options.start_from)) {
                     started = true;
                 } else {
                     continue;

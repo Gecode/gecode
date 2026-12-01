@@ -141,8 +141,8 @@ namespace Gecode { namespace Int { namespace GCC {
         //@{
         /// Default constructor
         VarNode() = default;
-        /// Creates a variable node with index \a i
-        VarNode(int i);
+        /// Creates a variable node with index \a x
+        VarNode(int x);
         //@}
 
         /// \name Access
@@ -156,7 +156,7 @@ namespace Gecode { namespace Int { namespace GCC {
         /// \name Update
         //@{
         /// Set the pointer of the matching edge to m
-        void set_match(BC bc, Edge* m);
+        void set_match(BC bc, Edge* p);
         /// Set node to matched
         void match(BC bc);
         /// Unmatch the node
@@ -257,9 +257,9 @@ namespace Gecode { namespace Int { namespace GCC {
         /// node reset to original capacity values
         void reset();
         /// set the minimal k-capacity to min
-        void kmin(int min);
+        void kmin(int klb);
         /// set the maximal k-capacity to max
-        void kmax(int max);
+        void kmax(int kub);
         //@}
     };
 
@@ -302,10 +302,10 @@ namespace Gecode { namespace Int { namespace GCC {
         /// Default constructor
         Edge() = default;
         /**
-         * \brief Construct edge \f$e(x,v)\f$ from variable node \a x
+         * \brief Construct edge \f$e(x,v)\f$ from variable node \a var
          *  and value node \a y
          */
-        Edge(VarNode* x, ValNode* v);
+        Edge(VarNode* var, ValNode* v);
         //@}
 
         /// \name Access
@@ -354,7 +354,7 @@ namespace Gecode { namespace Int { namespace GCC {
         /// Unmatch the edge and the incident nodes
         void unmatch(BC bc);
         /// Unmatch the edge and  ( \a x if t=false,  \a v otherwise )
-        void unmatch(BC bc, bool t);
+        void unmatch(BC bc, bool node);
         /// Unlink the edge from the linked list of edges
         void unlink();
         /// Mark the edge as deleted during synchronization
@@ -568,8 +568,7 @@ namespace Gecode { namespace Int { namespace GCC {
     VarNode::matched(BC bc) const {
         if (bc == UBC)
             return (nf & NF_M_UBC) != 0;
-        else
-            return (nf & NF_M_LBC) != 0;
+        return (nf & NF_M_LBC) != 0;
     }
 
     forceinline void
@@ -603,8 +602,7 @@ namespace Gecode { namespace Int { namespace GCC {
     VarNode::get_match(BC bc) const {
         if (bc == UBC)
             return ubm;
-        else
-            return lbm;
+        return lbm;
     }
 
     /*
@@ -651,8 +649,7 @@ namespace Gecode { namespace Int { namespace GCC {
     ValNode::cap(BC bc) const {
         if (bc == UBC)
             return ub;
-        else
-            return lb;
+        return lb;
     }
     forceinline bool
     ValNode::matched(BC bc) const {
@@ -671,9 +668,8 @@ namespace Gecode { namespace Int { namespace GCC {
     ValNode::kbound(BC bc) const {
         if (bc == UBC) {
             return _kub;
-        } else {
-            return _klb;
         }
+        return _klb;
     }
 
     forceinline int
@@ -764,8 +760,7 @@ namespace Gecode { namespace Int { namespace GCC {
     ValNode::incid_match(BC bc) const {
         if (bc == LBC)
             return _kub - ublow + _kcount;
-        else
-            return _kub - ub + _kcount;
+        return _kub - ub + _kcount;
     }
 
     forceinline bool
@@ -846,8 +841,7 @@ namespace Gecode { namespace Int { namespace GCC {
     Edge::used(BC bc) const {
         if (bc == UBC)
             return (ef & EF_MARKED_UBC) != 0;
-        else
-            return (ef & EF_MARKED_LBC) != 0;
+        return (ef & EF_MARKED_LBC) != 0;
     }
     forceinline Edge*
     Edge::next() const {
@@ -857,9 +851,8 @@ namespace Gecode { namespace Int { namespace GCC {
     Edge::next(bool t) const {
         if (t) {
             return next_vedge;
-        } else {
-            return next_edge;
         }
+        return next_edge;
     }
 
     forceinline Edge*
@@ -906,8 +899,7 @@ namespace Gecode { namespace Int { namespace GCC {
     Edge::get_mate(bool type) const {
         if (type)
             return x;
-        else
-            return v;
+        return v;
     }
 
     forceinline void
@@ -953,8 +945,7 @@ namespace Gecode { namespace Int { namespace GCC {
     Edge::matched(BC bc) const {
         if (bc == UBC)
             return (ef & EF_MATCHED_UBC) != 0;
-        else
-            return (ef & EF_MATCHED_LBC) != 0;
+        return (ef & EF_MATCHED_LBC) != 0;
     }
 
     forceinline void
@@ -1158,18 +1149,15 @@ namespace Gecode { namespace Int { namespace GCC {
                             // augmenting path of length l > 1
                             e->match(bc);
                             break;
-                        } else {
-                            // augmenting path of length l = 1
-                            e->match(bc);
-                            ns.pop();
-                            return true;
-                        }
-                    } else {
-                        w->inedge(e);
-                        visited.set(static_cast<unsigned int>(w->index()));
-                        // find matching edge m incident with w
-                        ns.push(w);
+                        } // augmenting path of length l = 1
+                        e->match(bc);
+                        ns.pop();
+                        return true;
                     }
+                    w->inedge(e);
+                    visited.set(static_cast<unsigned int>(w->index()));
+                    // find matching edge m incident with w
+                    ns.push(w);
                 }
             } else {
                 // tried all outgoing edges without finding an augmenting path
@@ -1232,9 +1220,9 @@ namespace Gecode { namespace Int { namespace GCC {
                             // set to full capacity for later rescheduling
                             if (v->cap(UBC))
                                 v->cap(UBC, k[i].max());
-                            v->maxlow(k[i].max() - (inc_lbc));
+                            v->maxlow(k[i].max() - inc_lbc);
                             if (v->kmin() == v->kmax())
-                                v->cap(LBC, k[i].max() - (inc_lbc));
+                                v->cap(LBC, k[i].max() - inc_lbc);
                             int matched = inc_ubc - v->kcount();
                             v->card_conflict(std::min(rm, matched));
                         }

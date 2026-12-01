@@ -63,46 +63,22 @@ Checks: >-
   portability-*,
   -portability-template-virtual-member-function,
   readability-*,
-  -readability-avoid-const-params-in-decls,
   -readability-avoid-nested-conditional-operator,
-  -readability-avoid-return-with-void-value,
   -readability-braces-around-statements,
-  -readability-const-return-type,
-  -readability-container-contains,
-  -readability-container-data-pointer,
-  -readability-container-size-empty,
   -readability-convert-member-functions-to-static,
-  -readability-else-after-return,
   -readability-function-cognitive-complexity,
   -readability-function-size,
   -readability-identifier-length,
   -readability-implicit-bool-conversion,
-  -readability-inconsistent-declaration-parameter-name,
-  -readability-inconsistent-ifelse-braces,
   -readability-isolate-declaration,
   -readability-magic-numbers,
   -readability-make-member-function-const,
   -readability-math-missing-parentheses,
   -readability-named-parameter,
   -readability-non-const-parameter,
-  -readability-qualified-auto,
-  -readability-redundant-access-specifiers,
-  -readability-redundant-casting,
-  -readability-redundant-control-flow,
   -readability-redundant-declaration,
-  -readability-redundant-member-init,
-  -readability-redundant-parentheses,
-  -readability-redundant-smartptr-get,
-  -readability-redundant-string-init,
   -readability-redundant-typename,
-  -readability-simplify-boolean-expr,
-  -readability-static-accessed-through-instance,
-  -readability-static-definition-in-anonymous-namespace,
-  -readability-suspicious-call-argument,
-  -readability-uppercase-literal-suffix,
-  -readability-use-anyofallof,
-  -readability-use-concise-preprocessor-directives,
-  -readability-use-std-min-max
+  -readability-use-anyofallof
 WarningsAsErrors: '*'
 HeaderFilterRegex: '(gecode|test|examples|tools)/'
 ExcludeHeaderFilterRegex: 'gecode/flatzinc/(parser\.tab\.(cpp|hpp)|lexer\.yy\.cpp)$'
@@ -118,6 +94,10 @@ CheckOptions:
   bugprone-exception-escape.CheckMoveMemberFunctions: false
   # glibc needs this feature macro defined before any system header.
   bugprone-reserved-identifier.AllowedIdentifiers: '_GNU_SOURCE'
+  # De Morgan rewrites do not make these conditions easier to read.
+  readability-simplify-boolean-expr.SimplifyDeMorgan: false
+  # Sites without a fix-it declare variables in the condition.
+  readability-else-after-return.WarnOnUnfixable: false
   readability-identifier-naming.FunctionCase: lower_case
   readability-identifier-naming.MethodCase: lower_case
   readability-identifier-naming.VariableCase: lower_case

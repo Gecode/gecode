@@ -202,7 +202,6 @@ namespace Gecode { namespace FlatZinc {
 #endif
         );
 
-    public:
         Printer(const Printer&) = delete;
         Printer& operator=(const Printer&) = delete;
     };
@@ -587,7 +586,7 @@ namespace Gecode { namespace FlatZinc {
             };
 
         public:
-            OnRestartHandle() : SharedHandle() {}
+            OnRestartHandle() {}
             OnRestartHandle(const OnRestartHandle& handle) = default;
             OnRestartHandle&
             operator=(const OnRestartHandle& handle) {

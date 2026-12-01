@@ -228,9 +228,8 @@ namespace Gecode { namespace FlatZinc {
             if (sol) {
                 delete sol;
                 return new Choice(*this, false);
-            } else {
-                return new Choice(*this, true);
             }
+            return new Choice(*this, true);
         }
         /// Return choice
         Choice*
@@ -306,7 +305,7 @@ namespace Gecode { namespace FlatZinc {
             std::string r0;
             std::string r1;
             std::vector<std::string> n;
-            BI() : r0(""), r1(""), n(0) {}
+            BI() : n(0) {}
             BI(const std::string& r00, const std::string& r10, const std::vector<std::string>& n0)
                 : r0(r00), r1(r10), n(n0) {}
         };
@@ -388,9 +387,8 @@ namespace Gecode { namespace FlatZinc {
             AST::SetLit* sl = vs->domain.some();
             if (sl->interval) {
                 return IntSet(sl->min, sl->max);
-            } else {
-                return IntSet(sl->s.data(), static_cast<int>(sl->s.size()));
             }
+            return IntSet(sl->s.data(), static_cast<int>(sl->s.size()));
         }
         return IntSet(Int::Limits::min, Int::Limits::max);
     }
@@ -948,9 +946,8 @@ namespace Gecode { namespace FlatZinc {
             if (dom.size() == 0) {
                 fail();
                 return;
-            } else {
-                iv[int_var_count++] = IntVar(*this, dom);
             }
+            iv[int_var_count++] = IntVar(*this, dom);
         }
         iv_introduced[2 * (int_var_count - 1)] = vs->introduced;
         iv_introduced[2 * (int_var_count - 1) + 1] = vs->func_dep;
@@ -1760,7 +1757,7 @@ namespace Gecode { namespace FlatZinc {
             : stop_object(stop_object0), black_box_context(black_box_context0) {}
         bool
         stop(const Search::Statistics& s, const Search::Options& o) override {
-            return black_box_context.failed() || ((stop_object.get() != nullptr) && stop_object->stop(s, o));
+            return black_box_context.failed() || ((stop_object != nullptr) && stop_object->stop(s, o));
         }
     };
 
@@ -2366,14 +2363,14 @@ namespace Gecode { namespace FlatZinc {
             std::stringstream ss;
             ss << "iv[" << i << "]";
             std::string result(Gecode::Gist::Comparator::compare(ss.str(), iv[i], fs.iv[i]));
-            if (result.length() > 0)
+            if (!result.empty())
                 out << result << '\n';
         }
         for (int i = 0; i < bv.size(); ++i) {
             std::stringstream ss;
             ss << "bv[" << i << "]";
             std::string result(Gecode::Gist::Comparator::compare(ss.str(), bv[i], fs.bv[i]));
-            if (result.length() > 0)
+            if (!result.empty())
                 out << result << '\n';
         }
 #ifdef GECODE_HAS_SET_VARS
@@ -2381,7 +2378,7 @@ namespace Gecode { namespace FlatZinc {
             std::stringstream ss;
             ss << "sv[" << i << "]";
             std::string result(Gecode::Gist::Comparator::compare(ss.str(), sv[i], fs.sv[i]));
-            if (result.length() > 0)
+            if (!result.empty())
                 out << result << '\n';
         }
 #endif
@@ -2390,7 +2387,7 @@ namespace Gecode { namespace FlatZinc {
             std::stringstream ss;
             ss << "fv[" << i << "]";
             std::string result(Gecode::Gist::Comparator::compare(ss.str(), fv[i], fs.fv[i]));
-            if (result.length() > 0)
+            if (!result.empty())
                 out << result << '\n';
         }
 #endif
@@ -2517,7 +2514,7 @@ namespace Gecode { namespace FlatZinc {
     IntSetArgs
     FlatZincSpace::to_int_set_args(AST::Node* arg, int offset) {
         AST::Array* a = arg->get_array();
-        if (a->a.size() == 0) {
+        if (a->a.empty()) {
             IntSetArgs empty_ia(0);
             return empty_ia;
         }
@@ -2532,7 +2529,7 @@ namespace Gecode { namespace FlatZinc {
     IntVarArgs
     FlatZincSpace::to_int_var_args(AST::Node* arg, int offset) {
         AST::Array* a = arg->get_array();
-        if (a->a.size() == 0) {
+        if (a->a.empty()) {
             IntVarArgs empty_ia(0);
             return empty_ia;
         }
@@ -2553,7 +2550,7 @@ namespace Gecode { namespace FlatZinc {
     BoolVarArgs
     FlatZincSpace::to_bool_var_args(AST::Node* arg, int offset, int siv) {
         AST::Array* a = arg->get_array();
-        if (a->a.size() == 0) {
+        if (a->a.empty()) {
             BoolVarArgs empty_ia(0);
             return empty_ia;
         }
@@ -2599,7 +2596,7 @@ namespace Gecode { namespace FlatZinc {
     FlatZincSpace::is_bool_array(AST::Node* b, int& single_int) {
         AST::Array* a = b->get_array();
         single_int = -1;
-        if (a->a.size() == 0)
+        if (a->a.empty())
             return true;
         for (int i = a->a.size(); i--;) {
             if (a->a[i]->is_bool_var() || a->a[i]->is_bool()) {
@@ -2656,7 +2653,7 @@ namespace Gecode { namespace FlatZinc {
     FloatVarArgs
     FlatZincSpace::to_float_var_args(AST::Node* arg, int offset) {
         AST::Array* a = arg->get_array();
-        if (a->a.size() == 0) {
+        if (a->a.empty()) {
             FloatVarArgs empty_fa(0);
             return empty_fa;
         }
@@ -2696,9 +2693,9 @@ namespace Gecode { namespace FlatZinc {
             else if (ann->has_atom("bounds") || ann->has_atom("bounds_propagation") || ann->has_atom("boundsR") ||
                      ann->has_atom("boundsD") || ann->has_atom("boundsZ"))
                 ipl = IPL_BND;
-            if (ann->has_atom("gecode_full_propagation"))
+            if (ann->has_atom("gecode_full_propagation")) {
                 ipl |= IPL_FULL;
-            else {
+            } else {
                 if (ann->has_atom("gecode_basic_propagation"))
                     ipl |= IPL_BASIC;
                 if (ann->has_atom("gecode_advanced_propagation"))
@@ -2790,7 +2787,7 @@ namespace Gecode { namespace FlatZinc {
                 // oss << std::scientific;
                 oss << std::setprecision(std::numeric_limits<double>::digits10);
                 oss << v;
-                if (oss.str().find('.') == std::string::npos)
+                if (!oss.str().contains('.'))
                     oss << ".0";
                 out << oss.str();
             } else {
@@ -2854,7 +2851,7 @@ namespace Gecode { namespace FlatZinc {
             out << k;
         } else if (ai->is_int_var()) {
             std::string res(Comparator::compare("", iv1[ai->get_int_var()], iv2[ai->get_int_var()]));
-            if (res.length() > 0) {
+            if (!res.empty()) {
                 res.erase(0, 1); // Remove '='
                 out << res;
             } else {
@@ -2862,7 +2859,7 @@ namespace Gecode { namespace FlatZinc {
             }
         } else if (ai->is_bool_var()) {
             std::string res(Comparator::compare("", bv1[ai->get_bool_var()], bv2[ai->get_bool_var()]));
-            if (res.length() > 0) {
+            if (!res.empty()) {
                 res.erase(0, 1); // Remove '='
                 out << res;
             } else {
@@ -2871,7 +2868,7 @@ namespace Gecode { namespace FlatZinc {
 #ifdef GECODE_HAS_SET_VARS
         } else if (ai->is_set_var()) {
             std::string res(Comparator::compare("", sv1[ai->get_set_var()], sv2[ai->get_set_var()]));
-            if (res.length() > 0) {
+            if (!res.empty()) {
                 res.erase(0, 1); // Remove '='
                 out << res;
             } else {
@@ -2881,7 +2878,7 @@ namespace Gecode { namespace FlatZinc {
 #ifdef GECODE_HAS_FLOAT_VARS
         } else if (ai->is_float_var()) {
             std::string res(Comparator::compare("", fv1[ai->get_float_var()], fv2[ai->get_float_var()]));
-            if (res.length() > 0) {
+            if (!res.empty()) {
                 res.erase(0, 1); // Remove '='
                 out << res;
             } else {
@@ -3067,28 +3064,28 @@ namespace Gecode { namespace FlatZinc {
                             std::map<int, int>& fv) {
         if (node->is_int_var()) {
             AST::IntVar* x = static_cast<AST::IntVar*>(node);
-            if (iv.find(x->i) == iv.end()) {
+            if (!iv.contains(x->i)) {
                 int newi = iv.size();
                 iv[x->i] = newi;
             }
             x->i = iv[x->i];
         } else if (node->is_bool_var()) {
             AST::BoolVar* x = static_cast<AST::BoolVar*>(node);
-            if (bv.find(x->i) == bv.end()) {
+            if (!bv.contains(x->i)) {
                 int newi = bv.size();
                 bv[x->i] = newi;
             }
             x->i = bv[x->i];
         } else if (node->is_set_var()) {
             AST::SetVar* x = static_cast<AST::SetVar*>(node);
-            if (sv.find(x->i) == sv.end()) {
+            if (!sv.contains(x->i)) {
                 int newi = sv.size();
                 sv[x->i] = newi;
             }
             x->i = sv[x->i];
         } else if (node->is_float_var()) {
             AST::FloatVar* x = static_cast<AST::FloatVar*>(node);
-            if (fv.find(x->i) == fv.end()) {
+            if (!fv.contains(x->i)) {
                 int newi = fv.size();
                 fv[x->i] = newi;
             }

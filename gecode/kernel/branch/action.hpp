@@ -326,11 +326,11 @@ namespace Gecode {
     }
     forceinline void
     Action::acquire() {
-        object().m.acquire();
+        Gecode::Action::Storage::m.acquire();
     }
     forceinline void
     Action::release() {
-        object().m.release();
+        Gecode::Action::Storage::m.release();
     }
 
     template <class View>
@@ -434,9 +434,8 @@ namespace Gecode {
         if (p) {
             a.propagate();
             return ES_NOFIX;
-        } else {
-            return x[a.idx()].assigned() ? home.ES_FIX_DISPOSE(c, a) : ES_FIX;
         }
+        return x[a.idx()].assigned() ? home.ES_FIX_DISPOSE(c, a) : ES_FIX;
     }
 
     template <class View, bool p, bool f>

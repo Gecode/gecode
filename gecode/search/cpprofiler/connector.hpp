@@ -41,7 +41,7 @@
 #include <vector>
 #include <cstring>
 
-#if defined(_WIN32)
+#ifdef _WIN32
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -106,7 +106,7 @@ namespace Gecode { namespace CPProfiler {
 
         int socket_fd;
         bool _connected;
-#if defined(_WIN32)
+#ifdef _WIN32
         bool _winsock_started;
 #endif
 
@@ -233,7 +233,7 @@ namespace Gecode { namespace CPProfiler {
      */
     inline Connector::Connector(unsigned int port)
         : port(port), socket_fd(-1), _connected(false)
-#if defined(_WIN32)
+#ifdef _WIN32
           ,
           _winsock_started(false)
 #endif
@@ -273,7 +273,7 @@ namespace Gecode { namespace CPProfiler {
             bytes_left -= static_cast<int>(n);
         }
 
-        *len = static_cast<int>(total); // return number actually sent here
+        *len = total; // return number actually sent here
 
         return (n == -1) ? -1 : 0; // return -1 on failure, 0 on success
     }
@@ -302,7 +302,7 @@ namespace Gecode { namespace CPProfiler {
         struct addrinfo hints, *server_info, *p;
         int rv;
 
-#if defined(_WIN32)
+#ifdef _WIN32
         // Initialise Winsock.
         WSADATA winsock_data;
         int startup_result = WSAStartup(MAKEWORD(2, 2), &winsock_data);
@@ -325,14 +325,14 @@ namespace Gecode { namespace CPProfiler {
 
         // loop through all the results and connect to the first we can
         for (p = server_info; p != nullptr; p = p->ai_next) {
-            socket_fd = static_cast<int>(socket(p->ai_family, p->ai_socktype, p->ai_protocol));
+            socket_fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
             if (socket_fd == -1) {
                 // errno is set here, but we don't examine it.
                 continue;
             }
 
             if (::connect(socket_fd, p->ai_addr, p->ai_addrlen) == -1) {
-#if defined(_WIN32)
+#ifdef _WIN32
                 closesocket(socket_fd);
 #else
                 close(socket_fd);
@@ -358,13 +358,12 @@ namespace Gecode { namespace CPProfiler {
         return;
     give_up:
         _connected = false;
-#if defined(_WIN32)
+#ifdef _WIN32
         if (_winsock_started) {
             WSACleanup();
             _winsock_started = false;
         }
 #endif
-        return;
     }
 
     inline void
@@ -378,7 +377,7 @@ namespace Gecode { namespace CPProfiler {
             }
         }
 
-        std::string info{""};
+        std::string info;
         {
             std::stringstream ss;
             ss << "{";
@@ -398,7 +397,7 @@ namespace Gecode { namespace CPProfiler {
     inline void
     Connector::restart(int restart_id) {
 
-        std::string info{""};
+        std::string info;
         {
             std::stringstream ss;
             ss << "{";
@@ -420,7 +419,7 @@ namespace Gecode { namespace CPProfiler {
     inline void
     Connector::disconnect() {
         if (socket_fd != -1) {
-#if defined(_WIN32)
+#ifdef _WIN32
             closesocket(socket_fd);
 #else
             close(socket_fd);
@@ -428,7 +427,7 @@ namespace Gecode { namespace CPProfiler {
             socket_fd = -1;
         }
         _connected = false;
-#if defined(_WIN32)
+#ifdef _WIN32
         if (_winsock_started) {
             WSACleanup();
             _winsock_started = false;

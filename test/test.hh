@@ -53,7 +53,7 @@
 #else
 #define GECODE_TEST_EXPORT __declspec(dllimport)
 #endif
-#elif defined(GECODE_GCC_HAS_CLASS_VISIBILITY)
+#elifdef GECODE_GCC_HAS_CLASS_VISIBILITY
 #define GECODE_TEST_EXPORT __attribute__((visibility("default")))
 #else
 #define GECODE_TEST_EXPORT
@@ -232,7 +232,7 @@ namespace Test {
         /// Map integer to string
         static std::string str(int i);
         /// Map integer array to string
-        static std::string str(const Gecode::IntArgs& i);
+        static std::string str(const Gecode::IntArgs& x);
         //@}
 
         /// \name Checking comparison operators

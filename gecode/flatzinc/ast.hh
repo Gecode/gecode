@@ -57,7 +57,7 @@ namespace Gecode { namespace FlatZinc { namespace AST {
         std::string _what;
 
     public:
-        TypeError() : _what("") {}
+        TypeError() {}
         TypeError(std::string what) : _what(std::move(what)) {}
         std::string
         what() const {
@@ -81,7 +81,7 @@ namespace Gecode { namespace FlatZinc { namespace AST {
         /// Test if node is int, if yes set \a i to the value
         bool is_int(int& i);
         /// Test if node is float, if yes set \a d to the value
-        bool is_float(double& i);
+        bool is_float(double& d);
         /// Test if node is function call with \a id
         bool is_call(const std::string& id);
         /// Return function call
@@ -188,7 +188,7 @@ namespace Gecode { namespace FlatZinc { namespace AST {
         explicit SetLit(SetLit* s0) : interval(s0->interval), min(s0->min), max(s0->max), s(s0->s) {}
         bool
         empty() const {
-            return ((interval && min > max) || (!interval && s.size() == 0));
+            return ((interval && min > max) || (!interval && s.empty()));
         }
         void
         print(std::ostream& os) override {

@@ -48,7 +48,7 @@
 #else
 #define GECODE_TESTFLOAT_EXPORT __declspec(dllimport)
 #endif
-#elif defined(GECODE_GCC_HAS_CLASS_VISIBILITY)
+#elifdef GECODE_GCC_HAS_CLASS_VISIBILITY
 #define GECODE_TESTFLOAT_EXPORT __attribute__((visibility("default")))
 #else
 #define GECODE_TESTFLOAT_EXPORT
@@ -332,7 +332,7 @@ namespace Test {
             /// Map floatVal to string
             static std::string str(const Gecode::FloatVal& f);
             /// Map float array to string
-            static std::string str(const Gecode::FloatValArgs& f);
+            static std::string str(const Gecode::FloatValArgs& x);
             //@}
             /// \name General support
             //@{

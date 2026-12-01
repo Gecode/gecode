@@ -133,9 +133,7 @@ namespace Test { namespace Int {
                     n[i] = 0;
                 for (int i = x.size(); i--;)
                     n[x[i] - 1]++;
-                if (n[0] != 2 || n[1] != 2)
-                    return false;
-                return true;
+                return (n[0] == 2) && (n[1] == 2);
             }
             /// Post constraint on \a x
             void
@@ -161,9 +159,7 @@ namespace Test { namespace Int {
                     n[i] = 0;
                 for (int i = x.size(); i--;)
                     n[x[i] - 1]++;
-                if ((n[0] < 2) || (n[1] < 2) || (n[2] > 0) || (n[3] > 0))
-                    return false;
-                return true;
+                return (n[0] >= 2) && (n[1] >= 2) && (n[2] <= 0) && (n[3] <= 0);
             }
             /// Post constraint on \a x
             void
@@ -282,8 +278,7 @@ namespace Test { namespace Int {
             assignment() const override {
                 if (arity > random_arity)
                     return new RandomAssignment(arity, dom, 4000, _rand);
-                else
-                    return new CpltAssignment(arity, dom);
+                return new CpltAssignment(arity, dom);
             }
             /// Post constraint on \a xy
             void
