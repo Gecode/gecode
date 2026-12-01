@@ -43,7 +43,7 @@
 
 using GecodeQMutex = QRecursiveMutex;
 
-namespace Gecode { namespace Gist {
+namespace Gecode::Gist {
 
     /// \brief Parameters for the tree layout
     namespace LayoutConfig {
@@ -372,7 +372,7 @@ namespace Gecode { namespace Gist {
         void scroll(int i);
     };
 
-}} // namespace Gecode::Gist
+} // namespace Gecode::Gist
 
 #endif
 

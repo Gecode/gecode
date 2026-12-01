@@ -15,7 +15,7 @@
 #include <thread>
 #include <vector>
 
-namespace Gecode { namespace FlatZinc {
+namespace Gecode::FlatZinc {
 
     /**
      * \brief Platform process session used by the executable blackbox backend
@@ -41,7 +41,7 @@ namespace Gecode { namespace FlatZinc {
     /// Create the process implementation selected for the target platform.
     BlackBoxProcessSession* create_blackbox_process(const std::string& program, const std::vector<std::string>& args);
 
-}} // namespace Gecode::FlatZinc
+} // namespace Gecode::FlatZinc
 
 #endif
 
