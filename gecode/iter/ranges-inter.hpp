@@ -309,8 +309,11 @@ namespace Gecode { namespace Iter { namespace Ranges {
 
     forceinline NaryInter&
     NaryInter::operator=(const NaryInter& m) {
-        f = nullptr;
-        return static_cast<NaryInter&>(RangeListIter::operator=(m));
+        if (this != &m) {
+            f = nullptr;
+            RangeListIter::operator=(m);
+        }
+        return *this;
     }
 
 }}} // namespace Gecode::Iter::Ranges
