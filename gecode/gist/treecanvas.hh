@@ -41,7 +41,7 @@
 
 #include <gecode/gist/visualnode.hh>
 
-typedef QRecursiveMutex GecodeQMutex;
+using GecodeQMutex = QRecursiveMutex;
 
 namespace Gecode { namespace Gist {
 

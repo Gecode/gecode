@@ -623,8 +623,8 @@ namespace Test { namespace Branch {
                         }
                     }
                     Gecode::Search::Options o;
-                    results[solutions(c, o, _rand)].push_back(
-                        RunInfo(int_var_branch_name[vara], int_var_branch_name[varb], int_val_branch_name[val], o));
+                    results[solutions(c, o, _rand)].emplace_back(int_var_branch_name[vara], int_var_branch_name[varb],
+                                                                 int_val_branch_name[val], o);
                 }
             }
         }
@@ -634,10 +634,10 @@ namespace Test { namespace Branch {
         return true;
     failed:
         std::cout << "FAILURE" << '\n';
-        for (map<int, vector<RunInfo>>::iterator it = results.begin(); it != results.end(); ++it) {
-            std::cout << "Number of solutions: " << it->first << '\n';
-            for (unsigned int i = 0; i < it->second.size(); ++i)
-                std::cout << it->second[i] << " ";
+        for (auto& result : results) {
+            std::cout << "Number of solutions: " << result.first << '\n';
+            for (const auto& entry : result.second)
+                std::cout << entry << " ";
             std::cout << '\n';
         }
         std::cout.flush();
@@ -815,8 +815,8 @@ namespace Test { namespace Branch {
                         }
                     }
                     Gecode::Search::Options o;
-                    results[solutions(c, o, _rand)].push_back(
-                        RunInfo(int_var_branch_name[vara], int_var_branch_name[varb], int_val_branch_name[val], o));
+                    results[solutions(c, o, _rand)].emplace_back(int_var_branch_name[vara], int_var_branch_name[varb],
+                                                                 int_val_branch_name[val], o);
                 }
             }
         }
@@ -826,10 +826,10 @@ namespace Test { namespace Branch {
         return true;
     failed:
         std::cout << "FAILURE" << '\n';
-        for (map<int, vector<RunInfo>>::iterator it = results.begin(); it != results.end(); ++it) {
-            std::cout << "Number of solutions: " << it->first << '\n';
-            for (unsigned int i = 0; i < it->second.size(); ++i)
-                std::cout << it->second[i] << " ";
+        for (auto& result : results) {
+            std::cout << "Number of solutions: " << result.first << '\n';
+            for (const auto& entry : result.second)
+                std::cout << entry << " ";
             std::cout << '\n';
         }
         std::cout.flush();
@@ -1107,8 +1107,8 @@ namespace Test { namespace Branch {
                         }
                     }
                     Gecode::Search::Options o;
-                    results[solutions(c, o, _rand)].push_back(
-                        RunInfo(set_var_branch_name[vara], set_var_branch_name[varb], set_val_branch_name[val], o));
+                    results[solutions(c, o, _rand)].emplace_back(set_var_branch_name[vara], set_var_branch_name[varb],
+                                                                 set_val_branch_name[val], o);
                 }
             }
         }
@@ -1118,10 +1118,10 @@ namespace Test { namespace Branch {
         return true;
     failed:
         std::cout << "FAILURE" << '\n';
-        for (map<int, vector<RunInfo>>::iterator it = results.begin(); it != results.end(); ++it) {
-            std::cout << "Number of solutions: " << it->first << '\n';
-            for (unsigned int i = 0; i < it->second.size(); ++i)
-                std::cout << it->second[i] << " ";
+        for (auto& result : results) {
+            std::cout << "Number of solutions: " << result.first << '\n';
+            for (const auto& entry : result.second)
+                std::cout << entry << " ";
             std::cout << '\n';
         }
         std::cout.flush();
@@ -1382,8 +1382,8 @@ namespace Test { namespace Branch {
                         }
                     }
                     Gecode::Search::Options o;
-                    results[solutions(c, o, _rand, nb_sols)].push_back(RunInfo(
-                        float_var_branch_name[vara], float_var_branch_name[varb], float_val_branch_name[val], o));
+                    results[solutions(c, o, _rand, nb_sols)].emplace_back(
+                        float_var_branch_name[vara], float_var_branch_name[varb], float_val_branch_name[val], o);
                 }
             }
         }
@@ -1393,10 +1393,10 @@ namespace Test { namespace Branch {
         return true;
     failed:
         std::cout << "FAILURE" << '\n';
-        for (map<int, vector<RunInfo>>::iterator it = results.begin(); it != results.end(); ++it) {
-            std::cout << "Number of solutions: " << it->first << '\n';
-            for (unsigned int i = 0; i < it->second.size(); ++i)
-                std::cout << it->second[i] << " ";
+        for (auto& result : results) {
+            std::cout << "Number of solutions: " << result.first << '\n';
+            for (const auto& entry : result.second)
+                std::cout << entry << " ";
             std::cout << '\n';
         }
         std::cout.flush();
@@ -1523,9 +1523,9 @@ namespace Test { namespace Branch {
     template <class Traits>
     class EmptyStatistics : public Base {
     private:
-        using VarArgs = typename Traits::VarArgs;
-        using Action = typename Traits::Action;
-        using CHB = typename Traits::CHB;
+        using VarArgs = Traits::VarArgs;
+        using Action = Traits::Action;
+        using CHB = Traits::CHB;
         /// Test whether \a s is initialized and empty, also when copied
         template <class Statistics>
         static bool

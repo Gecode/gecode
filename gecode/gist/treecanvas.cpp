@@ -344,7 +344,7 @@ namespace Gecode { namespace Gist {
             }
 
             std::stack<SearchItem> stck;
-            stck.push(SearchItem(node, kids));
+            stck.emplace(node, kids);
             t->stats.max_depth = std::max(static_cast<long unsigned int>(t->stats.max_depth),
                                           static_cast<long unsigned int>(depth + stck.size()));
 
@@ -383,7 +383,7 @@ namespace Gecode { namespace Gist {
                             }
                         } else {
                             if (n->get_status() != STOP)
-                                stck.push(SearchItem(n, kids));
+                                stck.emplace(n, kids);
                             else if (!a)
                                 break;
                             t->stats.max_depth = std::max(static_cast<long unsigned int>(t->stats.max_depth),
@@ -550,7 +550,7 @@ namespace Gecode { namespace Gist {
             scroll_time_line.stop();
             scroll_time_line.setFrameRange(0, 100);
             scroll_time_line.setDuration(
-                std::max(200, std::min(1000, std::min(std::abs(source_x - target_x), std::abs(source_y - target_y)))));
+                std::max(200, std::min({1000, std::abs(source_x - target_x), std::abs(source_y - target_y)})));
             scroll_time_line.start();
         }
     }
@@ -1180,14 +1180,14 @@ namespace Gecode { namespace Gist {
             return true;
         stop_search_flag = true;
         finished_flag = true;
-        for (int i = 0; i < double_click_inspectors.size(); i++)
-            double_click_inspectors[i].first->finalize();
-        for (int i = 0; i < solution_inspectors.size(); i++)
-            solution_inspectors[i].first->finalize();
-        for (int i = 0; i < move_inspectors.size(); i++)
-            move_inspectors[i].first->finalize();
-        for (int i = 0; i < comparators.size(); i++)
-            comparators[i].first->finalize();
+        for (auto& double_click_inspector : double_click_inspectors)
+            double_click_inspector.first->finalize();
+        for (auto& solution_inspector : solution_inspectors)
+            solution_inspector.first->finalize();
+        for (auto& move_inspector : move_inspectors)
+            move_inspector.first->finalize();
+        for (auto& comparator : comparators)
+            comparator.first->finalize();
         return !searcher.isRunning();
     }
 

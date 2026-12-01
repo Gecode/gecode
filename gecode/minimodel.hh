@@ -60,7 +60,7 @@
 
 #include <bit>
 #include <iostream>
-#include <type_traits>
+#include <concepts>
 #include <utility>
 
 /*
@@ -1195,7 +1195,7 @@ namespace Gecode {
          * Only bool arguments are accepted, so integer expressions do not
          * become ambiguous through an implicit conversion to bool.
          */
-        template <class Bool, std::enable_if_t<std::is_same<Bool, bool>::value, int> = 0>
+        template <std::same_as<bool> Bool>
         BoolExpr(Bool value);
         /// Construct expression for variable
         GECODE_MINIMODEL_EXPORT
@@ -1392,7 +1392,7 @@ namespace Gecode {
     /// Post Boolean expression and return its value
     GECODE_MINIMODEL_EXPORT BoolVar expr(Home home, const BoolExpr& e, const IntPropLevels& ipls = IntPropLevels::def);
     /// Preserve integer-expression posting for C++ Boolean values
-    template <class Bool, std::enable_if_t<std::is_same<Bool, bool>::value, int> = 0>
+    template <std::same_as<bool> Bool>
     IntVar expr(Home home, Bool value, const IntPropLevels& ipls = IntPropLevels::def);
     /// Post Boolean relation
     GECODE_MINIMODEL_EXPORT void rel(Home home, const BoolExpr& e, const IntPropLevels& ipls = IntPropLevels::def);
@@ -1806,7 +1806,7 @@ namespace Gecode {
     class Slice {
     public:
         /// The type of the Args-array type for ValueType values
-        typedef typename ArrayTraits<A>::ArgsType ArgsType;
+        using ArgsType = ArrayTraits<A>::ArgsType;
 
     private:
         ArgsType _r; ///< The elements of the slice
@@ -1829,23 +1829,23 @@ namespace Gecode {
 
     /// Concatenate \a x and \a y
     template <class A>
-    typename Slice<A>::ArgsType operator+(const Slice<A>& x, const Slice<A>& y);
+    Slice<A>::ArgsType operator+(const Slice<A>& x, const Slice<A>& y);
 
     /// Concatenate \a x and \a y
     template <class A>
-    typename Slice<A>::ArgsType operator+(const Slice<A>& x, const typename ArrayTraits<A>::ArgsType& y);
+    Slice<A>::ArgsType operator+(const Slice<A>& x, const typename ArrayTraits<A>::ArgsType& y);
 
     /// Concatenate \a x and \a y
     template <class A>
-    typename Slice<A>::ArgsType operator+(const typename ArrayTraits<A>::ArgsType& x, const Slice<A>& y);
+    Slice<A>::ArgsType operator+(const typename ArrayTraits<A>::ArgsType& x, const Slice<A>& y);
 
     /// Concatenate \a x and \a y
     template <class A>
-    typename Slice<A>::ArgsType operator+(const Slice<A>& x, const typename ArrayTraits<A>::ValueType& y);
+    Slice<A>::ArgsType operator+(const Slice<A>& x, const typename ArrayTraits<A>::ValueType& y);
 
     /// Concatenate \a x and \a y
     template <class A>
-    typename Slice<A>::ArgsType operator+(const typename ArrayTraits<A>::ValueType& x, const Slice<A>& y);
+    Slice<A>::ArgsType operator+(const typename ArrayTraits<A>::ValueType& x, const Slice<A>& y);
 
     /** \brief Matrix-interface for arrays
      *
@@ -1861,13 +1861,13 @@ namespace Gecode {
     class Matrix {
     public:
         /// The type of elements of this array
-        typedef typename ArrayTraits<A>::ValueType ValueType;
+        using ValueType = ArrayTraits<A>::ValueType;
         /// The type of the Args-array type for ValueType values
-        typedef typename ArrayTraits<A>::ArgsType ArgsType;
+        using ArgsType = ArrayTraits<A>::ArgsType;
 
     private:
         /// The type of storage for this array
-        typedef typename ArrayTraits<A>::StorageType StorageType;
+        using StorageType = ArrayTraits<A>::StorageType;
         StorageType _a; ///< The array wrapped
         int _w;         ///< The width of the matrix
         int _h;         ///< The height of the matrix

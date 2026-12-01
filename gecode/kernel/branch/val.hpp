@@ -40,9 +40,9 @@ namespace Gecode {
     class ValBranch {
     public:
         /// The corresponding branching value function
-        typedef typename BranchTraits<Var>::Val BranchVal;
+        using BranchVal = BranchTraits<Var>::Val;
         /// The corresponding branching commit function
-        typedef typename BranchTraits<Var>::Commit BranchCommit;
+        using BranchCommit = BranchTraits<Var>::Commit;
 
     protected:
         /// Random number generator
@@ -83,13 +83,13 @@ namespace Gecode {
     }
 
     template <class Var>
-    inline typename ValBranch<Var>::BranchVal
+    inline ValBranch<Var>::BranchVal
     ValBranch<Var>::val() const {
         return vf;
     }
 
     template <class Var>
-    inline typename ValBranch<Var>::BranchCommit
+    inline ValBranch<Var>::BranchCommit
     ValBranch<Var>::commit() const {
         return cf;
     }
