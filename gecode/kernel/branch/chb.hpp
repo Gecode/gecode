@@ -199,7 +199,7 @@ namespace Gecode {
      * \relates CHB
      */
     template <class Char, class Traits>
-    std::basic_ostream<Char, Traits>& operator<<(std::basic_ostream<Char, Traits>& os, const CHB& a);
+    std::basic_ostream<Char, Traits>& operator<<(std::basic_ostream<Char, Traits>& os, const CHB& chb);
 
     /*
      * Advisor for chb recorder
@@ -322,11 +322,11 @@ namespace Gecode {
     }
     forceinline void
     CHB::acquire() {
-        object().m.acquire();
+        Gecode::CHB::Storage::m.acquire();
     }
     forceinline void
     CHB::release() {
-        object().m.release();
+        Gecode::CHB::Storage::m.release();
     }
     forceinline void
     CHB::bump() {

@@ -407,8 +407,8 @@ namespace Gecode { namespace Int { namespace Extensional {
             std::swap(n_i_mapped, n_o_mapped);
         }
 
-        if ((total_states > static_cast<unsigned long long int>((std::numeric_limits<unsigned int>::max)())) ||
-            (total_edges > static_cast<unsigned long long int>((std::numeric_limits<unsigned int>::max)())))
+        if ((total_states > static_cast<unsigned long long int>(std::numeric_limits<unsigned int>::max())) ||
+            (total_edges > static_cast<unsigned long long int>(std::numeric_limits<unsigned int>::max())))
             throw OutOfLimits("Int::regular");
         n_states = static_cast<unsigned int>(total_states);
         n_edges = static_cast<unsigned int>(total_edges);
@@ -477,9 +477,8 @@ namespace Gecode { namespace Int { namespace Extensional {
             if (View::modevent(d) == ME_INT_VAL) {
                 a.dispose(home, c);
                 return c.empty() ? ES_NOFIX : ES_FIX;
-            } else {
-                return ES_FIX;
             }
+            return ES_FIX;
         }
 
         bool i_mod = false;
@@ -588,9 +587,8 @@ namespace Gecode { namespace Int { namespace Extensional {
                 return c.empty() ? ES_NOFIX : ES_FIX;
             }
             return ES_FIX;
-        } else {
-            return (View::modevent(d) == ME_INT_VAL) ? home.ES_NOFIX_DISPOSE(c, a) : ES_NOFIX;
         }
+        return (View::modevent(d) == ME_INT_VAL) ? home.ES_NOFIX_DISPOSE(c, a) : ES_NOFIX;
     }
 
     template <class View, class Val, class Degree, class StateIdx>
@@ -687,8 +685,7 @@ namespace Gecode { namespace Int { namespace Extensional {
         // Check subsumption
         if (c.empty())
             return home.ES_SUBSUMED(*this);
-        else
-            return ES_FIX;
+        return ES_FIX;
     }
 
     template <class View, class Val, class Degree, class StateIdx>

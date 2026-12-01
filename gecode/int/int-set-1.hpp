@@ -113,6 +113,7 @@ namespace Gecode {
 
     /// Initialize with integers from vector \a r
     template <>
+    // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): the primary template takes an iterator
     inline IntSet::IntSet(const std::vector<int>& r) {
         int n = static_cast<int>(r.size());
         if (n > 0) {
@@ -130,6 +131,7 @@ namespace Gecode {
      * second element.
      */
     template <>
+    // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): the primary template takes an iterator
     inline IntSet::IntSet(const std::vector<std::pair<int, int>>& r) {
         int n = static_cast<int>(r.size());
         if (n > 0) {
@@ -181,8 +183,7 @@ namespace Gecode {
         IntSetObject* o = static_cast<IntSetObject*>(object());
         if ((o == nullptr) || (n < o->r[0].min) || (n > o->r[o->n - 1].max))
             return false;
-        else
-            return o->in(n);
+        return o->in(n);
     }
 
     forceinline int

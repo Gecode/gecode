@@ -70,7 +70,7 @@ namespace Test { namespace Instance {
         try {
             f();
         } catch (const Error& e) {
-            if (std::string(e.what()).find(what) != std::string::npos)
+            if (std::string(e.what()).contains(what))
                 return true;
             olog << "unexpected error message:\n" << e.what() << "\n";
             return false;
@@ -656,8 +656,8 @@ namespace Test { namespace Instance {
         }
         std::cerr.rdbuf(previous);
         std::string expected = std::string("Unrecognised argument \"") + arg + "\"";
-        return help_shown && (output.str().find(expected) != std::string::npos) &&
-               (output.str().find("Options for Strict parsing test:") != std::string::npos);
+        return help_shown && output.str().contains(expected) &&
+               output.str().contains("Options for Strict parsing test:");
     }
 
     Case strict_options("Driver::Options::Strict", []() {
@@ -763,7 +763,7 @@ namespace Test { namespace Instance {
             Gecode::InstanceOptions o("Test", with_params);
             char a0[] = "test", a1[] = "-param", a2[] = "k=2", a3[] = "", a4[] = "m=2";
             std::string inst(file);
-            char* argv[] = {a0, a1, a2, a1, a4, &inst[0], a3};
+            char* argv[] = {a0, a1, a2, a1, a4, inst.data(), a3};
             int argc = 6;
             o.parse(argc, argv);
             ok = ok && o.is_file();
@@ -771,7 +771,7 @@ namespace Test { namespace Instance {
             // The same parameters separated by commas
             Gecode::InstanceOptions c("Test", with_params);
             char c2[] = "k=2,m=2";
-            char* argu[] = {a0, a1, c2, &inst[0], a3};
+            char* argu[] = {a0, a1, c2, inst.data(), a3};
             int argcu = 4;
             c.parse(argcu, argu);
             ok = ok && equal(c.data().ints("x"), {3, 4});
@@ -779,7 +779,7 @@ namespace Test { namespace Instance {
             Gecode::InstanceOptions s("Test", "n: int");
             char b1[] = "-spec";
             std::string spec(other);
-            char* argw[] = {a0, b1, &spec[0], &inst[0], a3};
+            char* argw[] = {a0, b1, spec.data(), inst.data(), a3};
             int argcw = 4;
             s.parse(argcw, argw);
             ok = ok && (s.data().integer("c") == 4);
@@ -825,26 +825,26 @@ namespace Test { namespace Instance {
             read("n: int  f: float  w: word  m[2][2]: int  repeat n { k: int  x[k]: int }", "2 20 a 1 2 3 4 1 5 2 6 7");
         std::ostringstream z;
         d.dzn(z);
-        CHECK(z.str().find("f = 20.0;") != std::string::npos);
-        CHECK(z.str().find("m = [| 1, 2\n  | 3, 4 |];") != std::string::npos);
-        CHECK(z.str().find("% x: array[int] of tuple(array[int] of int)\n"
-                           "x = [([5],), ([6, 7],)];") != std::string::npos);
-        CHECK(z.str().find("w = \"a\";") != std::string::npos);
+        CHECK(z.str().contains("f = 20.0;"));
+        CHECK(z.str().contains("m = [| 1, 2\n  | 3, 4 |];"));
+        CHECK(z.str().contains("% x: array[int] of tuple(array[int] of int)\n"
+                               "x = [([5],), ([6, 7],)];"));
+        CHECK(z.str().contains("w = \"a\";"));
         // MiniZinc keywords are quoted, control characters escaped
         std::ostringstream zq;
         read("var: int  w: word", "3 a\033b").dzn(zq);
-        CHECK(zq.str().find("'var' = 3;") != std::string::npos);
-        CHECK(zq.str().find("w = \"a\\x1bb\";") != std::string::npos);
+        CHECK(zq.str().contains("'var' = 3;"));
+        CHECK(zq.str().contains("w = \"a\\x1bb\";"));
         // Empty dimensions and deeply ragged arrays
         Data e = read("e[2][0]: int  repeat 2 { k: int  repeat k { list y: int until 0 } }", "1 7 0 2 8 9 0 0");
         std::ostringstream ze;
         e.dzn(ze);
-        CHECK(ze.str().find("e = array2d(1..2, 1..0, []);") != std::string::npos);
-        CHECK(ze.str().find("y = [([([7],)],), ([([8, 9],), ([],)],)];") != std::string::npos);
+        CHECK(ze.str().contains("e = array2d(1..2, 1..0, []);"));
+        CHECK(ze.str().contains("y = [([([7],)],), ([([8, 9],), ([],)],)];"));
         // MiniZinc has no constructor beyond array6d
         std::ostringstream z7;
         read("a[1][1][1][1][1][1][1]: int", "5").dzn(z7);
-        CHECK(z7.str().find("a = [([([([([([([5],)],)],)],)],)],)];") != std::string::npos);
+        CHECK(z7.str().contains("a = [([([([([([([5],)],)],)],)],)],)];"));
         return true;
     });
 
@@ -1013,7 +1013,7 @@ namespace Test { namespace Instance {
         Spec s = Spec::parse(spec, "s");
         Data c = s.catalog_text(text);
         CHECK(c.integer("instances") == 2);
-        CHECK((c.text("failed", {0}) == "n is at most 3") && (c.text("failed", {1}) == ""));
+        CHECK((c.text("failed", {0}) == "n is at most 3") && (c.text("failed", {1}).empty()));
         CHECK(!s.catalog_text("instance a\n1\n7\n").has("failed"));
         CHECK(Spec::parse("instances { n: int  check n > 5 }", "s").catalog_text("7 1").text("failed", {1}) ==
               "check on line 1 of the spec");
@@ -1197,7 +1197,7 @@ namespace Test { namespace Instance {
         CHECK(equal(read(spec, text, b).ints("x"), {5}));
         CHECK(fails([&]() { (void)read(spec, text, a); }, "test.txt:1:5: check failed for record 2 of 'x': positive"));
         Data c = Spec::parse(spec, "s").catalog_text(text);
-        CHECK((c.text("failed", {0}) == "positive") && (c.text("failed", {1}) == ""));
+        CHECK((c.text("failed", {0}) == "positive") && (c.text("failed", {1}).empty()));
         return true;
     });
 

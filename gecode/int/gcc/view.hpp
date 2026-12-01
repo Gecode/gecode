@@ -51,9 +51,11 @@ namespace Gecode { namespace Int {
                 if (v == a[m].card()) {
                     i = m;
                     return true;
-                } else if (l == r) {
+                }
+                if (l == r) {
                     return false;
-                } else if (v < a[m].card()) {
+                }
+                if (v < a[m].card()) {
                     r = m - 1;
                 } else {
                     l = m + 1;
@@ -203,8 +205,8 @@ namespace Gecode { namespace Int {
 
             /// \name Cloning
             ///@{
-            /// Update this view to be a clone of view \a x
-            void update(Space& home, CardView& x);
+            /// Update this view to be a clone of view \a y
+            void update(Space& home, CardView& y);
             ///@}
         };
 
@@ -401,8 +403,7 @@ namespace Gecode { namespace Int {
     };
 
     forceinline
-    ViewRanges<GCC::CardView>::ViewRanges()
-        : Gecode::Int::ViewRanges<IntView>() {}
+    ViewRanges<GCC::CardView>::ViewRanges() {}
 
     forceinline
     ViewRanges<GCC::CardView>::ViewRanges(const GCC::CardView& x)

@@ -387,12 +387,10 @@ namespace Gecode { namespace Int { namespace Extensional {
         if (pos) {
             assert((f->min <= n) && (n <= f->max));
             return f;
-        } else {
-            if ((f <= l) && (f->min <= n) && (n <= f->max))
-                return f;
-            else
-                return nullptr;
         }
+        if ((f <= l) && (f->min <= n) && (n <= f->max))
+            return f;
+        return nullptr;
     }
 
     template <class View, bool pos>
@@ -1390,8 +1388,7 @@ namespace Gecode { namespace Int { namespace Extensional {
             void
             find() {
                 while ((value <= last_value) && (support_range <= last_support_range)) {
-                    if (value < support_range->min)
-                        value = support_range->min;
+                    value = std::max(value, support_range->min);
                     if (value > last_value)
                         break;
                     while ((support_range <= last_support_range) && (value > support_range->max))
@@ -1442,7 +1439,6 @@ namespace Gecode { namespace Int { namespace Extensional {
             return compact_atmostone(c);
         }
 
-    protected:
         const unsigned int n_words;
         TupleSet ts;
         Council<CTAdvisor> c;

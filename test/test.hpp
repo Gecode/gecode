@@ -70,9 +70,9 @@ namespace Test {
      *
      */
     inline Options::Options()
-        : threads(1), seed(0), replay(), iter(default_iterations),
+        : threads(1), seed(0), iter(default_iterations),
           fixpoint_probability_denominator(default_fixpoint_probability_denominator), stop(true), log(false),
-          test_patterns(), test_tags(), start_from(nullptr), list(false), list_tags(false), list_with_tags(false) {}
+          start_from(nullptr), list(false), list_tags(false), list_with_tags(false) {}
 
     /*
      * Base class for tests
@@ -127,7 +127,7 @@ namespace Test {
 
     inline std::string
     Base::str(const Gecode::IntArgs& x) {
-        std::string s = "";
+        std::string s;
         for (int i = 0; i < x.size() - 1; i++)
             s += str(x[i]) + ",";
         return "[" + s + str(x[x.size() - 1]) + "]";

@@ -359,17 +359,18 @@ namespace Gecode {
                 // Option without argument
                 cur = true;
                 return 1;
-            } else if (!strcmp(argv[2], "true") || !strcmp(argv[2], "1")) {
+            }
+            if (!strcmp(argv[2], "true") || !strcmp(argv[2], "1")) {
                 cur = true;
                 return 2;
-            } else if (!strcmp(argv[2], "false") || !strcmp(argv[2], "0")) {
+            }
+            if (!strcmp(argv[2], "false") || !strcmp(argv[2], "0")) {
                 cur = false;
                 return 2;
-            } else {
-                // Option without argument
-                cur = true;
-                return 1;
-            }
+            } // Option without argument
+            cur = true;
+            return 1;
+
             return 0;
         }
 
@@ -452,9 +453,9 @@ namespace Gecode {
             default:
                 GECODE_NEVER;
             }
-            if ((cur & IPL_FULL) == IPL_FULL)
+            if ((cur & IPL_FULL) == IPL_FULL) {
                 cerr << ",full";
-            else {
+            } else {
                 if ((cur & IPL_BASIC) != IPL_DEF)
                     cerr << ",basic";
                 if ((cur & IPL_ADVANCED) != IPL_DEF)
@@ -699,7 +700,6 @@ namespace Gecode {
         argc = c;
         for (int i = 1; i < argc; i++)
             argv[i] = v[i];
-        return;
     }
 
     namespace {
@@ -862,8 +862,8 @@ namespace Gecode {
         size(static_cast<unsigned int>(atoi(argv[1])));
     }
 
-    InstanceOptions::InstanceOptions(const char* e)
-        : Options(e), _inst(nullptr), _spec(nullptr),
+    InstanceOptions::InstanceOptions(const char* s)
+        : Options(s), _inst(nullptr), _spec(nullptr),
           _spec_file("spec", "file with a reader spec for instance files (default: the script's own spec)"),
           _param("param", "parameter for the reader spec (name=value; repeat or separate by commas for several)") {}
 

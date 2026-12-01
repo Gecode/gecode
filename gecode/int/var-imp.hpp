@@ -202,7 +202,6 @@ namespace Gecode { namespace Int {
         /// Size of holes in the domain
         unsigned int holes;
 
-    protected:
         /// Constructor for cloning \a x
         IntVarImp(Space& home, IntVarImp& x);
 
@@ -289,13 +288,13 @@ namespace Gecode { namespace Int {
 
         /// Restrict domain values to be different from \a n
         ModEvent nq(Space& home, int n);
-        /// Restrict domain values to be different from \a n
-        ModEvent nq(Space& home, long long int n);
+        /// Restrict domain values to be different from \a d
+        ModEvent nq(Space& home, long long int d);
 
         /// Restrict domain values to be equal to \a n
         ModEvent eq(Space& home, int n);
-        /// Restrict domain values to be equal to \a n
-        ModEvent eq(Space& home, long long int n);
+        /// Restrict domain values to be equal to \a m
+        ModEvent eq(Space& home, long long int m);
         //@}
 
         /**
@@ -649,7 +648,6 @@ namespace Gecode { namespace Int {
         GECODE_INT_EXPORT ModEvent one_none(Space& home);
         //@}
 
-    public:
         /// \name Dependencies
         //@{
         /**

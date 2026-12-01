@@ -47,6 +47,7 @@
  *
  */
 
+#include <algorithm>
 #include <atomic>
 #include <iostream>
 
@@ -543,7 +544,6 @@ namespace Gecode {
         /// Actual cost
         ActualCost ac;
 
-    public:
         /// Propagation cost modifier
         enum class Mod {
             LO, ///< Cheap
@@ -704,7 +704,7 @@ namespace Gecode {
         /// No-op for exceptions
         static void operator delete(void* p, Space& home);
         //@}
-    public:
+
         /// To avoid warnings
         GECODE_KERNEL_EXPORT virtual ~Actor();
         /// Not used
@@ -859,8 +859,8 @@ namespace Gecode {
         /// Move branchers from group \a g to this group
         GECODE_KERNEL_EXPORT
         BrancherGroup& move(Space& home, BrancherGroup g);
-        /// Move brancher \a b to this group
-        BrancherGroup& move(Space& home, Brancher& b);
+        /// Move brancher \a p to this group
+        BrancherGroup& move(Space& home, Brancher& p);
         /**
          * \brief Move brancher with id \a id to this group
          *
@@ -1469,7 +1469,7 @@ namespace Gecode {
         /// Needed for exceptions
         static void operator delete(void* p);
         //@}
-    public:
+
         /// To avoid warnings
         GECODE_KERNEL_EXPORT virtual ~NGL();
         /// Not used
@@ -1497,7 +1497,7 @@ namespace Gecode {
 
     protected:
         /// Initialize for particular brancher \a b and alternatives \a a
-        Choice(const Brancher& b, const unsigned int a);
+        Choice(const Brancher& b, unsigned int a);
 
     public:
         /// Return number of alternatives
@@ -3265,7 +3265,7 @@ namespace Gecode {
     }
     forceinline void
     Space::rfree(void* p, size_t s) {
-        return mm.reuse(p, s);
+        mm.reuse(p, s);
     }
     forceinline void*
     Space::rrealloc(void* _b, size_t n, size_t m) {
@@ -3277,10 +3277,9 @@ namespace Gecode {
                 rfree(b, n);
             }
             return p;
-        } else {
-            rfree(b + m, n - m);
-            return b;
         }
+        rfree(b + m, n - m);
+        return b;
     }
 
     template <size_t s>
@@ -3360,10 +3359,9 @@ namespace Gecode {
                 (void)new (p + i) T();
             free<T>(b, n);
             return p;
-        } else {
-            free<T>(b + m, n - m);
-            return b;
         }
+        free<T>(b + m, n - m);
+        return b;
     }
     template <class T>
     forceinline T*
@@ -3692,7 +3690,7 @@ namespace Gecode {
         // Turning al into a reference is for gcc, assume is for MSVC
         GECODE_NOT_NULL(a);
         ActorLink& t = *a;
-        return static_cast<ActorLink*>(&t);
+        return (&t);
     }
 
     template <class T>
@@ -3701,7 +3699,7 @@ namespace Gecode {
         // Turning al into a reference is for gcc, assume is for MSVC
         GECODE_NOT_NULL(a);
         const ActorLink& t = *a;
-        return static_cast<const ActorLink*>(&t);
+        return (&t);
     }
 
     /*
@@ -4165,9 +4163,9 @@ namespace Gecode {
         if ((home.pc.p.bid_sc >> Space::sc_bits) == 0U)
             throw TooManyBranchers("Brancher::Brancher");
         // If no brancher available, make it the first one
-        if (home.b_status == &static_cast<Space&>(home).bl) {
+        if (home.b_status == &home.bl) {
             home.b_status = this;
-            if (home.b_commit == &static_cast<Space&>(home).bl)
+            if (home.b_commit == &home.bl)
                 home.b_commit = this;
         }
         home.bl.tail(this);
@@ -4588,8 +4586,7 @@ namespace Gecode {
         ActorLink::cast(p)->unlink();
         ActorLink* c = &pc.p.queue[std::to_underlying(p->cost(*this, p->u.med).ac)];
         c->tail(ActorLink::cast(p));
-        if (c > pc.p.active)
-            pc.p.active = c;
+        pc.p.active = std::max(c, pc.p.active);
     }
 
     forceinline void
@@ -5359,12 +5356,11 @@ namespace Gecode {
     PropCost::cost(PropCost::Mod m, PropCost::ActualCost lo, PropCost::ActualCost hi, unsigned int n) {
         if (n < 2)
             return (m == LO) ? AC_UNARY_LO : AC_UNARY_HI;
-        else if (n == 2)
+        if (n == 2)
             return (m == LO) ? AC_BINARY_LO : AC_BINARY_HI;
-        else if (n == 3)
+        if (n == 3)
             return (m == LO) ? AC_TERNARY_LO : AC_TERNARY_HI;
-        else
-            return (m == LO) ? lo : hi;
+        return (m == LO) ? lo : hi;
     }
 
     forceinline PropCost

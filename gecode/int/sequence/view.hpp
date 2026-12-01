@@ -75,7 +75,7 @@ namespace Gecode { namespace Int { namespace Sequence {
     class ViewValSupport {
     public:
         /// Initialize
-        void init(Space& home, ViewArray<View>& x, const Val& s, int i, int q);
+        void init(Space& home, ViewArray<View>& a, const Val& s, int i, int q);
         /// Update
         void update(Space& home, ViewValSupport<View, Val, iss>& vvs, int n0);
         /// Advise
@@ -113,7 +113,7 @@ namespace Gecode { namespace Int { namespace Sequence {
         /// Returns next potential violation and removes it
         int next_potential_violation();
         /// Adds potential violation i
-        void potential_violation(int i);
+        void potential_violation(int k);
         // Sets element idx of cumulative array to v
         void set(int idx, int v, int q, int n);
         /// Adds potential violations for location idx in cumulative array
@@ -214,8 +214,7 @@ namespace Gecode { namespace Int { namespace Sequence {
     ViewValSupport<View, Val, iss>::shaved(const View& x, const Val& s, int) const {
         if (iss)
             return excludes(x, s);
-        else
-            return includes(x, s);
+        return includes(x, s);
     }
 
     template <class View, class Val, bool iss>
@@ -300,7 +299,7 @@ namespace Gecode { namespace Int { namespace Sequence {
 
             // repair y on the left
             while (idx > 0 &&
-                   ((y[idx] - y[idx - 1] > 1) || ((y[idx] - y[idx - 1] == 1 && s_not_possible(a, s, i, idx))))) {
+                   ((y[idx] - y[idx - 1] > 1) || (y[idx] - y[idx - 1] == 1 && s_not_possible(a, s, i, idx)))) {
                 if (s_not_possible(a, s, i, idx)) {
                     set(idx - 1, y[idx], q, n);
                 } else {
