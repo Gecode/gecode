@@ -77,6 +77,9 @@ namespace Gecode::Set::Channel {
         for (int i = xs.size(); i--;) {
             GECODE_ME_CHECK(xs[i].gq(home, 0));
             GECODE_ME_CHECK(xs[i].le(home, static_cast<int>(yssize)));
+            // With a single set, the initial cache equals {0}, so modified() is false
+            if (xs[i].assigned())
+                GECODE_ME_CHECK(ys[xs[i].val()].include(home, i));
         }
 
         (void)new (home) ChannelInt(home, xs, ys);

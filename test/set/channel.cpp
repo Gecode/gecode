@@ -117,8 +117,8 @@ namespace Test::Set::Channel {
 
     public:
         /// Create and register test
-        ChannelInt(const char* t, const IntSet& d, int _ssize, int _isize)
-            : SetTest(TestTags::sweep(), t, _ssize, d, false, _isize), ssize(_ssize), isize(_isize) {}
+        ChannelInt(const char* t, const IntSet& d, int _ssize, int _isize, TestTags tags = TestTags::sweep())
+            : SetTest(tags, t, _ssize, d, false, _isize), ssize(_ssize), isize(_isize) {}
         /// %Test whether \a x is solution
         bool
         solution(const SetAssignment& x) const override {
@@ -149,6 +149,8 @@ namespace Test::Set::Channel {
 
     ChannelInt _channelint1("Channel::Int::1", d2, 2, 3);
     ChannelInt _channelint2("Channel::Int::2", d3, 3, 3);
+    /// A single set fixes every integer to 0 at posting
+    ChannelInt _channelint_single("Channel::Int::Single", d_12, 1, 2, TestTags::standard());
 
     /// %Test for Boolean channel constraint
     class ChannelBool : public SetTest {
