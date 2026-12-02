@@ -651,6 +651,16 @@ Rank:   minor
 Fix linking of the FloatValArgs initializer-list constructor.
 
 [ENTRY]
+Module: minimodel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix float optimization cuts in FloatMinimizeSpace, FloatMaximizeSpace, and
+FlatZinc: round the limit toward the incumbent so every solution that
+improves by more than the step is admitted, and in MiniModel reject an
+assigned cost one float wide whose ranked endpoint fails the cut.
+
+[ENTRY]
 Module: driver
 What:   new
 Rank:   minor

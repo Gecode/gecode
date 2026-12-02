@@ -2066,19 +2066,22 @@ namespace Gecode::FlatZinc {
         } else {
 #ifdef GECODE_HAS_FLOAT_VARS
             FloatVal best = b.fv[b._opt_var].val();
-            // When minimizing, an assigned objective is below best - step
-            // exactly when its upper bound is below the lower bound of that
-            // interval (symmetrically when maximizing). Posting this strict
-            // bound prunes the incumbent value before the objective is
-            // assigned, and also guarantees progress when it never is.
+            // When minimizing, an objective improves on the incumbent by more
+            // than the step exactly when its lower bound is below the lower
+            // bound of the incumbent minus the step (symmetrically when
+            // maximizing). The float below that difference rounded upward is
+            // the largest such bound, so rounding never excludes such an
+            // objective. Posting this strict bound prunes the incumbent value
+            // before the objective is assigned, and also guarantees progress
+            // when it never is.
             if (_method == MIN) {
-                FloatNum n = (best - step).min();
+                FloatNum n = (FloatVal(best.min()) - step).max();
                 if (n <= Float::Limits::min)
                     fail();
                 else
                     rel(*this, fv[_opt_var], FRT_LQ, std::nextafter(n, Float::Limits::min));
             } else if (_method == MAX) {
-                FloatNum n = (best + step).max();
+                FloatNum n = (FloatVal(best.max()) + step).min();
                 if (n >= Float::Limits::max)
                     fail();
                 else
