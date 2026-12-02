@@ -763,6 +763,15 @@ Fix set element with SOT_UNION (for both variable and constant set arrays),
 which missed solutions when the selector and result are the same variable.
 This also fixes MiniZinc's roots(x, s, s).
 
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix the channel between integer variables and a single set variable, which
+accepted wrong solutions. This also fixes MiniZinc's roots when the largest
+value its image can contain is 0.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
