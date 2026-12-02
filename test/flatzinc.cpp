@@ -248,6 +248,17 @@ namespace Test::FlatZinc {
                 if (admitted(FloatVal(10.0), *zero, true, 0.0) || !admitted(FloatVal(9.0), *zero, true, 0.0) ||
                     admitted(FloatVal(11.0), *x10, false, 1.0) || !admitted(FloatVal(11.1), *x10, false, 1.0))
                     return false;
+                // Neither 1 - 0.1 nor 0.5 + 0.1 is a float. The float nearest to
+                // each on the improving side improves by more than the step and
+                // must be admitted; its neighbour towards the incumbent must not.
+                const FloatVal below = FloatVal(1.0) - 0.1;
+                const FloatVal above = FloatVal(0.5) + 0.1;
+                std::unique_ptr<FlatZincSpace> m1 = model(1.0, true, 0.1);
+                std::unique_ptr<FlatZincSpace> x05 = model(0.5, false, 0.1);
+                if (!m1 || !x05 || !(below.min() < below.max()) || !(above.min() < above.max()) ||
+                    !admitted(below.min(), *m1, true, 0.1) || admitted(below.max(), *m1, true, 0.1) ||
+                    !admitted(above.max(), *x05, false, 0.1) || admitted(above.min(), *x05, false, 0.1))
+                    return false;
 
                 FloatVal before = m9->fv[m9->opt_var()].val();
                 FloatVal before_other = m10->fv[m10->opt_var()].val();

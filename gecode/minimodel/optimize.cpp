@@ -125,15 +125,19 @@ namespace Gecode {
         const FloatMinimizeSpace* best = dynamic_cast<const FloatMinimizeSpace*>(&_best);
         if (best == nullptr)
             throw DynamicCastFailed("FloatMinimizeSpace::constrain");
-        // An assigned cost is below the bound of the best solution minus the
-        // step exactly when its upper bound is below the lower bound of that
-        // difference. Posting this strict bound prunes the incumbent value
-        // before the cost is assigned.
-        FloatNum n = (FloatVal(best->cost().max()) - step).min();
-        if (n <= Float::Limits::min)
+        // A cost improves on the best cost by more than the step exactly when
+        // its upper endpoint is below their difference. The float below that
+        // difference rounded upward is the largest such endpoint, so rounding
+        // never excludes such a cost. Posting the bound prunes the incumbent
+        // value before the cost is assigned. A bound update leaves an assigned
+        // cost unchanged unless it fails, so an assigned cost beyond the limit
+        // is rejected here.
+        FloatNum n = (FloatVal(best->cost().max()) - step).max();
+        FloatNum limit = std::nextafter(n, Float::Limits::min);
+        if ((n <= Float::Limits::min) || (cost().assigned() && (cost().max() > limit)))
             fail();
         else
-            rel(*this, cost(), FRT_LQ, std::nextafter(n, Float::Limits::min));
+            rel(*this, cost(), FRT_LQ, limit);
     }
 
     SpaceComparison
@@ -151,11 +155,13 @@ namespace Gecode {
         const FloatMaximizeSpace* best = dynamic_cast<const FloatMaximizeSpace*>(&_best);
         if (best == nullptr)
             throw DynamicCastFailed("FloatMaximizeSpace::constrain");
-        FloatNum n = (FloatVal(best->cost().min()) + step).max();
-        if (n >= Float::Limits::max)
+        // Symmetric to FloatMinimizeSpace::constrain
+        FloatNum n = (FloatVal(best->cost().min()) + step).min();
+        FloatNum limit = std::nextafter(n, Float::Limits::max);
+        if ((n >= Float::Limits::max) || (cost().assigned() && (cost().min() < limit)))
             fail();
         else
-            rel(*this, cost(), FRT_GQ, std::nextafter(n, Float::Limits::max));
+            rel(*this, cost(), FRT_GQ, limit);
     }
 
     SpaceComparison

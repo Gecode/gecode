@@ -119,8 +119,8 @@ namespace Test::Float::Basic {
     public:
         /// The cost variable
         Gecode::FloatVar x;
-        /// Create space with cost variable in [0,1]
-        OptimizeSpace() : x(*this, 0.0, 1.0) {}
+        /// Create space with cost variable in [0,1] and step \a step
+        OptimizeSpace(Gecode::FloatNum step = 0.0) : Optimize(step), x(*this, 0.0, 1.0) {}
         /// Constructor for cloning \a s
         OptimizeSpace(OptimizeSpace& s) : Optimize(s) {
             x.update(*this, s.x);
@@ -158,6 +158,23 @@ namespace Test::Float::Basic {
             d = s->x.domain();
             return true;
         }
+        /// Return whether a space with step \a step whose cost is \a candidate
+        /// survives constraining by an incumbent with cost \a incumbent
+        template <class Optimize>
+        static bool
+        admits(Gecode::FloatNum step, const Gecode::FloatVal& incumbent, const Gecode::FloatVal& candidate) {
+            using namespace Gecode;
+            OptimizeSpace<Optimize> best(step);
+            dom(best, best.x, incumbent.min(), incumbent.max());
+            if ((best.status() == SS_FAILED) || !best.x.assigned())
+                return false;
+            OptimizeSpace<Optimize> s(step);
+            dom(s, s.x, candidate.min(), candidate.max());
+            if (s.status() == SS_FAILED)
+                return false;
+            s.constrain(best);
+            return s.status() != SS_FAILED;
+        }
 
     public:
         /// Create and register test
@@ -167,8 +184,26 @@ namespace Test::Float::Basic {
         run() override {
             using namespace Gecode;
             FloatVal min, max;
-            return cut<FloatMinimizeSpace>(min) && cut<FloatMaximizeSpace>(max) && (min.max() < 0.5) &&
-                   (max.min() > 0.5);
+            if (!cut<FloatMinimizeSpace>(min) || !cut<FloatMaximizeSpace>(max) || (min.max() >= 0.5) ||
+                (max.min() <= 0.5))
+                return false;
+            // An assigned cost one ulp wide that ranks equal to the incumbent
+            // is no improvement.
+            const FloatVal half_ulp(0.5, std::nextafter(0.5, 1.0));
+            if (admits<FloatMinimizeSpace>(0.0, half_ulp, half_ulp) ||
+                admits<FloatMaximizeSpace>(0.0, half_ulp, half_ulp))
+                return false;
+            // Neither 1 - 0.1 nor 0.5 + 0.1 is a float. The float nearest to
+            // each on the improving side improves by more than the step and
+            // must be admitted; its neighbour towards the incumbent improves
+            // by less and must be excluded.
+            const FloatVal below = FloatVal(1.0) - 0.1;
+            const FloatVal above = FloatVal(0.5) + 0.1;
+            return (below.min() < below.max()) && (above.min() < above.max()) &&
+                   admits<FloatMinimizeSpace>(0.1, 1.0, below.min()) &&
+                   !admits<FloatMinimizeSpace>(0.1, 1.0, below.max()) &&
+                   admits<FloatMaximizeSpace>(0.1, 0.5, above.max()) &&
+                   !admits<FloatMaximizeSpace>(0.1, 0.5, above.min());
         }
     };
 
