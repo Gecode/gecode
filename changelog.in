@@ -781,6 +781,15 @@ Fix signed overflow in unary propagation (also used for cumulative
 constraints reduced to unary), which missed overload failure when the total
 duration of the tasks exceeds the integer limits.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Make not-first/not-last propagation for unary resources prune all tasks with
+equal start or completion bounds, so propagation no longer depends on the
+order in which the tasks are stored.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
