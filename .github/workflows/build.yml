@@ -20,8 +20,9 @@ env:
   BUILD_TYPE: Release
 
 jobs:
-  # Formatting, changelog, generated sources, Clang build, clang-tidy, the
-  # full test suite with audit and fault injection, packages, and docs.
+  # Formatting, changelog, generated sources, Clang build, the full test suite
+  # with audit and fault injection, packages, and docs. The lint job runs
+  # clang-tidy on this configuration.
   check-extended:
     runs-on: ubuntu-24.04
 
@@ -76,7 +77,7 @@ jobs:
 
     - name: Run all checks
       shell: bash
-      run: uv run misc/check.py all --build-dir build/check-extended --jobs 4
+      run: uv run misc/check.py all --build-dir build/check-extended --jobs 4 --skip-lint
 
     - name: Qt/Gist consumer smoke test
       shell: bash
@@ -91,6 +92,69 @@ jobs:
         CC: clang-22
         CXX: clang++-22
       run: bash .github/ci/cmake-custom-vis-smoke.sh
+
+  # clang-tidy on the check-extended configuration, limited to the sources and
+  # headers that the change touches. The release matrix lints everything.
+  lint:
+    runs-on: ubuntu-24.04
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        # A pull request checks out its merge commit; the first parent is the base.
+        fetch-depth: 2
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    - name: Install LLVM 22 and build dependencies
+      shell: bash
+      run: |
+        curl --fail --location --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.asc"
+        sudo install -m 644 "$RUNNER_TEMP/llvm.asc" /usr/share/keyrings/llvm.asc
+        echo 'deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-22 main' | sudo tee /etc/apt/sources.list.d/llvm.list
+        # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
+        sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        # Ubuntu mirrors have answered 503 for minutes; apt backs off between retries.
+        echo 'Acquire::Retries "10";' | sudo tee /etc/apt/apt.conf.d/80-retries
+        sudo apt-get update
+        sudo apt-get install -y clang-22 clang-format-22 clang-tidy-22 clang-tools-22 \
+          ninja-build libgmp-dev libmpfr-dev qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev
+
+    - name: Configure the check-extended build
+      shell: bash
+      run: >
+        cmake -S . -B build/lint -G Ninja
+        -DCMAKE_BUILD_TYPE=Debug
+        -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+        -DGECODE_ENABLE_EXPERIMENTAL=ON -DGECODE_ENABLE_CBS=ON
+        -DGECODE_ENABLE_AUDIT=ON -DGECODE_ENABLE_FAULT_INJECTION=ON
+        -DGECODE_ENABLE_QT=ON -DGECODE_ENABLE_GIST=ON -DGECODE_ENABLE_MPFR=ON
+        -DGECODE_ENABLE_EXAMPLES=ON -DGECODE_REGENERATE_VARIMP=ON
+
+    # clang-tidy parses sources, so only the generated headers are built.
+    - name: Generate variable headers
+      shell: bash
+      run: cmake --build build/lint --target gecode-varimp-gen
+
+    - name: Lint changed sources
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+        # A new branch, or a force push whose old tip is gone, lints everything.
+        base=""
+        if [ "$EVENT_NAME" = pull_request ]; then
+          base=HEAD^1
+        elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+          base="$BEFORE"
+        fi
+        uv run misc/check.py lint --build-dir build/lint --jobs 4 ${base:+--changed-from "$base"}
 
   # GCC Release build without experimental APIs, plus the installed-package,
   # FlatZinc, allocator, and 32-bit smokes.
