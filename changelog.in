@@ -417,6 +417,24 @@ after spoke() although the hub had branchers.
 
 [ENTRY]
 Module: search
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add Choice::alternative_failed(), which search engines call when an
+alternative of a choice fails, so branchers can learn from failures.
+[MORE]
+Not all search engines call it; LDS does not. The default does nothing.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Report the alternative actually taken to tracers of parallel DFS and BAB after
+work stealing, instead of possibly a later one.
+
+[ENTRY]
+Module: search
 What:   bug
 Rank:   minor
 [DESCRIPTION]

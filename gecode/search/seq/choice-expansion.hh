@@ -139,6 +139,8 @@ namespace Gecode::Search::Seq {
             worker.node++;
             worker.stack_depth(depth);
             SpaceStatus status = child->status(worker);
+            if (status == SS_FAILED)
+                c->alternative_failed(alternative);
             alternative++;
             return {ExpansionStep::CHILD, std::move(child), status};
         }
