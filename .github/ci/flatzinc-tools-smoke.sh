@@ -65,4 +65,17 @@ MZN
   )
   [[ "$result" == *"capacity=3 empty-capacity=1 large-usage=0"* ]]
 
+  # Reified regular is false, not unsatisfiable, on a value outside 1..S.
+  result=$("$prefix/bin/mzn-gecode" - <<'MZN'
+include "regular.mzn";
+var 2..3: x;
+var bool: b;
+constraint b <-> regular([x],1,2,[|1,1|],1,{1});
+constraint not b;
+solve satisfy;
+output ["regular-x=",show(x),"\n"];
+MZN
+  )
+  [[ "$result" == *"regular-x=3"* ]]
+
 fi
