@@ -67,7 +67,8 @@ namespace Gecode::Int::Cumulative {
             }
             max_u = std::max(ui, max_u);
         }
-        bool disjunctive = (min_u > c.max() / 2) || (min_u2 > c.max() / 2 && min_u + min_u2 > c.max());
+        bool disjunctive =
+            (min_u > c.max() / 2) || (min_u2 > c.max() / 2 && static_cast<long long int>(min_u) + min_u2 > c.max());
         if (disjunctive) {
             GECODE_ME_FAIL(c.gq(home, max_u));
             unary(home, t, s, p, ipl);
@@ -191,7 +192,8 @@ namespace Gecode::Int::Cumulative {
             }
             max_u = std::max(ui, max_u);
         }
-        bool disjunctive = (min_u > c.max() / 2) || (min_u2 > c.max() / 2 && min_u + min_u2 > c.max());
+        bool disjunctive =
+            (min_u > c.max() / 2) || (min_u2 > c.max() / 2 && static_cast<long long int>(min_u) + min_u2 > c.max());
         if (disjunctive) {
             GECODE_ME_FAIL(c.gq(home, max_u));
             unary(home, s, p, ipl);
