@@ -71,6 +71,7 @@ set(GECODE_INT_SOURCES
   gecode/int/branch.cpp
   gecode/int/branch/action.cpp
   gecode/int/branch/chb.cpp
+  gecode/int/branch/solution-values.cpp
   gecode/int/branch/val-sel-commit.cpp
   gecode/int/branch/view-sel.cpp
   gecode/int/branch/view-values.cpp
@@ -133,6 +134,7 @@ set(GECODE_SET_SOURCES
   gecode/set/branch/action.cpp
   gecode/set/branch/chb.cpp
   gecode/set/branch/ngl.cpp
+  gecode/set/branch/solution-values.cpp
   gecode/set/branch/val-sel-commit.cpp
   gecode/set/branch/view-sel.cpp
   gecode/set/cardinality.cpp
@@ -185,6 +187,7 @@ set(GECODE_FLOAT_SOURCES
   gecode/float/branch.cpp
   gecode/float/branch/action.cpp
   gecode/float/branch/chb.cpp
+  gecode/float/branch/solution-values.cpp
   gecode/float/branch/val-sel-commit.cpp
   gecode/float/branch/view-sel.cpp
   gecode/float/channel.cpp

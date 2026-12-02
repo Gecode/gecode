@@ -34,6 +34,8 @@
 
 #include "test/branch.hh"
 
+#include <gecode/search.hh>
+
 #ifdef GECODE_HAS_FLOAT_VARS
 
 namespace Test::Branch {
@@ -60,6 +62,55 @@ namespace Test::Branch {
         Float l_2("Large::2", d_large, 2, 10);
         Float l_3("Large::3", d_large, 3, 10);
     } // namespace
+
+    /// Space with two unconstrained float variables over [-2, 2]
+    class FloatSolutionSpace : public Gecode::Space {
+    public:
+        /// Variables
+        Gecode::FloatVarArray x;
+        /// Initialize
+        FloatSolutionSpace() : x(*this, 2, -2.0, 2.0) {}
+        /// Constructor for cloning \a s
+        FloatSolutionSpace(FloatSolutionSpace& s) : Gecode::Space(s) {
+            x.update(*this, s.x);
+        }
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new FloatSolutionSpace(*this);
+        }
+    };
+
+    /// Test that solution-guided selection finds the stored values first
+    class FloatSolutionValue : public Base {
+    public:
+        /// Create and register test
+        FloatSolutionValue() : Base("Float::Branch::Solution::Value") {}
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            FloatSolutionSpace stored;
+            rel(stored, stored.x[0], FRT_EQ, 1.5);
+            rel(stored, stored.x[1], FRT_EQ, -1.0);
+            (void)stored.status();
+            FloatSolutionValues sv(2);
+            sv.update(stored.x);
+
+            // The fallback alone would split towards -2 first
+            auto* root = new FloatSolutionSpace();
+            branch(*root, root->x, FLOAT_VAR_NONE(), FLOAT_VAL_SOLUTION(sv, FLOAT_VAL_SPLIT_MIN()));
+            DFS<FloatSolutionSpace> e(root);
+            delete root;
+            FloatSolutionSpace* s = e.next();
+            const bool ok = (s != nullptr) && (s->x[0].min() <= 1.5) && (1.5 <= s->x[0].max()) &&
+                            (s->x[1].min() <= -1.0) && (-1.0 <= s->x[1].max());
+            delete s;
+            return ok;
+        }
+    };
+
+    FloatSolutionValue float_solution_value;
 
 } // namespace Test::Branch
 

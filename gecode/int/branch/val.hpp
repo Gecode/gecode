@@ -44,9 +44,36 @@ namespace Gecode {
     IntValBranch::IntValBranch(IntBranchVal v, IntBranchCommit c)
         : ValBranch<IntVar>(std::move(v), std::move(c)), s(SEL_VAL_COMMIT) {}
 
+    inline IntValBranch::IntValBranch(const IntSolutionValues& v, const IntValBranch& fallback)
+        : ValBranch<IntVar>(fallback), sv(v) {
+        if (!sv)
+            throw UninitializedSolutionValues("Int::INT_VAL_SOLUTION");
+        switch (fallback.select()) {
+        case SEL_MIN:
+            s = SEL_SOLUTION_MIN;
+            break;
+        case SEL_MED:
+            s = SEL_SOLUTION_MED;
+            break;
+        case SEL_MAX:
+            s = SEL_SOLUTION_MAX;
+            break;
+        case SEL_RND:
+            s = SEL_SOLUTION_RND;
+            break;
+        default:
+            throw UnsupportedFallback("Int::INT_VAL_SOLUTION");
+        }
+    }
+
     forceinline IntValBranch::Select
     IntValBranch::select() const {
         return s;
+    }
+
+    forceinline const IntSolutionValues&
+    IntValBranch::solution_values() const {
+        return sv;
     }
 
     inline IntValBranch
@@ -104,6 +131,11 @@ namespace Gecode {
         return IntValBranch(IntValBranch::SEL_VALUES_MAX);
     }
 
+    inline IntValBranch
+    INT_VAL_SOLUTION(const IntSolutionValues& v, const IntValBranch& fallback) {
+        return IntValBranch(v, fallback);
+    }
+
     forceinline
     BoolValBranch::BoolValBranch(Select s0)
         : s(s0) {}
@@ -116,9 +148,33 @@ namespace Gecode {
     BoolValBranch::BoolValBranch(BoolBranchVal v, BoolBranchCommit c)
         : ValBranch<BoolVar>(std::move(v), std::move(c)), s(SEL_VAL_COMMIT) {}
 
+    inline BoolValBranch::BoolValBranch(const IntSolutionValues& v, const BoolValBranch& fallback)
+        : ValBranch<BoolVar>(fallback), sv(v) {
+        if (!sv)
+            throw UninitializedSolutionValues("Int::BOOL_VAL_SOLUTION");
+        switch (fallback.select()) {
+        case SEL_MIN:
+            s = SEL_SOLUTION_MIN;
+            break;
+        case SEL_MAX:
+            s = SEL_SOLUTION_MAX;
+            break;
+        case SEL_RND:
+            s = SEL_SOLUTION_RND;
+            break;
+        default:
+            throw UnsupportedFallback("Int::BOOL_VAL_SOLUTION");
+        }
+    }
+
     forceinline BoolValBranch::Select
     BoolValBranch::select() const {
         return s;
+    }
+
+    forceinline const IntSolutionValues&
+    BoolValBranch::solution_values() const {
+        return sv;
     }
 
     inline BoolValBranch
@@ -139,6 +195,11 @@ namespace Gecode {
     inline BoolValBranch
     BOOL_VAL(BoolBranchVal v, BoolBranchCommit c) {
         return BoolValBranch(std::move(v), std::move(c));
+    }
+
+    inline BoolValBranch
+    BOOL_VAL_SOLUTION(const IntSolutionValues& v, const BoolValBranch& fallback) {
+        return BoolValBranch(v, fallback);
     }
 
 } // namespace Gecode

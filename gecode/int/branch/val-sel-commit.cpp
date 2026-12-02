@@ -60,6 +60,18 @@ namespace Gecode::Int::Branch {
             } else {
                 return new (home) ValSelCommit<ValSelFunction<IntView>, ValCommitFunction<IntView>>(home, ivb);
             }
+        case IntValBranch::SEL_SOLUTION_MIN:
+            return new (home)
+                ValSelCommit<ValSelSolution<IntView, ValSelMin<IntView>>, ValCommitEq<IntView>>(home, ivb);
+        case IntValBranch::SEL_SOLUTION_MED:
+            return new (home)
+                ValSelCommit<ValSelSolution<IntView, ValSelMed<IntView>>, ValCommitEq<IntView>>(home, ivb);
+        case IntValBranch::SEL_SOLUTION_MAX:
+            return new (home)
+                ValSelCommit<ValSelSolution<IntView, ValSelMax<IntView>>, ValCommitEq<IntView>>(home, ivb);
+        case IntValBranch::SEL_SOLUTION_RND:
+            return new (home)
+                ValSelCommit<ValSelSolution<IntView, ValSelRnd<IntView>>, ValCommitEq<IntView>>(home, ivb);
         default:
             throw UnknownBranching("Int::branch");
         }
@@ -102,6 +114,15 @@ namespace Gecode::Int::Branch {
             } else {
                 return new (home) ValSelCommit<ValSelFunction<BoolView>, ValCommitFunction<BoolView>>(home, bvb);
             }
+        case BoolValBranch::SEL_SOLUTION_MIN:
+            return new (home)
+                ValSelCommit<ValSelSolution<BoolView, ValSelMin<BoolView>>, ValCommitEq<BoolView>>(home, bvb);
+        case BoolValBranch::SEL_SOLUTION_MAX:
+            return new (home)
+                ValSelCommit<ValSelSolution<BoolView, ValSelMax<BoolView>>, ValCommitEq<BoolView>>(home, bvb);
+        case BoolValBranch::SEL_SOLUTION_RND:
+            return new (home)
+                ValSelCommit<ValSelSolution<BoolView, ValSelRnd<BoolView>>, ValCommitEq<BoolView>>(home, bvb);
         default:
             throw UnknownBranching("Int::branch");
         }

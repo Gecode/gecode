@@ -116,6 +116,78 @@ namespace Gecode::Set::Branch {
         r.~Rnd();
     }
 
+    // Elements are within Set::Limits, so 2n + 1 does not overflow
+    forceinline int
+    solution_include(int n) {
+        return 2 * n;
+    }
+    forceinline int
+    solution_exclude(int n) {
+        return (2 * n) + 1;
+    }
+    forceinline int
+    solution_element(int v) {
+        return v >> 1;
+    }
+    forceinline bool
+    solution_includes_first(int v) {
+        return (v & 1) == 0;
+    }
+
+    forceinline bool
+    solution_guided(const SetValBranch& vals) {
+        switch (vals.select()) {
+        case SetValBranch::SEL_SOLUTION_MIN_INC:
+        case SetValBranch::SEL_SOLUTION_MIN_EXC:
+        case SetValBranch::SEL_SOLUTION_MED_INC:
+        case SetValBranch::SEL_SOLUTION_MED_EXC:
+        case SetValBranch::SEL_SOLUTION_MAX_INC:
+        case SetValBranch::SEL_SOLUTION_MAX_EXC:
+        case SetValBranch::SEL_SOLUTION_RND_INC:
+        case SetValBranch::SEL_SOLUTION_RND_EXC:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    template <class FallbackSel, Fallback first>
+    forceinline
+    ValSelSolution<FallbackSel, first>::ValSelSolution(Space& home, const ValBranch<Var>& vb)
+        : ValSel<SetView, int>(home, vb), sv(static_cast<const SetValBranch&>(vb).solution_values()), fb(home, vb) {}
+    template <class FallbackSel, Fallback first>
+    forceinline
+    ValSelSolution<FallbackSel, first>::ValSelSolution(Space& home, ValSelSolution& vs)
+        : ValSel<SetView, int>(home, vs), sv(vs.sv), fb(home, vs.fb) {}
+    template <class FallbackSel, Fallback first>
+    forceinline int
+    ValSelSolution<FallbackSel, first>::val(const Space& home, SetView x, int i) {
+        if (!sv.empty() && (i < sv.size())) {
+            // Copy the stored set once, as another thread may update it
+            IntSet s = sv[i];
+            UnknownRanges<SetView> u(x);
+            IntSetRanges r(s);
+            Iter::Ranges::Inter<UnknownRanges<SetView>, IntSetRanges> in(u, r);
+            if (in())
+                return solution_include(in.min());
+            UnknownRanges<SetView> v(x);
+            return solution_exclude(v.min());
+        }
+        const int n = fb.val(home, x, i);
+        return (first == Fallback::Include) ? solution_include(n) : solution_exclude(n);
+    }
+    template <class FallbackSel, Fallback first>
+    forceinline bool
+    ValSelSolution<FallbackSel, first>::notice() const {
+        return true;
+    }
+    template <class FallbackSel, Fallback first>
+    forceinline void
+    ValSelSolution<FallbackSel, first>::dispose(Space& home) {
+        sv.~SetSolutionValues();
+        fb.dispose(home);
+    }
+
 } // namespace Gecode::Set::Branch
 
 // STATISTICS: set-branch

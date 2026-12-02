@@ -81,6 +81,12 @@ namespace Gecode {
     UnsupportedLastConflict::UnsupportedLastConflict(const char* l)
         : Exception(l, "Last-conflict variable selection not supported here") {}
 
+    UninitializedSolutionValues::UninitializedSolutionValues(const char* l)
+        : Exception(l, "Attempt to use uninitialized solution values") {}
+
+    UnsupportedFallback::UnsupportedFallback(const char* l)
+        : Exception(l, "Unsupported fallback for solution-guided value selection") {}
+
     IllegalMetaDecision::IllegalMetaDecision(const char* l)
         : Exception(l, "Illegal decision for the event of a meta search hook") {}
 

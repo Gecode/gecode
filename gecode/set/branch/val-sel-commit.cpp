@@ -59,6 +59,22 @@ namespace Gecode::Set::Branch {
             } else {
                 return new (home) ValSelCommit<ValSelFunction<SetView>, ValCommitFunction<SetView>>(home, svb);
             }
+        case SetValBranch::SEL_SOLUTION_MIN_INC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMin, Fallback::Include>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_MIN_EXC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMin, Fallback::Exclude>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_MED_INC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMed, Fallback::Include>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_MED_EXC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMed, Fallback::Exclude>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_MAX_INC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMax, Fallback::Include>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_MAX_EXC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelMax, Fallback::Exclude>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_RND_INC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelRnd, Fallback::Include>, ValCommitSolution>(home, svb);
+        case SetValBranch::SEL_SOLUTION_RND_EXC:
+            return new (home) ValSelCommit<ValSelSolution<ValSelRnd, Fallback::Exclude>, ValCommitSolution>(home, svb);
         default:
             throw UnknownBranching("Set::branch");
         }

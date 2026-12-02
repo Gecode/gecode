@@ -33,6 +33,7 @@
 #include "test/branch.hh"
 
 #include <gecode/int/branch.hh>
+#include <gecode/minimodel.hh>
 #include <gecode/search.hh>
 
 #include <algorithm>
@@ -184,6 +185,311 @@ namespace Test::Branch {
 
     CBS cbs;
 #endif
+
+    /// Space for testing solution-guided value selection
+    class SolutionSpace : public Gecode::IntMinimizeSpace {
+    public:
+        /// Variables to branch on
+        Gecode::IntVarArray x;
+        /// Sum of the variables
+        Gecode::IntVar c;
+        /// Solution values updated on RBS solutions
+        Gecode::IntSolutionValues sv;
+
+        /// Initialize space branching with value selection \a vals
+        SolutionSpace(const Gecode::IntValBranch& vals)
+            : x(*this, 3, 0, 4), c(*this, 0, 12), sv(vals.solution_values()) {
+            Gecode::distinct(*this, x);
+            Gecode::linear(*this, x, Gecode::IRT_EQ, c);
+            Gecode::branch(*this, x, Gecode::INT_VAR_NONE(), vals);
+        }
+
+        /// Constructor for cloning
+        SolutionSpace(SolutionSpace& s) : Gecode::IntMinimizeSpace(s), sv(s.sv) {
+            x.update(*this, s.x);
+            c.update(*this, s.c);
+        }
+
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new SolutionSpace(*this);
+        }
+
+        /// Return cost
+        Gecode::IntVar
+        cost() const override {
+            return c;
+        }
+
+        /// Store each new solution in RBS
+        void
+        hub(Gecode::HubContext& hc) override {
+            if (sv && (hc.engine() == Gecode::MetaEngine::Restart) && (hc.event() == Gecode::MetaEvent::Solution))
+                sv.update(down_cast<const SolutionSpace&>(*hc.last()).x);
+            Gecode::IntMinimizeSpace::hub(hc);
+        }
+
+        /// Return the value of the first alternative of the next choice
+        int
+        first() {
+            (void)status();
+            const Gecode::Choice* ch = choice();
+            int n = static_cast<const Gecode::PosValChoice<int>&>(*ch).val();
+            delete ch;
+            return n;
+        }
+    };
+
+    /// Return the first solution found with value selection \a vals
+    static SolutionSpace*
+    first_solution(const Gecode::IntValBranch& vals) {
+        SolutionSpace* s = new SolutionSpace(vals);
+        Gecode::DFS<SolutionSpace> e(s);
+        delete s;
+        return e.next();
+    }
+
+    /// Return solution values storing the first solution found with \a vals
+    static Gecode::IntSolutionValues
+    solution_values(const Gecode::IntValBranch& vals) {
+        Gecode::IntSolutionValues sv(3);
+        SolutionSpace* s = first_solution(vals);
+        sv.update(s->x);
+        delete s;
+        return sv;
+    }
+
+    /// Return supported fallback number \a i
+    static Gecode::IntValBranch
+    fallback(int i) {
+        switch (i) {
+        case 0:
+            return Gecode::INT_VAL_MIN();
+        case 1:
+            return Gecode::INT_VAL_MED();
+        case 2:
+            return Gecode::INT_VAL_MAX();
+        default:
+            return Gecode::INT_VAL_RND(Gecode::Rnd(7U));
+        }
+    }
+
+    /// Number of supported fallbacks
+    const int n_fallbacks = 4;
+
+    /// Test choosing stored values and falling back
+    class SolutionValue : public Base {
+    public:
+        /// Create and register test
+        SolutionValue() : Base("Int::Branch::Solution::Value") {}
+
+        /// Whether \a guided and \a plain choose the same first value
+        static bool
+        same(const Gecode::IntValBranch& guided, const Gecode::IntValBranch& plain, bool exclude_stored) {
+            SolutionSpace g(guided), p(plain);
+            if (exclude_stored) {
+                Gecode::rel(g, g.x[0], Gecode::IRT_NQ, 4);
+                Gecode::rel(p, p.x[0], Gecode::IRT_NQ, 4);
+            }
+            return g.first() == p.first();
+        }
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            // Stores 4, 3, 2
+            IntSolutionValues sv = solution_values(INT_VAL_MAX());
+            SolutionSpace* s = first_solution(INT_VAL_SOLUTION(sv, INT_VAL_MIN()));
+            bool guided = (s->x[0].val() == 4) && (s->x[1].val() == 3) && (s->x[2].val() == 2);
+            delete s;
+            if (!guided)
+                return false;
+
+            IntSolutionValues empty(3);
+            for (int i = 0; i < n_fallbacks; i++) {
+                if (!same(INT_VAL_SOLUTION(empty, fallback(i)), fallback(i), false) ||
+                    !same(INT_VAL_SOLUTION(sv, fallback(i)), fallback(i), true))
+                    return false;
+            }
+            return true;
+        }
+    };
+
+    SolutionValue solution_value;
+
+    /// Value function for testing rejected fallbacks
+    static int
+    min_value(const Gecode::Space&, Gecode::IntVar x, int) {
+        return x.min();
+    }
+
+    /// Test errors of solution values and solution-guided value selection
+    class SolutionErrors : public Base {
+    public:
+        /// Create and register test
+        SolutionErrors() : Base("Int::Branch::Solution::Errors") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            IntSolutionValues sv = solution_values(INT_VAL_MAX());
+            IntValBranch unsupported[] = {INT_VAL_SPLIT_MIN(), INT_VAL_RANGE_MAX(), INT_VAL(&min_value),
+                                          INT_VALUES_MIN()};
+            for (const IntValBranch& f : unsupported) {
+                try {
+                    (void)INT_VAL_SOLUTION(sv, f);
+                    return false;
+                } catch (UnsupportedFallback&) {
+                    // Expected
+                }
+            }
+            try {
+                (void)INT_VAL_SOLUTION(IntSolutionValues(), INT_VAL_MIN());
+                return false;
+            } catch (UninitializedSolutionValues&) {
+                // Expected
+            }
+
+            SolutionSpace s(INT_VAL_MIN());
+            Gecode::rel(s, s.x[0], IRT_EQ, 1);
+            (void)s.status();
+            try {
+                sv.update(s.x);
+                return false;
+            } catch (Int::ValOfUnassignedVar&) {
+                // Expected
+            }
+            try {
+                IntSolutionValues(2).update(s.x);
+                return false;
+            } catch (Int::ArgumentSizeMismatch&) {
+                // Expected
+            }
+            // A rejected update leaves the stored values unchanged
+            return sv[0] == 4;
+        }
+    };
+
+    SolutionErrors solution_errors;
+
+    /// Test that choices keep their value after the handle is updated
+    class SolutionArchive : public Base {
+    public:
+        /// Create and register test
+        SolutionArchive() : Base("Int::Branch::Solution::Archive") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            IntSolutionValues sv = solution_values(INT_VAL_MAX());
+            SolutionSpace* s = new SolutionSpace(INT_VAL_SOLUTION(sv, INT_VAL_MIN()));
+            (void)s->status();
+            const Choice* original = s->choice();
+            Archive a;
+            original->archive(a);
+            // Now stores 0, 1, 2
+            SolutionSpace* t = first_solution(INT_VAL_MIN());
+            sv.update(t->x);
+            delete t;
+            const Choice* restored = s->choice(a);
+
+            SolutionSpace* o = s->clone();
+            SolutionSpace* r = s->clone();
+            SolutionSpace* n = s->clone();
+            o->commit(*original, 0);
+            r->commit(*restored, 0);
+            (void)o->status();
+            (void)r->status();
+            bool ok = (o->x[0].val() == 4) && (r->x[0].val() == 4) && (n->first() == 0);
+            delete original;
+            delete restored;
+            delete o;
+            delete r;
+            delete n;
+            delete s;
+            return ok;
+        }
+    };
+
+    SolutionArchive solution_archive;
+
+    /// Test recomputation and threads while the handle is updated during search
+    class SolutionRecompute : public Base {
+    public:
+        /// Create and register test
+        SolutionRecompute() : Base("Int::Branch::Solution::Recompute") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            for (double threads : {1.0, 4.0}) {
+                IntSolutionValues sv = solution_values(INT_VAL_MAX());
+                std::unique_ptr<SolutionSpace> root(new SolutionSpace(INT_VAL_SOLUTION(sv, INT_VAL_MIN())));
+                Search::Options o;
+                o.c_d = 3;
+                o.a_d = 1;
+                o.threads = threads;
+                DFS<SolutionSpace> e(root.get(), o);
+
+                bool seen[125] = {};
+                int n = 0;
+                while (SolutionSpace* s = e.next()) {
+                    int k = 25 * s->x[0].val() + 5 * s->x[1].val() + s->x[2].val();
+                    bool duplicate = seen[k];
+                    seen[k] = true;
+                    sv.update(s->x);
+                    delete s;
+                    if (duplicate)
+                        return false;
+                    n++;
+                }
+                if (n != 60)
+                    return false;
+            }
+            return true;
+        }
+    };
+
+    SolutionRecompute solution_recompute;
+
+    /// Test updating the handle between restarts with no-goods
+    class SolutionRestart : public Base {
+    public:
+        /// Create and register test
+        SolutionRestart() : Base("Int::Branch::Solution::Restart") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            IntSolutionValues sv(3);
+            SolutionSpace* root = new SolutionSpace(INT_VAL_SOLUTION(sv, INT_VAL_MAX()));
+            Search::Options o;
+            o.cutoff = Search::Cutoff::constant(1);
+            o.nogoods_limit = 64U;
+            RBS<SolutionSpace, BAB> e(root, o);
+            delete root;
+
+            SolutionSpace* best = nullptr;
+            while (SolutionSpace* s = e.next()) {
+                delete best;
+                best = s;
+            }
+            // sv retains the best solution from the last solution event
+            bool ok = (best != nullptr) && (best->c.val() == 3) && !sv.empty() && (e.statistics().restart > 0);
+            for (int i = 0; ok && (i < 3); i++)
+                ok = (sv[i] == best->x[i].val());
+            delete best;
+            return ok;
+        }
+    };
+
+    SolutionRestart solution_restart;
 
     /// Whether a choice reports its first alternative as failed
     enum class Report {

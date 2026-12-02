@@ -44,9 +44,48 @@ namespace Gecode {
     SetValBranch::SetValBranch(SetBranchVal v, SetBranchCommit c)
         : ValBranch<SetVar>(std::move(v), std::move(c)), s(SEL_VAL_COMMIT) {}
 
+    inline SetValBranch::SetValBranch(const SetSolutionValues& v, const SetValBranch& fallback)
+        : ValBranch<SetVar>(fallback), sv(v) {
+        if (!sv)
+            throw UninitializedSolutionValues("Set::SET_VAL_SOLUTION");
+        switch (fallback.select()) {
+        case SEL_MIN_INC:
+            s = SEL_SOLUTION_MIN_INC;
+            break;
+        case SEL_MIN_EXC:
+            s = SEL_SOLUTION_MIN_EXC;
+            break;
+        case SEL_MED_INC:
+            s = SEL_SOLUTION_MED_INC;
+            break;
+        case SEL_MED_EXC:
+            s = SEL_SOLUTION_MED_EXC;
+            break;
+        case SEL_MAX_INC:
+            s = SEL_SOLUTION_MAX_INC;
+            break;
+        case SEL_MAX_EXC:
+            s = SEL_SOLUTION_MAX_EXC;
+            break;
+        case SEL_RND_INC:
+            s = SEL_SOLUTION_RND_INC;
+            break;
+        case SEL_RND_EXC:
+            s = SEL_SOLUTION_RND_EXC;
+            break;
+        default:
+            throw UnsupportedFallback("Set::SET_VAL_SOLUTION");
+        }
+    }
+
     forceinline SetValBranch::Select
     SetValBranch::select() const {
         return s;
+    }
+
+    forceinline const SetSolutionValues&
+    SetValBranch::solution_values() const {
+        return sv;
     }
 
     inline SetValBranch
@@ -92,6 +131,11 @@ namespace Gecode {
     inline SetValBranch
     SET_VAL(SetBranchVal v, SetBranchCommit c) {
         return SetValBranch(std::move(v), std::move(c));
+    }
+
+    inline SetValBranch
+    SET_VAL_SOLUTION(const SetSolutionValues& v, const SetValBranch& fallback) {
+        return SetValBranch(v, fallback);
     }
 
 } // namespace Gecode

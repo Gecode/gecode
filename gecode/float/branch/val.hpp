@@ -44,9 +44,33 @@ namespace Gecode {
     FloatValBranch::FloatValBranch(FloatBranchVal v, FloatBranchCommit c)
         : ValBranch<FloatVar>(std::move(v), std::move(c)), s(SEL_VAL_COMMIT) {}
 
+    inline FloatValBranch::FloatValBranch(const FloatSolutionValues& v, const FloatValBranch& fallback)
+        : ValBranch<FloatVar>(fallback), sv(v) {
+        if (!sv)
+            throw UninitializedSolutionValues("Float::FLOAT_VAL_SOLUTION");
+        switch (fallback.select()) {
+        case SEL_SPLIT_MIN:
+            s = SEL_SOLUTION_SPLIT_MIN;
+            break;
+        case SEL_SPLIT_MAX:
+            s = SEL_SOLUTION_SPLIT_MAX;
+            break;
+        case SEL_SPLIT_RND:
+            s = SEL_SOLUTION_SPLIT_RND;
+            break;
+        default:
+            throw UnsupportedFallback("Float::FLOAT_VAL_SOLUTION");
+        }
+    }
+
     forceinline FloatValBranch::Select
     FloatValBranch::select() const {
         return s;
+    }
+
+    forceinline const FloatSolutionValues&
+    FloatValBranch::solution_values() const {
+        return sv;
     }
 
     inline FloatValBranch
@@ -67,6 +91,11 @@ namespace Gecode {
     inline FloatValBranch
     FLOAT_VAL(FloatBranchVal v, FloatBranchCommit c) {
         return FloatValBranch(std::move(v), std::move(c));
+    }
+
+    inline FloatValBranch
+    FLOAT_VAL_SOLUTION(const FloatSolutionValues& v, const FloatValBranch& fallback) {
+        return FloatValBranch(v, fallback);
     }
 
 } // namespace Gecode

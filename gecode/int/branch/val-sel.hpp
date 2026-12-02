@@ -155,6 +155,48 @@ namespace Gecode::Int::Branch {
         return min;
     }
 
+    /// Return the solution values of the integer value branching \a vb
+    forceinline const IntSolutionValues&
+    solution_values_of(const ValBranch<IntVar>& vb) {
+        return static_cast<const IntValBranch&>(vb).solution_values();
+    }
+    /// Return the solution values of the Boolean value branching \a vb
+    forceinline const IntSolutionValues&
+    solution_values_of(const ValBranch<BoolVar>& vb) {
+        return static_cast<const BoolValBranch&>(vb).solution_values();
+    }
+
+    template <class View, class Fallback>
+    forceinline
+    ValSelSolution<View, Fallback>::ValSelSolution(Space& home, const ValBranch<Var>& vb)
+        : ValSel<View, int>(home, vb), sv(solution_values_of(vb)), fb(home, vb) {}
+    template <class View, class Fallback>
+    forceinline
+    ValSelSolution<View, Fallback>::ValSelSolution(Space& home, ValSelSolution& vs)
+        : ValSel<View, int>(home, vs), sv(vs.sv), fb(home, vs.fb) {}
+    template <class View, class Fallback>
+    forceinline int
+    ValSelSolution<View, Fallback>::val(const Space& home, View x, int i) {
+        if (!sv.empty() && (i < sv.size())) {
+            // Read the stored value once, as another thread may update it
+            int n = sv[i];
+            if (x.in(n))
+                return n;
+        }
+        return fb.val(home, x, i);
+    }
+    template <class View, class Fallback>
+    forceinline bool
+    ValSelSolution<View, Fallback>::notice() const {
+        return true;
+    }
+    template <class View, class Fallback>
+    forceinline void
+    ValSelSolution<View, Fallback>::dispose(Space& home) {
+        sv.~IntSolutionValues();
+        fb.dispose(home);
+    }
+
 } // namespace Gecode::Int::Branch
 
 // STATISTICS: int-branch
