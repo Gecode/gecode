@@ -813,6 +813,15 @@ Rank:   minor
 Fix an uninitialized read in RangeList::copy() when creating or cloning
 integer and set trace views.
 
+[ENTRY]
+Module: set
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Bound the auxiliary set created by rel(home, x, op, y, r, z) for SRT_LQ,
+SRT_LT, SRT_GQ, and SRT_GR by the upper bounds of x and y instead of the
+whole set universe, so the order propagator no longer walks the universe.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
