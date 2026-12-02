@@ -155,6 +155,7 @@ major versions are rejected):
 uv run misc/check.py format
 uv run misc/check.py format-check
 uv run misc/check.py lint --build-dir build/local
+uv run misc/check.py lint --build-dir build/local --changed-from origin/main
 uv run misc/check.py all --build-dir build/local --jobs 4
 ```
 
@@ -167,12 +168,19 @@ headers, and the owned C++ action ranges inside the generated FlatZinc parser
 and lexer, and lists any sources outside the build so disabled modules are
 visible. Lint undefines `NDEBUG` so assertions are always analyzed.
 
+With `--changed-from`, lint checks only the sources that differ from the given
+commit, and each changed header through one source that includes it; this needs
+`clang-scan-deps` 22 (or `CLANG_SCAN_DEPS`). A change to `.clang-tidy` or the
+checker lints everything. Per-PR CI lints this way; the release matrix lints
+every source.
+
 `all` / `check-extended` runs formatting, lint, changelog and generated-source
 freshness checks, build, CTest integrity and enabled fault suites, package
 installation and downstream consumer tests, and Doxygen (`1.18.0+`). It needs
 LLVM 22, `uv`, Bison 3.8.2, Flex 2.6.4, Ninja, Doxygen 1.18.0+, and a build
 with `BUILD_TESTING`, `GECODE_INSTALL`, `GECODE_ENABLE_ALLOCATOR`, search, int,
-minimodel, and driver enabled. The full `check-standard` and `check-sweep`
+minimodel, and driver enabled. `--skip-lint` leaves linting the build to a
+separate lint run. The full `check-standard` and `check-sweep`
 suites remain separate targets.
 
 ## Clang-tidy check selection
