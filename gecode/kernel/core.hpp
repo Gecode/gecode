@@ -1510,6 +1510,17 @@ namespace Gecode {
         /// Archive into \a e
         GECODE_KERNEL_EXPORT
         virtual void archive(Archive& e) const;
+        /**
+         * \brief Note that alternative \a a of this choice failed
+         *
+         * Called when the space fails after committing to \a a and
+         * propagating. The default does nothing; branchers that learn from
+         * failures override it. Must not throw; may be called concurrently
+         * from several threads. Whether and for which alternatives it is
+         * called depends on the search engine; not all engines call it.
+         */
+        GECODE_KERNEL_EXPORT
+        virtual void alternative_failed(unsigned int a) const noexcept;
     };
 
     /**

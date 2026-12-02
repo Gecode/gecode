@@ -44,6 +44,7 @@
 #include "test/test.hh"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <climits>
@@ -51,6 +52,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -5224,6 +5226,435 @@ namespace Test::Search {
     };
 
     const HowToConstrain ConstrainTypes::htcs[4] = {HTC_LEX_LT, HTC_LEX_GR, HTC_BAL_LT, HTC_BAL_GR};
+
+    /*
+     * Failure reports to choices (Choice::alternative_failed)
+     *
+     */
+
+    /// Number of variables in a feedback space
+    const int n_feedback = 5;
+
+    /// A failed alternative together with the domains before its commit
+    class FailedAlternative {
+    public:
+        /// Domains of the variables as bit sets
+        std::array<unsigned int, n_feedback> domains;
+        /// Position of the branched variable
+        int pos;
+        /// Value of the choice
+        int val;
+        /// The alternative that failed
+        unsigned int alternative;
+        /// Field-wise equality
+        bool operator==(const FailedAlternative&) const = default;
+    };
+
+    /// Records failed alternatives, possibly from several threads
+    class FailureRecorder {
+    public:
+        /// Mutex for records
+        std::mutex m;
+        /// Failed alternatives in the order they were reported
+        std::vector<FailedAlternative> failed;
+        /// Whether recording ran out of memory
+        std::atomic<bool> lost = false;
+        /// Record \a f
+        void
+        add(const FailedAlternative& f) noexcept {
+            try {
+                std::scoped_lock lock(m);
+                failed.push_back(f);
+            } catch (...) {
+                lost = true;
+            }
+        }
+    };
+
+    /// Choice with three alternatives that records its failed alternatives
+    class FeedbackChoice : public Choice {
+    public:
+        /// The record without alternative
+        FailedAlternative record;
+        /// Where to record failures
+        FailureRecorder* recorder;
+        /// Initialize
+        FeedbackChoice(const Brancher& b, const FailedAlternative& r, FailureRecorder* fr)
+            : Choice(b, 3), record(r), recorder(fr) {}
+        void
+        archive(Archive& e) const override {
+            Choice::archive(e);
+            e << record.pos << record.val;
+            for (unsigned int d : record.domains)
+                e << d;
+        }
+        void
+        alternative_failed(unsigned int a) const noexcept override {
+            FailedAlternative f = record;
+            f.alternative = a;
+            recorder->add(f);
+        }
+    };
+
+    /// Post alternative \a a of choice \a f in \a home: equal, less, or greater
+    static void
+    post_alternative(Space& home, IntVar x, const FailedAlternative& f, unsigned int a) {
+        static const IntRelType irt[3] = {IRT_EQ, IRT_LT, IRT_GR};
+        rel(home, x, irt[a], f.val);
+    }
+
+    /// Brancher choosing the first unassigned variable and its median
+    class FeedbackBrancher : public Brancher {
+    protected:
+        /// Views to branch on
+        ViewArray<Int::IntView> x;
+        /// Where choices record failures
+        FailureRecorder* recorder;
+
+    public:
+        /// Post brancher
+        FeedbackBrancher(Home home, ViewArray<Int::IntView>& x0, FailureRecorder* r)
+            : Brancher(home), x(x0), recorder(r) {}
+        /// Copy brancher
+        FeedbackBrancher(Space& home, FeedbackBrancher& b) : Brancher(home, b), recorder(b.recorder) {
+            x.update(home, b.x);
+        }
+        bool
+        status(const Space&) const override {
+            for (const Int::IntView& v : x)
+                if (!v.assigned())
+                    return true;
+            return false;
+        }
+        const Choice*
+        choice(Space&) override {
+            FailedAlternative f{};
+            f.pos = 0;
+            while (x[f.pos].assigned())
+                f.pos++;
+            f.val = x[f.pos].med();
+            for (int i = 0; i < x.size(); i++)
+                for (Int::ViewValues<Int::IntView> v(x[i]); v(); ++v)
+                    f.domains[i] |= 1U << v.val();
+            return new FeedbackChoice(*this, f, recorder);
+        }
+        const Choice*
+        choice(const Space&, Archive& e) override {
+            FailedAlternative f{};
+            e >> f.pos >> f.val;
+            for (unsigned int& d : f.domains)
+                e >> d;
+            return new FeedbackChoice(*this, f, recorder);
+        }
+        ExecStatus
+        commit(Space& home, const Choice& c, unsigned int a) override {
+            const FailedAlternative& f = static_cast<const FeedbackChoice&>(c).record;
+            Int::IntView y = x[f.pos];
+            ModEvent me = (a == 0U) ? y.eq(home, f.val) : ((a == 1U) ? y.le(home, f.val) : y.gr(home, f.val));
+            return me_failed(me) ? ES_FAILED : ES_OK;
+        }
+        Actor*
+        copy(Space& home) override {
+            return new (home) FeedbackBrancher(home, *this);
+        }
+        size_t
+        dispose(Space& home) override {
+            (void)Brancher::dispose(home);
+            return sizeof(*this);
+        }
+    };
+
+    /// Space whose choices record their failed alternatives
+    class FeedbackSpace : public IntMinimizeSpace {
+    private:
+        /// Where choices record failures, or nullptr for no brancher
+        FailureRecorder* recorder;
+        /// Post the brancher unless there is no recorder
+        void
+        post_brancher() {
+            if (recorder != nullptr) {
+                ViewArray<Int::IntView> y(*this, IntVarArgs(x));
+                (void)new (*this) FeedbackBrancher(*this, y, recorder);
+            }
+        }
+
+    public:
+        /// Variables
+        IntVarArray x;
+        /// Cost
+        IntVar c;
+        /// Post constraints, and the brancher unless \a r is nullptr
+        FeedbackSpace(FailureRecorder* r) : recorder(r), x(*this, n_feedback, 0, 4), c(*this, 0, 100) {
+            linear(*this, x, IRT_EQ, 10);
+            distinct(*this, IntVarArgs({x[0], x[1], x[2]}));
+            rel(*this, x[3], IRT_NQ, x[4]);
+            linear(*this, IntArgs({3, 1, 4, 1, 5}), x, IRT_EQ, c);
+            post_brancher();
+        }
+        /// Clone
+        FeedbackSpace(FeedbackSpace& s) : IntMinimizeSpace(s), recorder(s.recorder) {
+            x.update(*this, s.x);
+            c.update(*this, s.c);
+        }
+        /// Post the brancher again in a portfolio, whose hub kills it
+        void
+        spoke(SpokeContext& sc) override {
+            if (sc.engine() == MetaEngine::Portfolio)
+                post_brancher();
+        }
+        Space*
+        copy() override {
+            return new FeedbackSpace(*this);
+        }
+        IntVar
+        cost() const override {
+            return c;
+        }
+        /// Whether \a f fails when committed with cost below \a bound
+        static bool
+        fails(const FailedAlternative& f, int bound) {
+            FeedbackSpace s(nullptr);
+            for (int i = 0; i < n_feedback; i++)
+                for (int v = 0; v <= 4; v++)
+                    if ((f.domains[i] & (1U << v)) == 0U)
+                        rel(s, s.x[i], IRT_NQ, v);
+            if (bound <= s.c.max())
+                rel(s, s.c, IRT_LT, bound);
+            post_alternative(s, s.x[f.pos], f, f.alternative);
+            return s.status() == SS_FAILED;
+        }
+    };
+
+    /// Whether a search may report the same failed alternative again
+    enum class Repeats {
+        Never,  ///< Each failed alternative is reported once
+        Allowed ///< Restarts and re-expansion explore nodes again
+    };
+
+    /// Result of a search whose choices record failed alternatives
+    class FeedbackRun {
+    public:
+        /// The recorder
+        FailureRecorder recorder;
+        /// Statistics of the engine
+        Gecode::Search::Statistics statistics;
+        /// Number of solutions
+        int solutions = 0;
+        /// Cost of the last solution, or the largest int if there is none
+        int best = std::numeric_limits<int>::max();
+        /// Run engine \a E with options \a o for at most \a n solutions
+        template <template <class> class E>
+        void
+        run(const Gecode::Search::Options& o, int n = std::numeric_limits<int>::max()) {
+            FeedbackSpace* root = new FeedbackSpace(&recorder);
+            E<FeedbackSpace> e(root, o);
+            delete root;
+            while (solutions < n) {
+                FeedbackSpace* s = e.next();
+                if (s == nullptr)
+                    break;
+                solutions++;
+                best = s->c.val();
+                delete s;
+            }
+            statistics = e.statistics();
+        }
+        /// Whether every record fails under \a bound with repeats allowed by \a r
+        bool
+        valid(int bound, Repeats r = Repeats::Never) const {
+            if (recorder.lost)
+                return false;
+            for (const FailedAlternative& f : recorder.failed)
+                if (!FeedbackSpace::fails(f, bound))
+                    return false;
+            if (r == Repeats::Never)
+                for (std::size_t i = 0; i < recorder.failed.size(); i++)
+                    for (std::size_t j = i + 1; j < recorder.failed.size(); j++)
+                        if (recorder.failed[i] == recorder.failed[j])
+                            return false;
+            return true;
+        }
+    };
+
+    /// Bound for replaying failures of engines that do not optimize
+    const int no_bound = std::numeric_limits<int>::max();
+
+    /// Recomputation settings (commit distance, adaptive distance) to test
+    const unsigned int feedback_recomputation[][2] = {{1, 1}, {2, 1}, {3, 2}, {8, 2}, {8, 8}};
+
+    /// Sequential DFS and BAB report each explored failed alternative once
+    class FeedbackSequential : public Base {
+    public:
+        FeedbackSequential() : Base("Search::Feedback::Sequential", TestTags::check()) {}
+        /**
+         * \brief Run engine \a E with all recomputation settings
+         *
+         * DFS reports every failure in the same order for all settings. BAB
+         * does not report a stored node that fails under a new bound, and
+         * which nodes are stored depends on the settings.
+         */
+        template <template <class> class E>
+        static bool
+        check() {
+            const bool dfs = !E<FeedbackSpace>::best;
+            std::vector<FailedAlternative> first;
+            bool initialized = false;
+            for (const auto& r : feedback_recomputation) {
+                FeedbackRun f;
+                Gecode::Search::Options o;
+                o.c_d = r[0];
+                o.a_d = r[1];
+                f.run<E>(o);
+                if (!f.valid(dfs ? no_bound : f.best) || (f.solutions == 0) || f.recorder.failed.empty() ||
+                    (dfs ? (f.recorder.failed.size() != f.statistics.fail)
+                         : (f.recorder.failed.size() > f.statistics.fail)))
+                    return false;
+                if (!dfs)
+                    continue;
+                if (!initialized) {
+                    first = f.recorder.failed;
+                    initialized = true;
+                } else if (f.recorder.failed != first) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        bool
+        run() override {
+            return check<Gecode::DFS>() && check<Gecode::BAB>();
+        }
+    };
+
+    FeedbackSequential feedback_sequential;
+
+#ifdef GECODE_HAS_THREADS
+    /// Parallel DFS and BAB report correct alternatives, also after stealing
+    class FeedbackParallel : public Base {
+    public:
+        FeedbackParallel() : Base("Search::Feedback::Parallel") {}
+        /// Run engine \a E with several threads
+        template <template <class> class E>
+        static bool
+        check() {
+            for (int i = 0; i < 8; i++)
+                for (const auto& r : feedback_recomputation) {
+                    FeedbackRun f;
+                    Gecode::Search::Options o;
+                    o.threads = 4;
+                    o.c_d = r[0];
+                    o.a_d = r[1];
+                    f.run<E>(o);
+                    if (!f.valid(E<FeedbackSpace>::best ? f.best : no_bound) || f.recorder.failed.empty() ||
+                        (f.recorder.failed.size() > f.statistics.fail))
+                        return false;
+                }
+            return true;
+        }
+        bool
+        run() override {
+            return check<Gecode::DFS>() && check<Gecode::BAB>();
+        }
+    };
+
+    FeedbackParallel feedback_parallel;
+#endif
+
+    /// Engines run by RBS and PBS report, LDS does not
+    class FeedbackMeta : public Base {
+    public:
+        FeedbackMeta() : Base("Search::Feedback::Meta") {}
+        /// RBS running DFS
+        template <class S>
+        using RBSDFS = Gecode::RBS<S, Gecode::DFS>;
+        /// RBS running BAB
+        template <class S>
+        using RBSBAB = Gecode::RBS<S, Gecode::BAB>;
+        /// PBS running DFS
+        template <class S>
+        using PBSDFS = Gecode::PBS<S, Gecode::DFS>;
+        /// PBS running BAB
+        template <class S>
+        using PBSBAB = Gecode::PBS<S, Gecode::BAB>;
+        bool
+        run() override {
+            // RBS owns its cutoff
+            Gecode::Search::Options o;
+            {
+                // Restarts explore nodes again, so records may repeat
+                FeedbackRun f;
+                o.cutoff = Gecode::Search::Cutoff::geometric(4, 2.0);
+                f.run<RBSDFS>(o, 1);
+                if (!f.valid(no_bound, Repeats::Allowed) || f.recorder.failed.empty())
+                    return false;
+            }
+            {
+                FeedbackRun f;
+                o.cutoff = Gecode::Search::Cutoff::geometric(4, 2.0);
+                f.run<RBSBAB>(o);
+                if (!f.valid(f.best, Repeats::Allowed) || f.recorder.failed.empty())
+                    return false;
+            }
+            Gecode::Search::Options p;
+            p.assets = 2;
+            for (double threads : {1.0, 2.0}) {
+                p.threads = threads;
+                {
+                    FeedbackRun f;
+                    f.run<PBSDFS>(p, 1);
+                    if (!f.valid(no_bound, Repeats::Allowed) || f.recorder.failed.empty())
+                        return false;
+                }
+                {
+                    FeedbackRun f;
+                    f.run<PBSBAB>(p);
+                    if (!f.valid(f.best, Repeats::Allowed) || f.recorder.failed.empty())
+                        return false;
+                }
+            }
+            FeedbackRun f;
+            f.run<Gecode::LDS>(Gecode::Search::Options());
+            return f.recorder.failed.empty() && (f.statistics.fail > 0) && (f.solutions > 0);
+        }
+    };
+
+    FeedbackMeta feedback_meta;
+
+#ifdef GECODE_HAS_EXPERIMENTAL
+    /// AStar and CABS report failed alternatives
+    template <template <class> class E>
+    class FeedbackHeuristic : public Base {
+    private:
+        /// Whether the engine can expand a node again (CABS widens its beam)
+        Repeats repeats;
+
+    public:
+        FeedbackHeuristic(const std::string& name, Repeats r) : Base("Search::Feedback::" + name), repeats(r) {}
+        bool
+        run() override {
+            Gecode::Search::HeuristicGuidance g(Sense::Minimize, [](const Space& s) -> std::int64_t {
+                return static_cast<const FeedbackSpace&>(s).c.min();
+            });
+            for (unsigned int threads : {1U, 2U}) {
+#ifndef GECODE_HAS_THREADS
+                if (threads > 1U)
+                    continue;
+#endif
+                FeedbackRun f;
+                Gecode::Search::Options o;
+                o.threads = threads;
+                o.guidance = &g;
+                f.run<E>(o);
+                if (!f.valid(f.best, repeats) || f.recorder.failed.empty() || (f.solutions == 0))
+                    return false;
+            }
+            return true;
+        }
+    };
+
+    FeedbackHeuristic<Gecode::AStar> feedback_astar("AStar", Repeats::Never);
+    FeedbackHeuristic<Gecode::CABS> feedback_cabs("CABS", Repeats::Allowed);
+#endif
 
     /// Help class to create and register tests
     class Create {

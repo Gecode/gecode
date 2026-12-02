@@ -1453,6 +1453,8 @@ namespace Gecode {
      * the limit in Search::Options::d_l, end_reason() returns
      * Search::EndReason::Incomplete once the search ends.
      *
+     * The engine does not call Choice::alternative_failed().
+     *
      * \ingroup TaskModelSearch
      */
     template <class T>
