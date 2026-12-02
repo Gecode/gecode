@@ -121,7 +121,7 @@ namespace Gecode::Int::Unary {
     }
     forceinline ModEvent
     ManFixPTask::ect(Space& home, int n) {
-        return _s.gq(home, n - _p);
+        return _s.gq(home, static_cast<long long int>(n) - _p);
     }
     forceinline ModEvent
     ManFixPTask::lst(Space& home, int n) {
@@ -129,7 +129,7 @@ namespace Gecode::Int::Unary {
     }
     forceinline ModEvent
     ManFixPTask::lct(Space& home, int n) {
-        return _s.lq(home, n - _p);
+        return _s.lq(home, static_cast<long long int>(n) - _p);
     }
     forceinline ModEvent
     ManFixPTask::norun(Space& home, int e, int l) {
@@ -283,7 +283,7 @@ namespace Gecode::Int::Unary {
         case TT_FIXED_END:
             return (n <= _p) ? ME_INT_NONE : ME_INT_FAILED;
         case TT_FIXED_PROCESSING:
-            return _s.gq(home, n - _p);
+            return _s.gq(home, static_cast<long long int>(n) - _p);
         case TT_FIXED_START:
             return _s.gq(home, n);
         default:
@@ -310,7 +310,7 @@ namespace Gecode::Int::Unary {
         case TT_FIXED_END:
             return (n >= _p) ? ME_INT_NONE : ME_INT_FAILED;
         case TT_FIXED_PROCESSING:
-            return _s.lq(home, n - _p);
+            return _s.lq(home, static_cast<long long int>(n) - _p);
         case TT_FIXED_START:
             return _s.lq(home, n);
         default:

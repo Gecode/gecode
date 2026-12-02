@@ -351,9 +351,6 @@ namespace Gecode::Int {
 
 namespace Gecode::Int {
 
-    /// Safe addition in case \a x is -Int::Limits::infinity
-    int plus(int x, int y);
-
     /// Safe addition in case \a x is -Int::Limits::llinfinity
     long long int plus(long long int x, long long int y);
 
