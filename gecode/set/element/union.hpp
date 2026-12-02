@@ -275,12 +275,14 @@ namespace Gecode::Set::Element {
                 Iter::Ranges::Union<BndSetRanges, BndSetRanges> inter(b, s);
                 Iter::Ranges::Diff<GlbRanges<View1>, Iter::Ranges::Union<BndSetRanges, BndSetRanges>> diff(x1lb, inter);
                 if (diff()) {
+                    // Cache before changing x0, which may be the same view as x1
+                    Iter::Ranges::Cache extra(r, diff);
                     ModEvent me = (x0.include(home, iv[i].idx));
                     loop_var |= me_modified(me);
                     GECODE_ME_CHECK(me);
 
                     // candidate != extra
-                    me = iv[i].view.include_i(home, diff);
+                    me = iv[i].view.include_i(home, extra);
                     loop_var |= me_modified(me);
                     GECODE_ME_CHECK(me);
                 }

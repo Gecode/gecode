@@ -754,6 +754,15 @@ posting, so a parameter used by many constraints was held many times over:
 190 table constraints over one 480,000-element tuple array took 2.1 GB to
 parse, and now take 73 MB.
 
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix set element with SOT_UNION (for both variable and constant set arrays),
+which missed solutions when the selector and result are the same variable.
+This also fixes MiniZinc's roots(x, s, s).
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29

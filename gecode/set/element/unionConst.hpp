@@ -252,14 +252,14 @@ namespace Gecode::Set::Element {
                 Iter::Ranges::Union<BndSetRanges, BndSetRanges> inter(b, s);
                 Iter::Ranges::Diff<GlbRanges<SView>, Iter::Ranges::Union<BndSetRanges, BndSetRanges>> diff(x0lb, inter);
                 if (diff()) {
-                    ModEvent me = (x1.include(home, i));
-                    loop_var |= me_modified(me);
-                    GECODE_ME_CHECK(me);
-
-                    // candidate != extra
+                    // candidate != extra; check before changing x1, which may alias x0
                     IntSetRanges ivi(iv[i]);
                     if (!Iter::Ranges::subset(diff, ivi))
                         GECODE_ME_CHECK(ME_SET_FAILED);
+
+                    ModEvent me = (x1.include(home, i));
+                    loop_var |= me_modified(me);
+                    GECODE_ME_CHECK(me);
                 }
 
                 IntSetRanges iviub(iv[i]);
