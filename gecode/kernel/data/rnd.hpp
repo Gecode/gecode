@@ -37,37 +37,30 @@
 namespace Gecode {
 
     /**
-     * \brief Small value-type random generator owned by its consumer
+     * \brief Value-type random number generator
      *
-     * Copying preserves complete state in independent storage, and split()
-     * derives a different stream:
+     * Copying preserves the full state in independent storage, and split()
+     * derives an independent stream:
      * \code
      * Rnd parent(42);
      * Rnd same = parent;
      * Rnd child = parent.split(1);
      * \endcode
      *
-     * Branching descriptions and selectors own their copies. A brancher keys
-     * each selector's copy by the brancher's id and the selector's role, so
-     * passing one generator to several selectors or branchers gives them
-     * independent streams. Selectors draw from a copy of their state and
-     * replace the state by its split for the alternative on commit. The state
-     * at a node is therefore determined by the posted state and the path, and
-     * cloning and recomputation reproduce it. Restart and portfolio engines
-     * split the selectors' state for each spoke; see Space::random_split().
-     * Replay does not promise identical parallel scheduling, solution order,
-     * or search trees under weakly monotonic propagation.
+     * Branchers key each selector's copy by brancher id and selector role,
+     * draw from a copy of the state, and replace it by its split for the
+     * committed alternative on commit. The state at any node is therefore
+     * determined by the posted state and path, and reproduced by cloning and
+     * recomputation (excluding nondeterminism from parallel scheduling or
+     * weakly monotonic propagation). Meta engines split brancher selectors per
+     * spoke via Space::random_split().
      *
-     * A generator that the model owns is copied with the space, so every
-     * spoke starts from the hub's state. A model drawing from it in
-     * Space::spoke(), for example to relax a solution, must split it with
-     * split(const MetaContext&), or every spoke draws the same numbers. A
-     * custom brancher using a model-owned generator must make its state a
-     * function of the path, for example by splitting it on commit. Space
-     * cloning does not copy mutable state in shared callback captures.
+     * Generators owned by a model are copied with the space; split them with
+     * split(const MetaContext&) in Space::spoke() so spokes draw independent
+     * streams, and make custom brancher state a function of the path. Rnd uses
+     * Support::SplitMix; any engine satisfying Support::Random can be used
+     * with RndGenerator<Engine>.
      *
-     * Rnd uses the SplitMix engine. Any engine that meets the Support::Random
-     * contract, including splitting, can be used as RndGenerator<Engine>.
      * \ingroup TaskModel
      */
     template <class Engine>
@@ -87,12 +80,10 @@ namespace Gecode {
             return RndGenerator(r.split(a));
         }
         /**
-         * \brief Return a generator for the spoke of meta search context \a c
+         * \brief Return a generator split for the spoke of \a c
          *
-         * Splits as Space::random_split() splits the selectors of branchers.
-         * A model that draws from a generator it owns in Space::spoke(), for
-         * example to relax a solution, uses this so that every spoke draws
-         * differently.
+         * Matches Space::random_split() for brancher selectors; use this on
+         * model-owned generators in Space::spoke() so spokes draw differently.
          */
         RndGenerator
         split(const MetaContext& c) const {

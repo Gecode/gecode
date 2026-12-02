@@ -144,49 +144,27 @@ namespace Gecode {
 namespace Gecode::Float {
 
     /**
-     * \brief Floating point rounding operations without state saving
+     * \brief Floating-point rounding operations without state saving
      *
-     * Every lower bound is rounded toward \f$-\infty\f$ and every upper bound
-     * toward \f$+\infty\f$, also when the compiler optimizes and when the
-     * operands are compile-time constants.
+     * Rounds lower bounds toward \f$-\infty\f$ and upper bounds toward
+     * \f$+\infty\f$ without requiring `-frounding-math`, `/fp:strict`, or
+     * `#pragma STDC FENV_ACCESS`. Operands and results pass through barrier()
+     * (an empty volatile `asm` register constraint on GCC/Clang, or a volatile
+     * round-trip on other compilers) to prevent constant folding, result
+     * sharing across directions, and reordering across mode changes. Assumes
+     * IEEE binary64 arithmetic in SSE2 or AArch64 registers; x87 arithmetic
+     * and `-ffast-math` are unsupported.
      *
-     * Neither Gecode nor applications need floating-point compiler flags or
-     * pragmas for this: no `-frounding-math`, `-ffp-model=strict`,
-     * `/fp:strict`, or `#pragma STDC FENV_ACCESS`. Compilers assume
-     * round-to-nearest without them, so each operand and each result of the
-     * arithmetic operations passes through barrier(). With GCC and Clang the
-     * barrier is an empty `__asm__ __volatile__` statement with the value as a
-     * floating-point register operand (`"+w"` on AArch64, `"+x"` on x86-64).
-     * Other compilers, including MSVC, use a volatile store and reload. The
-     * barrier hides the value from the optimizer, so constants are not
-     * folded, one result is not shared between the two directions, a negation
-     * is not fused into the operation, and no operation moves across a
-     * rounding-mode change. This relies on GCC and Clang keeping volatile
-     * `asm` statements, and every compiler keeping volatile accesses, in
-     * order with the opaque calls that change the mode (`fesetround` or
-     * `_control87`). IEEE binary64 arithmetic in SSE2 or AArch64 registers is
-     * assumed; x87 arithmetic and `-ffast-math` are not supported.
-     *
-     * The rounding mode is read and set with `std::fegetround` and
-     * `std::fesetround`. Under GECODE_FLOAT_MODE_CONTROL87 (cl.exe on x86 and
-     * x64) it is read and set with `_control87`, which also masks all
-     * floating-point exceptions while Gecode sets a mode and, on x86, selects
-     * 64-bit precision and affine infinity; restoring a mode writes back the
-     * caller's bits. Without GECODE_FLOAT_DIRECTED_PER_OPERATION, the mode
-     * stays upward between operations. An upper bound is computed directly,
-     * and a lower bound as the negated upper bound of the negated operation;
-     * sqrt_down() and median() switch the mode and switch back to upward.
-     * With it (MSVC on x64, or on x86 with SSE), each operation sets its own
-     * direction. int_down() and int_up() use `std::floor` and `std::ceil`,
-     * which do not depend on the mode.
-     *
-     * A RoundingBase sets no mode on construction. Without
-     * GECODE_FLOAT_DIRECTED_PER_OPERATION, its operations need the upward
-     * mode, so use a Rounding, which sets that mode and restores the
-     * caller's mode on destruction.
-     *
-     * The test Float::Arithmetic::DirectedRounding checks the bounds with
-     * literal and runtime operands under every caller mode.
+     * Uses `std::fegetround`/`std::fesetround`, or `_control87` under
+     * GECODE_FLOAT_MODE_CONTROL87 (MSVC on x86/x64, masking FP exceptions and
+     * selecting 64-bit precision on x86 while active). Without
+     * GECODE_FLOAT_DIRECTED_PER_OPERATION, operations assume upward rounding
+     * between calls (computing lower bounds via negation, except sqrt_down()
+     * and median() which switch temporarily); with it, each operation sets
+     * its own direction. int_down() and int_up() use `std::floor` and
+     * `std::ceil`. RoundingBase never changes the mode on construction; use
+     * Rounding to save the caller's mode, enter upward mode when required,
+     * and restore the saved mode on destruction.
      *
      * \ingroup TaskModelFloatVars
      */

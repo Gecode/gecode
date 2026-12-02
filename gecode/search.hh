@@ -486,10 +486,9 @@ namespace Gecode::Search {
         /**
          * \brief Return a copy of this generator in its current state
          *
-         * The copy continues the sequence independently of this generator,
-         * except that a copy of a random generator draws its own sequence
-         * (see CutoffRandom::copy()). A portfolio of restart-based engines
-         * gives each asset its own copy.
+         * Continues the sequence independently (except CutoffRandom::copy(),
+         * which derives a new random sequence). Used by PBS to give each
+         * restart-based asset its own cutoff.
          */
         virtual Cutoff* copy() const = 0;
         /// Destructor
@@ -646,14 +645,11 @@ namespace Gecode::Search {
         /// Increment and return the next cutoff value
         unsigned long long int operator++() override;
         /**
-         * \brief Return a copy of this generator with its own random sequence
+         * \brief Return a copy with an independent random sequence
          *
-         * The copy draws its values, starting with its current one, from a
-         * seed that depends on the state of this generator and on how many
-         * copies of it have been made before. Copies made one after the
-         * other thus draw from different seeds, so that the assets of a
-         * portfolio usually restart at different times, and the same program
-         * creates the same sequences.
+         * Derives a deterministic seed from this generator's state and copy
+         * count so successive copies (e.g. portfolio assets) draw distinct
+         * sequences reproducibly.
          */
         Cutoff* copy() const override;
     };
@@ -747,55 +743,44 @@ namespace Gecode::Search {
     /**
      * \brief External control for the requested number of search workers
      *
-     * A worker control is a copyable handle. Copies share the same request
-     * and can be used concurrently. An empty handle disables adjustment.
-     * DFS and BAB support worker control, as do experimental AStar and CABS.
-     * The resolved Options::threads value fixes the engine's worker capacity.
-     * Requests range from zero to that capacity; zero pauses search without
-     * discarding its state. This also applies to an engine with capacity one.
-     * Without thread support, use controls from one thread; attaching a zero
-     * request or calling request(0) raises InvalidWorkerRequest.
+     * Copyable handle sharing one concurrent worker request (an empty handle
+     * disables adjustment). Supported by DFS, BAB, and experimental AStar and
+     * CABS. Resolved Options::threads fixes the worker capacity (including 1);
+     * requests range from 0 (pause without discarding state) to capacity.
+     * Without thread support, use from one thread only; attaching or
+     * requesting 0 throws InvalidWorkerRequest.
      *
-     * For example, the caller can keep a handle for an external scheduler:
      * \code
      * Search::Options options;
      * options.threads = 8;
      * Search::WorkerControl control(2);
      * options.worker_control = control;
-     * DFS<Model> engine(root,options);
+     * DFS<Model> engine(root, options);
      *
-     * // Safe from another thread while engine.next() is running.
+     * // Safe from another thread while engine.next() is running:
      * control.request(6);
      * control.request(0); // Pause
      * control.request(1); // Resume
      * \endcode
      *
-     * Requests take effect cooperatively at scheduler boundaries. A decrease
-     * lets excess workers finish their current search action before parking.
-     * An increase wakes parked workers. Parked operating-system threads retain
-     * their stacks and search state, so capacity should cover the largest
-     * allocation the engine may receive. Adjustment preserves search correctness;
-     * parallel exploration order and search statistics remain nondeterministic.
+     * Changes take effect cooperatively at scheduler boundaries: excess
+     * workers park after finishing their current action (retaining their
+     * stacks and state, so capacity should cover the largest allocation), and
+     * increases wake parked workers. Search correctness is preserved; parallel
+     * exploration order and statistics remain nondeterministic.
      *
-     * A shared control identity can attach to one leaf engine only. Sharing it
-     * between engines, attaching it to an enclosing meta-engine, or reusing it
-     * after engine destruction raises WorkerControlInUse. Copies may outlive
-     * the engine; subsequent in-range requests are harmless. Engine destruction
-     * detaches its state but does not make the identity reusable.
+     * A control identity attaches to one leaf engine only; sharing it across
+     * engines, attaching it to a meta-engine, or reusing it after engine
+     * destruction throws WorkerControlInUse. Copies may outlive the engine
+     * with harmless in-range requests.
      *
-     * Restart-based search retains its DFS or BAB leaf control across restarts.
-     * For portfolio search, give each asset a distinct control through its
-     * engine builder. Controlled assets require a parallel outer PBS; sequential
-     * PBS rejects them with WorkerControlInUse before consuming roots or builders.
-     * PBS completes each next() round after every active asset reports. A paused
-     * asset observes the internal round stop and reports without resuming search;
-     * if all active assets are paused, next() waits until one resumes.
-     *
-     * The caller enforces any shared worker budget. Decrease one asset's request
-     * before increasing another's to keep the requested sum within that budget.
-     * Workers finishing their current actions can still cause temporary
-     * oversubscription. Gecode provides no acknowledgement that a decrease has
-     * taken effect and chooses no allocation policy.
+     * RBS retains its leaf control across restarts. In PBS, give each asset a
+     * distinct control via its engine builder in a parallel outer PBS
+     * (sequential PBS throws WorkerControlInUse); paused assets report on
+     * round stops without resuming, and next() waits if all active assets are
+     * paused. Any shared worker budget is enforced by the caller (decrease
+     * before increasing; transient oversubscription is possible, with no
+     * decrease acknowledgement or allocation policy).
      *
      * \ingroup TaskModelSearch
      */
@@ -1091,34 +1076,23 @@ namespace Gecode::Search {
 namespace Gecode::Search {
 
     /**
-     * \brief Why the last call to next() of a search engine returned no solution
+     * \brief Reason the last call to next() returned nullptr
      *
-     * A search engine reports the reason with end_reason(). Only
-     * Exhausted is a proof: the space that the engine was given has no
-     * further solutions (no better ones for best solution search). Any
-     * other reason after next() returned nullptr means that the engine
-     * ended without such a proof.
-     *
-     * A meta engine (restart-based or portfolio search) reports Limit
-     * for a stop object installed above it, not for its own cutoffs or
-     * slices. A portfolio also reports Limit when the stop objects of
-     * its assets have parked every asset that remains (see PBS), and
-     * calling next() again resumes them.
+     * Reported by end_reason(). Only Exhausted proves that no further (or
+     * better) solutions exist. Meta engines report Limit for an outer stop
+     * object (not internal cutoffs or slices), or in PBS when all remaining
+     * assets are parked by their own stop objects; calling next() resumes.
      *
      * \ingroup TaskModelSearch
      */
     enum class EndReason : unsigned char {
         /// next() has not been called, or the last call returned a solution
         NotEnded,
-        /// The search space is exhausted, calling next() again finds nothing
+        /// Search space exhausted; subsequent next() calls return nullptr
         Exhausted,
-        /**
-         * Search finished without exhausting its search space, for example
-         * at the discrepancy limit of LDS or the width limit of CABS. There
-         * may be further solutions, but calling next() again finds none.
-         */
+        /// Finished without proof (e.g. LDS discrepancy or CABS width limit); subsequent next() calls return nullptr
         Incomplete,
-        /// A stop object stopped search, calling next() again resumes it
+        /// Stopped by a stop object; calling next() again resumes search
         Limit,
     };
 
@@ -1514,24 +1488,13 @@ namespace Gecode {
     /**
      * \brief Meta-engine performing restart-based search
      *
-     * The engine uses the Cutoff sequence supplied in the options \a o to
-     * periodically restart the search of engine \a E.
-     *
-     * The class \a T can override the member functions
-     * \code virtual void hub(HubContext& hc) \endcode
-     * and
-     * \code virtual void spoke(SpokeContext& sc) \endcode
-     *
-     * The engine calls hub() on its hub when search starts and when an
-     * episode ends while search continues: after a solution, at the
-     * cutoff, and when the search of a spoke ends without a proof. When a
-     * spoke with SpokeCoverage::Full or SpokeCoverage::Reduced exhausts its
-     * search space, search ends without a call to hub(). The engine calls
-     * hub() for a solution in the next call to next(). The engine calls
-     * spoke() on each spoke it clones from the hub. When \a E is a best
-     * solution engine, the engine constrains the hub by each solution
-     * before it calls hub(). See Space::hub() and Space::spoke() for
-     * details.
+     * Periodically restarts engine \a E using the Cutoff sequence in \a o.
+     * Class \a T may override Space::hub(HubContext&) and
+     * Space::spoke(SpokeContext&); hub() is called at start and after episodes
+     * that do not exhaust a \c Full or \c Reduced spoke (for a solution, on
+     * the next call to next()), and spoke() is called on each cloned spoke.
+     * For best-solution engines, the hub is constrained by each solution
+     * before hub() runs. See Space::hub() and Space::spoke() for details.
      *
      * \ingroup TaskModelSearch
      */
@@ -1554,25 +1517,9 @@ namespace Gecode {
     /**
      * \brief Perform restart-based search
      *
-     * The engine uses the Cutoff sequence supplied in the options \a o to
-     * periodically restart the search of engine \a E.
-     *
-     * The class \a T can override the member functions
-     * \code virtual void hub(HubContext& hc) \endcode
-     * and
-     * \code virtual void spoke(SpokeContext& sc) \endcode
-     *
-     * The engine calls hub() on its hub when search starts and when an
-     * episode ends while search continues: after a solution, at the
-     * cutoff, and when the search of a spoke ends without a proof. When a
-     * spoke with SpokeCoverage::Full or SpokeCoverage::Reduced exhausts its
-     * search space, search ends without a call to hub(). The engine calls
-     * hub() for a solution in the next call to next(). The engine calls
-     * spoke() on each spoke it clones from the hub. When \a E is a best
-     * solution engine, the engine constrains the hub by each solution
-     * before it calls hub(). As rbs() calls next() only once, hub() is not
-     * called for the solution it returns. See Space::hub() and
-     * Space::spoke() for details.
+     * Runs RBS<T,E> on \a s with options \a o and returns the first solution
+     * (or nullptr). Because next() is called once, Space::hub() is not called
+     * for the returned solution. See RBS, Space::hub(), and Space::spoke().
      *
      * \ingroup TaskModelSearch
      */
@@ -1614,63 +1561,38 @@ namespace Gecode::Search::Meta {
 namespace Gecode {
 
     /**
-     * \brief Meta engine using a portfolio of search engines
+     * \brief Meta-engine using a portfolio of search engines
      *
-     * The engine will run a portfolio with a number of assets as defined
-     * by the options \a o. With more than one thread in \a o, every asset
-     * runs in its own thread, also when there are more assets than threads,
-     * and the threads are divided evenly among the assets, with at least
-     * one thread for each asset. With one thread, the assets take turns in
-     * slices of failures (see Search::Options::slice).
+     * Runs a portfolio of assets configured by \a o. With multiple threads,
+     * every asset runs in its own thread (even when assets exceed threads),
+     * dividing threads evenly with at least one per asset. With one thread,
+     * assets interleave in failure slices (Search::Options::slice).
      *
-     * The stop object in \a o is checked with the statistics of the whole
-     * portfolio, that is, the sum of the statistics of all assets. The
-     * asset that checks contributes the statistics it checks with, which
-     * for a parallel asset are those of one worker, as for any parallel
-     * engine. With one thread, every other asset is paused and contributes
-     * its current statistics, for a parallel asset those of all its
-     * workers. With more threads, every other asset contributes the
-     * statistics with which it last checked its stop object, or its final
-     * statistics once it has ended. When the stop object stops search,
-     * end_reason() returns Search::EndReason::Limit and calling next()
-     * again resumes all assets.
+     * The stop object in \a o is checked against summed statistics across all
+     * assets (current statistics when single-threaded; latest checked or final
+     * statistics of other assets when multi-threaded). Stopping yields
+     * Search::EndReason::Limit and calling next() resumes all assets.
      *
-     * For best-solution assets, a solution replaces the incumbent only if
-     * Space::compare reports SpaceComparison::Better.
-     * An external worker control in \a o is supported only for a single
-     * homogeneous asset. Multiple controlled assets require explicit engine
-     * builders, each with its own control and immutable worker capacity.
-     * PBS does not allocate workers or adjust those controls.
+     * Best-solution assets update the incumbent only when Space::compare()
+     * returns SpaceComparison::Better. An external worker control in \a o is
+     * allowed only for a single homogeneous asset; multiple controlled assets
+     * require explicit engine builders with distinct controls. For
+     * restart-based assets, PBS takes ownership of the cutoff in \a o (kept by
+     * the caller if construction throws) and gives each asset a Cutoff::copy(),
+     * except a single \c Full or \c Reduced asset, which uses the cutoff
+     * directly.
      *
-     * When the assets are restart-based engines, the portfolio takes
-     * ownership of the cutoff in \a o and gives each asset its own copy
-     * (see Cutoff::copy()). The exception is a single asset whose spoke has
-     * SpokeCoverage::Full or SpokeCoverage::Reduced: it runs as the
-     * restart-based engine itself, which takes the cutoff in \a o and so
-     * also its random sequence. If the constructor throws an exception,
-     * the caller keeps the cutoff.
+     * Exhausting an asset with SpokeCoverage::Full or SpokeCoverage::Reduced
+     * ends the portfolio with Search::EndReason::Exhausted. Assets ending
+     * without proof (SpokeCoverage::Partial exhaustion or incomplete engines
+     * such as LDS) are dropped; if all assets are dropped, end_reason()
+     * returns Search::EndReason::Incomplete.
      *
-     * The spoke of each asset declares its coverage in Space::spoke() (see
-     * SpokeCoverage). When an asset whose spoke has SpokeCoverage::Full or
-     * SpokeCoverage::Reduced exhausts its search space, the portfolio ends
-     * and end_reason() returns Search::EndReason::Exhausted. An asset that
-     * ends without a proof is dropped while the other assets continue: an
-     * asset whose spoke has SpokeCoverage::Partial and exhausts its search
-     * space, or an engine such as LDS at its discrepancy limit. When every
-     * asset has been dropped, end_reason() returns
-     * Search::EndReason::Incomplete.
-     *
-     * The class \a T can override the member functions
-     * \code virtual void hub(HubContext& hc) \endcode
-     * and
-     * \code virtual void spoke(SpokeContext& sc) \endcode
-     *
-     * The engine calls hub() once on its hub with MetaEvent::Start, then
-     * Space::status() on the hub, and then spoke() on the spoke of each
-     * asset. When the hub had branchers before hub() but a spoke that has
-     * not failed has none after spoke(), the engine throws
-     * Search::SpokeNoBrancher. See
-     * Space::hub() and Space::spoke() for details.
+     * Class \a T may override Space::hub(HubContext&) (called once at
+     * MetaEvent::Start, followed by Space::status()) and
+     * Space::spoke(SpokeContext&) (called once per asset). Throws
+     * Search::SpokeNoBrancher if the hub had branchers before hub() and a
+     * non-failed spoke has none after spoke().
      *
      * \ingroup TaskModelSearch
      */
@@ -1686,24 +1608,17 @@ namespace Gecode {
         /// Initialize with engines running copies of \a s with options \a o
         PBS(T* s, const Search::Options& o = Search::Options::def);
         /**
-         * Initialize with engine builders \a sebs
+         * \brief Initialize with engine builders \a sebs
          *
-         * The stop object of \a o is checked with the statistics of the whole
-         * portfolio, the stop object of a builder with the statistics of the
-         * engine it builds. When the stop object of a builder stops its
-         * engine, that asset is parked while the other assets continue. When
-         * only parked assets remain, end_reason() returns
-         * Search::EndReason::Limit, and the parked assets resume with the
-         * next call to next().
+         * The stop object in \a o checks summed portfolio statistics, while a
+         * builder's stop object checks its own engine and parks only that
+         * asset; if all remaining assets are parked, end_reason() returns
+         * Search::EndReason::Limit and next() resumes them.
          *
-         * The outer options must not contain a worker control. Each builder can
-         * instead supply a distinct control for its underlying engine.
-         * In parallel PBS, the engine of every builder runs in its own thread,
-         * also when there are more builders than outer threads; each builder's
-         * options set its own engine's thread count.
-         *
-         * With experimental search, AStar and CABS builders can be used
-         * together with BAB builders.
+         * \a o must not carry a worker control; supply distinct controls on
+         * individual builders instead. In parallel PBS, each builder runs in
+         * its own thread using its own thread count. With experimental search,
+         * AStar and CABS builders can be combined with BAB builders.
          */
         PBS(T* s, SEBs& sebs, const Search::Options& o = Search::Options::def);
         /// Constrain future portfolio solutions to be better than \a b
@@ -1715,23 +1630,9 @@ namespace Gecode {
     /**
      * \brief Run a portfolio of search engines
      *
-     * The engine will run a portfolio with a number of assets as defined
-     * by the options \a o. See PBS for how the assets use the threads in
-     * \a o.
-     * An external worker control is supported only when \a o selects one
-     * asset. PBS does not implement worker-allocation policy.
-     *
-     * The class \a T can override the member functions
-     * \code virtual void hub(HubContext& hc) \endcode
-     * and
-     * \code virtual void spoke(SpokeContext& sc) \endcode
-     *
-     * The engine calls hub() once on its hub with MetaEvent::Start, then
-     * Space::status() on the hub, and then spoke() on the spoke of each
-     * asset. When the hub had branchers before hub() but a spoke that has
-     * not failed has none after spoke(), the engine throws
-     * Search::SpokeNoBrancher. See
-     * Space::hub() and Space::spoke() for details.
+     * Runs PBS<T,E> on \a s with options \a o and returns the first solution
+     * (or nullptr). External worker control in \a o is supported only for a
+     * single asset. See PBS, Space::hub(), and Space::spoke() for details.
      *
      * \ingroup TaskModelSearch
      */

@@ -42,13 +42,12 @@ namespace Gecode::Search {
         /// Detach \a control from its leaf engine
         static void detach(WorkerControl& control);
         /**
-         * \brief Prepare \a control for another engine with the same capacity
+         * \brief Prepare detached \a control for reuse at the same capacity
          *
-         * The owner must have destroyed the previous engine and joined its
-         * workers. Requests and event storage survive the transition. Preparing
-         * an attached control raises WorkerControlInUse; otherwise this operation
-         * is idempotent. Attaching the prepared control with a different capacity
-         * raises InvalidWorkerRequest. This is an internal engine-owner operation.
+         * Preserves requests and event storage after the previous engine's
+         * workers have been joined. Idempotent when detached; throws
+         * WorkerControlInUse if attached, and a later attach() with a
+         * different capacity throws InvalidWorkerRequest.
          */
         static void prepare_reuse(WorkerControl& control);
         /// Return the request generation

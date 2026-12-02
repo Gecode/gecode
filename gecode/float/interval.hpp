@@ -38,51 +38,26 @@
 namespace Gecode::Float {
 
     /**
-     * \brief Closed interval of floating-point numbers with directed rounding
+     * \brief Closed floating-point interval with directed rounding
      *
-     * An interval \f$[l,u]\f$ stands for every real number between its
-     * bounds. Arithmetic rounds each lower bound toward \f$-\infty\f$ and each
-     * upper bound toward \f$+\infty\f$, so a result contains the exact result
-     * of the operation for all members of its operands.
+     * Represents \f$[l,u]\f$ with \f$l\leq u\f$. Arithmetic rounds lower bounds
+     * toward \f$-\infty\f$ and upper bounds toward \f$+\infty\f$, so each
+     * result encloses the exact image of its operands. Trivially copyable.
      *
-     * Contract:
-     *  - An interval is never empty. Interval(l,u) and assign() throw
-     *    std::runtime_error unless \f$l\leq u\f$, which also rejects NaN
-     *    bounds. An operation whose exact result is empty throws the same
-     *    exception: division by \f$[0,0]\f$ or by 0, pow() of \f$[0,0]\f$
-     *    with an exponent of at most 0, sqrt() of an interval without a
-     *    nonnegative member, log() of one without a positive member, an even
-     *    nth_root() of a negative interval, a disjoint intersect(), and
-     *    asin(), acos(), acosh(), and atanh() outside their domains.
-     *  - Interval(v) and unchecked() check nothing. Results keep NaN bounds,
-     *    for example from \f$0\cdot\infty\f$ or \f$\infty-\infty\f$.
-     *  - Each operation that rounds opens one Rounding for its whole
-     *    computation, so the caller's rounding mode is restored afterwards,
-     *    also when the operation throws.
-     *  - There are no comparison operators. FloatVal's relations hold only
-     *    when they hold for all members of both operands, such as
-     *    certainly_less(), while its equality compares bounds, as equal()
-     *    does. Named functions keep the two meanings apart.
+     * Intervals are never empty: Interval(l,u) and assign() throw
+     * std::runtime_error unless \f$l\leq u\f$ (rejecting NaN bounds).
+     * Operations whose exact result is empty throw the same exception:
+     * division by \f$[0,0]\f$ or 0, pow() of \f$[0,0]\f$ with nonpositive
+     * exponent, sqrt() without a nonnegative member, log() without a positive
+     * member, even nth_root() of a negative interval, disjoint intersect(),
+     * and asin(), acos(), acosh(), and atanh() outside their domains.
+     * Interval(v) and unchecked() perform no checks and preserve NaN bounds
+     * (e.g. from \f$0\cdot\infty\f$ or \f$\infty-\infty\f$).
      *
-     * \par Design decision
-     * Gecode implements the interval arithmetic it needs itself, for double
-     * bounds, with no external dependency. Directed rounding switches the
-     * floating-point rounding mode through RoundingBase and Rounding. The
-     * measured alternatives were a script-refreshed copy of Boost 1.92.0's
-     * interval library, the 2012 copy of Boost 1.47.0 made reproducible, and
-     * outward rounding with std::nextafter, either always widening or
-     * widening only by the sign of an error term. The nextafter variants
-     * loosen bounds, which was not accepted, and an installed Boost was ruled
-     * out as a dependency. This implementation was chosen because it
-     * reproduces the Boost copy's bounds, truth values, and search statistics
-     * bit for bit on arm64 and x86-64. Without the copy, Gecode installs 95
-     * fewer headers and no third-party code, exports the same symbols, and
-     * runs as fast or faster. The interval type is trivially copyable.
-     *
-     * \par Acknowledgement
-     * The operations reproduce the results of the Boost Interval Arithmetic
-     * Library (Boost.Interval), which Gecode has used since 2012 and which
-     * served as the reference during development.
+     * Rounding operations open a Rounding scope and restore the caller's
+     * rounding mode on return or exception. Named comparisons (such as
+     * certainly_less() and equal()) are used instead of operators to separate
+     * memberwise relations from bound equality. Results match Boost.Interval.
      *
      * \ingroup TaskModelFloatVars
      */

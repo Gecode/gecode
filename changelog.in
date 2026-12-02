@@ -73,892 +73,653 @@
 Version: 7.0.0
 Date: unreleased
 [DESCRIPTION]
-This release contains breaking changes. See the entries below for the
-changes downstream code needs.
+This major release moves %Gecode to C++23 and CMake, removing the Autoconf
+and Makefile build systems as well as Qt 5 support. Public APIs adopt
+snake_case naming, descriptive enum constants (including IRT_LT, FRT_LT, and
+SRT_LT), scoped enums (enum class), trivially copyable handles and FloatVal,
+const-reference or move parameter passing, and typed Space::clone().
 
-[ENTRY]
-Module: gist
-What:   removed
-Rank:   minor
-[DESCRIPTION]
-Remove Qt 5 support. Gist and the Qt-backed FlatZinc features now
-require Qt 6.
+Search and meta-search have major changes: hub() and spoke() with explicit
+contexts replace master(), slave(), and MetaInfo; end_reason() replaces
+stopped(); Space::compare() ranks solutions in best-solution search;
+portfolio assets get independent cutoffs and whole-portfolio stop checks; and
+Rnd is replaced by splittable random generators with complete state
+save/restore.
 
-[ENTRY]
-Module: kernel
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Space::clone returns the static type of the space it is called on, so cloning
-a Model, or through a Model*, returns a Model* and needs no cast. Cloning through
-a Space* still returns a Space*. Space::clone is now a member function template
-with an explicit object parameter, so pointers to members to it no longer work.
-The address of a specialization, such as the one for Space itself, is an
-ordinary function pointer of type Space* (*)(const Space&). Gecode and code
-including its headers need GCC 14, Clang 18, AppleClang 17, or MSVC 19.32 or
-newer.
-
-[ENTRY]
-Module: support
-What:   new
-Rank:   minor
-[DESCRIPTION]
-Add down_cast for downcasts whose target type is known, such as the space
-passed to Space::constrain and Space::compare, the choice passed to
-Brancher::commit, and the advisor passed to Propagator::advise. It
-asserts the type with dynamic_cast when assertions are enabled and is a
-static_cast otherwise.
-
-[ENTRY]
-Module: flatzinc
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Derive FlatZinc::Error and FlatZinc::AST::TypeError from std::exception, so that
-a handler for std::exception also catches them. AST::TypeError::what now returns
-const char* instead of std::string.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Give FlatZinc::BranchPlugin a virtual destructor, so that a plugin deleted
-through its interface is destroyed correctly.
+Float variables now use a native %Gecode interval library instead of the
+bundled Boost interval copy, with optimization-safe directed rounding. See
+docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
 Module: other
 What:   change
 Rank:   major
 [DESCRIPTION]
-Give abbreviated constants descriptive names, and remove the old spellings
-without compatibility aliases. Values and semantics are unchanged, as are the
-command-line option values and the "AOE" that StdSearchTracer prints.
+Require C++23 with explicit object parameters (GCC 14, Clang 18,
+AppleClang 17, or MSVC 19.32 or newer), adopt snake_case for functions,
+variables, and members (such as no_overlap, bin_packing, and modevent_delta),
+and format C/C++ sources with clang-format 22 (four-space indentation,
+120-column limit).
 [MORE]
-The public renames are:
-RestartMode: RM_NONE, RM_CONSTANT, RM_LINEAR, RM_LUBY, and RM_GEOMETRIC to
-RESTART_NONE, RESTART_CONSTANT, RESTART_LINEAR, RESTART_LUBY, and
-RESTART_GEOMETRIC, because ReifyMode also uses the prefix RM_.
-ReifyMode: RM_PMI to RM_RIMP.
-TaskType: TT_FIXP, TT_FIXS, and TT_FIXE to TT_FIXED_PROCESSING, TT_FIXED_START,
-and TT_FIXED_END.
-SetRelType: SRT_DISJ and SRT_CMPL to SRT_DISJOINT and SRT_COMPLEMENT.
-SetOpType: SOT_DUNION and SOT_INTER to SOT_DISJOINT_UNION and SOT_INTERSECTION.
-ScriptMode: SM_STAT to SM_STATISTICS.
-MetaInfo::RestartReason: RR_NO, RR_SOL, RR_CMPL, and RR_LIM to RR_NONE,
-RR_SOLUTION, RR_COMPLETE, and RR_LIMIT.
-SearchTracer::EngineType: AOE to OTHER.
-The test component renames are:
-Test::Float::AssignmentType: CPLT_ASSIGNMENT to COMPLETE_ASSIGNMENT.
-Test::MatchType: MT_ANY, MT_NOT, and MT_FIRST to MATCH_ANY, MATCH_NOT, and
-MATCH_FIRST.
-The internal renames are:
-Int::GCC::Edge::EdgeFlag: EF_MRKLB, EF_MRKUB, EF_LM, EF_UM, and EF_DEL to
-EF_MARKED_LBC, EF_MARKED_UBC, EF_MATCHED_LBC, EF_MATCHED_UBC, and EF_DELETED.
-Int::NValues::RangeEventType: RET_FST and RET_LST to RET_START and RET_FINISH.
-Support::IntType: IT_SHRT to IT_SHORT.
-Int::BoolTest: BT_COMP to BT_COMPLEMENT.
-Int::Cumulatives::EventType: EVENT_CHCK and EVENT_PRUN to EVENT_CHECK and
-EVENT_PRUNE.
+Constants and constant-like helpers (ME_INT_VAL, ES_SUBSUMED,
+INT_VAR_SIZE_MIN) keep UPPER_CASE; types keep PascalCase. EditorConfig
+replaces per-file indentation headers, and misc/check.py provides formatting,
+clang-tidy, and extended check commands. See docs/code-style.md and
+docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: other
+What:   removed
+Rank:   major
+[DESCRIPTION]
+Remove the Autoconf and Makefile build systems; build, install, and
+regenerate Gecode with CMake.
 
 [ENTRY]
 Module: other
 What:   change
 Rank:   major
 [DESCRIPTION]
-Make 68 enums enum class, with using enum at their scope or, in class templates,
-static constexpr aliases, so existing spellings such as IRT_EQ,
-Gecode::SS_FAILED, and IntVarBranch::SEL_RND still compile. Their values stop converting to int and stop mixing with other enums.
-Code that stores such a value in an int, does arithmetic or bitwise operations
-on it, streams it, uses it as an array index or a bit position such as
-1 << RM_EQV, or compares it with an integer no longer compiles. Convert
-explicitly with std::to_underlying or static_cast. Installed headers now use
-std::to_underlying, so code that does not build through the exported CMake
-targets needs C++23 as well.
+Rename strict-less relation constants (IRT_LE, FRT_LE, SRT_LE to IRT_LT,
+FRT_LT, SRT_LT) and other abbreviated enum constants to descriptive names,
+without compatibility aliases. Less-or-equal constants keep the _LQ suffix.
 [MORE]
-The scoped enums are:
-Kernel: ExecStatus, SpaceStatus, ActorProperty, PropCost::ActualCost,
-PropCost::Mod, ViewTraceInfo::What, PropagateTraceInfo::Status,
-PostTraceInfo::Status, NGL::Status, MetaInfo::Type, MetaInfo::RestartReason,
-TFE::NodeType.
-Search: SearchTracer::EngineType, SearchTracer::NodeType,
-Search::HeuristicGuidance::Sense, Search::Beam::Offer,
-Search::Seq::ExpansionStep::State, Search::Par::Engine::Cmd,
-CPProfiler::NodeStatus, CPProfiler::MessageMarshalling::Field.
-Integer: ReifyMode, IntRelType, BoolOpType, IntPropLevel, TaskType,
-TupleSet::Data::State, IntVarBranch::Select, BoolVarBranch::Select,
-IntValBranch::Select, BoolValBranch::Select, IntAssign::Select,
-BoolAssign::Select, Int::Cumulatives::EventType (formerly the typedef ev_t),
-Int::Extensional::CompactStatus::StatusType, Int::GCC::BC,
-Int::NValues::RangeEventType, Int::Sequence::TakesStatus, Int::SortTaskOrder,
-Int::Event::Type, Int::RelTest, Int::BoolTest.
-Set: SetRelType, SetOpType, SetVarBranch::Select, SetValBranch::Select,
-SetAssign::Select.
-Float: FloatRelType, FloatVarBranch::Select, FloatValBranch::Select,
-FloatAssign::Select, Float::RelTest.
-MiniModel: LinIntExpr::NodeType, LinFloatExpr::NodeType, SetExpr::NodeType,
-BoolExpr::NodeType.
-Driver: ScriptMode, RestartMode.
-FlatZinc: FlatZinc::FlatZincSpace::Meth, FlatZinc::IntBoolVarBranch::Select,
-FlatZinc::SymbolType.
-Gist, support, and iterators: Gist::NodeStatus, Support::BitSetStatus,
-Support::IntType, Iter::Ranges::CompareStatus.
-Test component: Test::MatchType, Test::Int::ConTestLevel,
-Test::Float::MaybeType, Test::Float::AssignmentType.
+Public renames include RestartMode (RM_* to RESTART_*), ReifyMode (RM_PMI to
+RM_RIMP), TaskType (TT_FIXP/S/E to TT_FIXED_PROCESSING/START/END), SetRelType
+(SRT_DISJ/CMPL to SRT_DISJOINT/COMPLEMENT), SetOpType (SOT_DUNION/INTER to
+SOT_DISJOINT_UNION/INTERSECTION), ScriptMode (SM_STAT to SM_STATISTICS),
+SearchTracer::EngineType (AOE to OTHER), and abbreviated test and internal
+enum constants. See docs/gecode-7-migration.md.
 
 [ENTRY]
-Module: int
+Module: other
 What:   change
 Rank:   major
 [DESCRIPTION]
-IntPropLevel is enum class with underlying type unsigned int and gains
-operator|, operator&, and operator|=, so levels combine without casts. Test a
-bit with (ipl & IPL_BASIC) != IPL_DEF, since the result no longer converts to
-bool. Remove IPL_BITS_, which was a bit-field width rather than a level.
+Convert existing public and internal enums to enum class, keeping unqualified
+constant names usable via using enum (or static constexpr aliases in class
+templates). Enum values no longer convert implicitly to int or mix across
+enums; convert explicitly with std::to_underlying or static_cast. See
+docs/gecode-7-migration.md.
 
 [ENTRY]
-Module: driver
-What:   new
-Rank:   minor
-[DESCRIPTION]
-Add the class template Driver::EnumOption, a string-valued option whose values
-are the enumerators of an enum type, so scripts can offer enum class choices
-without casting to int. The mode and restart options of Options and
-FlatZincOptions use it.
-
-[ENTRY]
-Module: kernel
-What:   change
-Rank:   minor
-[DESCRIPTION]
-The Rnd constructor taking a seed is explicit. Code that passes a number where
-a Rnd is expected, such as INT_VAR_RND(1U), must now write Rnd(1U). The implicit
-conversion also accepted floating-point values, which hid the bug in
-IntBoolVarBranch fixed in this release.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-IntBoolVarBranch keeps its decay factor, which was discarded so that AFC and
-action used a decay of 1. The default branchers follow the -decay option, which
-only search annotations honoured before.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Choices from set_search and set_default_search print the relations of their
-value selection. Before, set_search printed none, and set_default_search printed
-"in" and "not in" the wrong way round for outdomain_min and outdomain_max.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Searching for an extension to introduced variables follows the default search
-annotations after the space has been cloned, and no longer leaks the random
-number generator of a random selection.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-The assign overloads for integer and Boolean variables with tie-breaking
-variable selection link. The Boolean overload now takes BoolBranchFilter and
-BoolVarValPrint arguments, as the overload without tie-breaking does.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Assigning integer and Boolean variables follows the variable selection, which
-was ignored unless a tie-breaking selection was also in effect. Models that
-pass a selection to assign, such as the job-shop example, now assign variables
-in that order and can find different solutions first.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Assigning set variables follows the variable selection, which was ignored
-unless a tie-breaking selection was also in effect.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Assigning float variables follows the variable selection, which was ignored
-unless a tie-breaking selection was also in effect.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-values_reflect for the domain of an integer variable links.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-The default constructors of SetVarGlbValues, SetVarLubValues, and
-SetVarUnknownValues link.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Constructing FloatValArgs from an initializer list links.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-The declaration of the pbs engine builder takes the engine as a template
-argument, as its definition does. Calling it with only the space type failed
-to link and is now a compile error.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Multi-dimensional bin_packing throws Int::OutOfLimits for fewer than one
-dimension. It divided by zero for zero dimensions, and a negative number of
-dimensions now gives Int::OutOfLimits instead of Int::ArgumentSizeMismatch.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Two-dimensional element throws Int::TooFewArguments for an empty array, as
-one-dimensional element does, instead of Int::VariableEmptyDomain from an
-internal variable or Int::ArgumentSizeMismatch. It throws
-Int::ArgumentSizeMismatch for a width or height that is not positive and when
-the product overflows, where it could post a failing or wrong constraint.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Two-dimensional element throws Set::ArgumentSizeMismatch for a width or height
-that is not positive and when the product overflows, where it could post a
-failing or wrong constraint.
-
-[ENTRY]
-Module: set
-What:   documentation
-Rank:   minor
-[DESCRIPTION]
-Document the exceptions that sequence and element with an integer index throw
-for an empty array and for sets outside the limits.
-
-[ENTRY]
-Module: kernel
+Module: other
 What:   change
 Rank:   major
 [DESCRIPTION]
-Make Home, the groups, Pos, Reify, LocalHandle, the variables, the variable
-arrays, ViewArray, the open variable and view lists, and AFC with its
-subclasses trivially copyable. Their copy constructors and copy assignments
-are now implicit or defaulted, and the AFC classes and LocalHandle no longer
-declare a destructor. Copies behave as before, but the ABI changes, and the
-compiler may now pass these types in registers.
+Pass owned and reference-counted parameters and FloatVal by const reference
+instead of by value, or by value and move when stored. Propagators overriding
+solution_distribution or domain_size_sum must now take SendMarginal or
+InDecision by const reference.
 [MORE]
-VarArray::operator= and ViewArray::operator= now return a non-const
-reference.
-
-[ENTRY]
-Module: kernel
-What:   removed
-Rank:   major
-[DESCRIPTION]
-Delete the copy assignment of Home and of Space. Assigning one Home to
-another copy-assigned the whole Space that the home refers to. A Home never
-changes its space; construct a new Home instead. To copy a Space, clone it.
-
-[ENTRY]
-Module: kernel
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Default special members that only construct, copy, or destroy members, and
-delete with = delete the members that must not be called. Across the
-library, default constructors, copy constructors, copy assignments, and
-destructors with empty or member-wise bodies are now defaulted on their first
-declaration; among them are those of the variables, most views, FloatVal,
-IntSet, TupleSet, DFA, Action, CHB, the argument arrays, and the range and
-value iterators. Behaviour is unchanged, but the ABI changes: several
-members that the libraries exported, such as the copy constructors of
-TupleSet, Action, and CHB, are now inline.
-[MORE]
-Copy members that were private and undefined, such as those of Search::Base,
-Support::BitSetBase, Set::GLBndSet, and FlatZinc::Printer, are now public
-and deleted, so copying one is reported as a call to a deleted function.
-
-A defaulted default constructor is no longer user-provided. A class with
-such a constructor and a field without an initializer can no longer be
-default-initialized as a const object: `const Gecode::IntSetRanges r;` no
-longer compiles. Initialize the object, or drop the const. This affects
-most range and value iterators: IntSetRanges, IntSetValues, IntVarValues,
-SetVarGlbRanges, SetVarLubRanges, SetVarUnknownRanges, the iterators in
-Iter::Ranges and Iter::Values, and the range and value iterators of views
-such as Int::ViewRanges and Set::UnknownRanges. It also affects SetRel,
-FreeList, Float::OffsetView, and Search::TraceRecorder::ID.
-
-[ENTRY]
-Module: kernel
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Remove operator!= where it only negated operator==, and replace the
-operator< of Int::LDSB::Literal with a defaulted operator<=>. C++20 rewrites
-`a != b` as `!(a == b)` and `a < b` through operator<=>, so these expressions
-keep their results. A call that names the operator, such as
-`operator!=(a, b)` or `a.operator<(b)`, no longer compiles; write the
-expression instead.
-[MORE]
-operator!= is removed from PropagatorGroup, BrancherGroup, IntSet, DFA,
-Support::BitSetData, space_allocator, region_allocator,
-Int::BinPacking::Item, and the integer, set, and float views. The kernel's
-ConstView, VarImpView, and DerivedView templates keep theirs, and so does
-TupleSet: without it, `true != t` would be ambiguous between its int
-constructor and its bool conversion.
-Support::BitSetData::operator== is now defaulted and takes its argument by
-const reference. Int::LDSB::Literal now also has ==, !=, <=, >, and >=.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Fix shrinking with Space::realloc and Region::realloc. The size of the removed
-tail was computed with the wrong sign, so shrinking destroyed objects past the
-block and handed memory outside it to the space. Space::realloc for pointers
-also used the size of the pointed-to type, which lost pointers on growing.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Fix operator== of Int::CachedView. It used a member that the view does not
-have, so comparing two cached integer views did not compile. It now compares
-the base views, like Set::CachedView.
-
-[ENTRY]
-Module: support
-What:   removed
-Rank:   minor
-[DESCRIPTION]
-Remove the Autoconf leftovers PACKAGE_BUGREPORT, PACKAGE_NAME,
-PACKAGE_STRING, PACKAGE_TARNAME, PACKAGE_URL, and PACKAGE_VERSION from the
-installed gecode/support/config.hpp. Use GECODE_VERSION or
-GECODE_VERSION_NUMBER instead, or Gecode_VERSION from the CMake package.
-[MORE]
-CMake now generates config.hpp with configure_file. Feature macros that were
-defined as empty, such as GECODE_HAS_FLOAT_VARS, are now defined as 1; tests
-of whether they are defined behave as before.
-
-[ENTRY]
-Module: support
-What:   removed
-Rank:   minor
-[DESCRIPTION]
-Remove GECODE_HAS_BUILTIN_FFSLL and GECODE_HAS_BUILTIN_POPCOUNTLL from the
-installed gecode/support/config.hpp. Bitsets now use std::countr_zero and
-std::popcount.
-
-[ENTRY]
-Module: support
-What:   removed
-Rank:   minor
-[DESCRIPTION]
-Remove MSVC auto-linking, together with the header gecode/support/auto-link.hpp
-and the macros GECODE_NO_AUTOLINK, GECODE_LIBRARY_NAME, GECODE_DLL_USERPREFIX,
-GECODE_DLL_USERSUFFIX, and GECODE_LIBRARY_VERSION. CMake builds always
-disabled it. Consumers link through the Gecode:: CMake targets.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Define the GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX build
-options as numbers in config.hpp. A quoted value broke compilation.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Post nothing for no_overlap with zero rectangles. Debug builds aborted with a
-failed assertion in the memory manager.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Decide count with an array of counts (global cardinality) and bin_packing
-with no variables or items when posting: every count and load becomes 0.
-Count with variables but no values fails. Branching with LDSB symmetries,
-for integer, Boolean, and set variables, ignores symmetries over no
-variables or values and accepts an empty Symmetries. Debug builds aborted
-with failed assertions. Distinct over an open list with maximum length 0
-also posts nothing.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Post nothing for channel_sorted, channel with Boolean variables, and union
-or disjoint-union element over constant sets when the array is empty, and
-make the set variables empty. Debug builds aborted with failed assertions.
-Element over set variables, rel with union or disjoint union and a constant
-set, and weights also post nothing for empty arrays.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   major
-[DESCRIPTION]
-Keep directed rounding sound under compiler optimization. Float::Rounding
-and FloatVal arithmetic could return a bound on the wrong side of the exact
-result: optimizers folded constants in round-to-nearest, shared one square
-root or quotient between both bounds, and fused the negated multiplication,
-even in Clang Debug builds. Each operand and result now passes through an
-optimization barrier, so neither Gecode nor applications need floating-point
-compiler flags. x87 arithmetic is no longer supported: 32-bit x86 builds with
-GCC, which uses x87 by default, need -msse2 -mfpmath=sse.
-[MORE]
-The barrier is an empty volatile asm statement with GCC and Clang on AArch64
-and x86-64, and a volatile store and reload elsewhere. Integer rounding uses
-floor and ceil, which do not depend on the rounding mode. The even-root
-bounds of pow and nroot use the same rounding operations.
-
-[ENTRY]
-Module: float
-What:   change
-Rank:   major
-[DESCRIPTION]
-Implement interval arithmetic in Gecode itself, as the new type
-Float::Interval with its free functions in namespace Gecode::Float. Gecode
-no longer contains, or installs, its renamed copy of the Boost interval
-library and Boost's LICENSE_1_0.txt, and it takes on no external dependency in
-their place. Bounds, comparison results, and search behave as before, with
-two exceptions: dividing by an interval with one zero bound keeps the sign
-of a dividend that ends at zero, such as [-1,0]/[0,1], instead of giving the
-whole line, and fmod returns its argument unshifted, instead of a result
-such as [inf,inf], when the number of periods is not finite. The
-empty-interval exception is still a std::runtime_error, but its message is
-now "Gecode::Float::Interval: empty interval".
-[MORE]
-The interval code is Gecode code under Gecode's MIT license.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Keep every divisor in div when the dividend and the quotient can both be
-zero. With the dividend and the quotient in [0,1], div removed the negative
-divisors, although 0/x=0 holds for every nonzero x.
-
-[ENTRY]
-Module: float
-What:   change
-Rank:   major
-[DESCRIPTION]
-Make Float::RoundingBase and Float::Rounding plain Gecode classes. Their
-arithmetic members are unchanged. RoundingBase no longer derives from a Boost
-rounding class: init, upward, downward, and to_nearest are now protected,
-and toward_zero, get_rounding_mode, set_rounding_mode, to_int, conv_down,
-conv_up, force_rounding, and rounding_mode are gone. Rounding is a scope that
-saves the caller's rounding mode and restores it; it cannot be copied and no
-longer has the mode member or unprotected_rounding typedef of Boost's
-save_state. The typedef RoundingControl is gone, FloatVal::FloatValImpType is
-now Float::Interval, and FloatVal's protected typedefs R and P are gone.
-
-[ENTRY]
-Module: float
-What:   change
-Rank:   major
-[DESCRIPTION]
-Make FloatVal trivially copyable. Its layout is unchanged, but on AArch64 and
-SysV x86-64 it is now passed and returned by value in registers instead of
-through memory. A program built against older headers must be rebuilt: the
-symbol names are unchanged, so the dynamic linker does not catch the
-mismatch. Two exported functions take a FloatVal by value and are affected:
-FloatValArgs::create and Float::Linear::post.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Post nothing for relax with empty variable arrays. Debug builds aborted with
-a failed assertion.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Action and CHB information over an empty array, including branching with
-ACTION or CHB merits on no variables, requests no heap memory for its values
-and posts no recorder propagator. It previously requested zero bytes, which
-the C library may answer with a null pointer and thus a MemoryExhausted
-exception.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Copying or assigning an empty Archive requests no heap memory, and growing
-space memory with Space::realloc from an empty block copies nothing. They
-previously requested zero bytes or passed a null pointer to memcpy.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Tuple sets of arity zero request no heap memory for tuples and values, also
-when they grow or are finalized with a dense representation. They previously
-requested zero bytes, which the C library may answer with a null pointer and
-thus a MemoryExhausted exception. An IntSet built from an empty initializer
-list is the empty set; Debug builds aborted with a failed assertion.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Integer and set variables declared with an empty set literal, such as var {}
-or var set of {}, request no heap memory. The final states of a regular
-constraint given as an interval with a maximum below its minimum are treated
-as empty; such an interval previously requested zero bytes or a huge size and
-could write before the allocated block.
-
-[ENTRY]
-Module: example
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-A dictionary file holding no accepted word and no final newline requests no
-heap memory in the crossword and word-square examples.
-
-[ENTRY]
-Module: support
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Every request for heap memory must ask for more than zero bytes. Code that
-asks the heap for zero bytes, through Heap::ralloc, Heap::rrealloc, or the
-typed alloc and realloc, now fails an assertion in Debug builds. Reallocating
-from zero objects to a positive number stays valid. Heap::rrealloc no longer
-returns a null pointer for size zero; free the block with rfree instead.
-[MORE]
-The C library may answer a request for zero bytes with a null pointer, which
-the heap reports as MemoryExhausted, and reallocating to zero bytes is
-implementation-defined in C17. Heap::copy also needs non-null pointers, even
-for zero objects, because it passes them to memcpy.
+Affects branch, assign, relax, trace, extensional (DFA), element
+(IntSharedArray), float constraints and expressions taking FloatVal, and
+branching/Action/CHB constructors taking Rnd, AFC, Action, CHB, or merit
+functions. Arguments passed by value and moved must now be movable. Shallow
+handles (variables, views, variable arrays) stay passed by value.
 
 [ENTRY]
 Module: other
 What:   performance
 Rank:   minor
 [DESCRIPTION]
-Move owned branching and open-variable-list callbacks through constructors
-instead of copying them repeatedly. Avoid copying read-only argument arrays
-in examples, reserve worker-control thread storage, and buffer multi-line
-output while flushing complete solutions, progress, and protocol messages.
-[MORE]
-Expand clang-tidy checks for hidden copies, container operations, missed moves,
-stream flushing, and correctness errors.
+Move owned branching and open-list callbacks through constructors instead of
+copying them, avoid argument-array copies in examples, reserve worker-control
+storage, and buffer multi-line output while flushing complete records.
 
 [ENTRY]
-Module: other
-What:   change
-Rank:   major
-[DESCRIPTION]
-Pass owned and reference-counted parameters, and FloatVal, by const
-reference instead of by value. Values that a function keeps and whose type
-has a real move constructor, such as callbacks and branching configurations,
-stay by value and are moved into place. This changes the exact signatures
-and the ABI of many public functions: branch and assign with their
-value-selection arguments, the variable- and value-selection functions and
-constructors taking Rnd, AFC, Action, CHB, or merit functions, the Action
-and CHB constructors taking merit functions, relax, trace, extensional with
-a DFA, element with an IntSharedArray, and floating-point posting functions
-and expressions taking a FloatVal. Calls compile unchanged, except that an
-argument passed by value and moved must now be movable: a type with a
-deleted move constructor no longer compiles there. Propagators that override
-solution_distribution or domain_size_sum must take their SendMarginal or
-InDecision argument by const reference.
-[MORE]
-Enable clang-tidy's performance-unnecessary-value-param check. Variables,
-views, variable arrays, and other shallow handles stay passed by value.
-
-[ENTRY]
-Module: other
-What:   change
-Rank:   major
-[DESCRIPTION]
-Rename the strict-less relation constants IRT_LE, FRT_LE, and SRT_LE to
-IRT_LT, FRT_LT, and SRT_LT. Remove the old spellings without compatibility
-aliases to avoid confusion with less-or-equal. Relation values and semantics
-are unchanged; the less-or-equal constants retain the _LQ suffix.
-
-[ENTRY]
-Module: other
-What:   change
-Rank:   major
-[DESCRIPTION]
-Require C++23 and adopt four-space indentation and a 120-column limit with
-clang-format 22.
-Functions, variables, and members use snake_case; types retain PascalCase.
-Constants and functions that stand for constant values, such as ME_INT_VAL,
-ES_SUBSUMED, and INT_VAR_SIZE_MIN, retain UPPER_CASE. Public API names
-change, including no_overlap, bin_packing, and modevent_delta.
-Update downstream source code before recompiling.
-[MORE]
-Add formatting, clang-tidy, and extended repository check commands. Extended
-checks include generated sources, CTest suites, installed-package consumers,
-and documentation. EditorConfig replaces per-file indentation headers.
-
-[ENTRY]
-Module: other
+Module: gist
 What:   removed
-Rank:   major
-[DESCRIPTION]
-Remove the Autoconf and maintained Makefile build systems. Build, install,
-and regenerate Gecode with CMake. Generated-source checks continue to cover
-variable headers and the FlatZinc parser and lexer.
-
-[ENTRY]
-Module: search
-What:   bug
 Rank:   minor
 [DESCRIPTION]
-Advance the generator that a cutoff generator from Cutoff::repeat()
-repeats.
-[MORE]
-It read the current value of that generator without advancing it, so after
-the first value it repeated the same value forever.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Delete the spoke of restart-based search when spoke() throws an exception at
-a restart.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Do not let a brancher that hub() posts take the identity of a brancher that
-spoke() posted earlier.
-[MORE]
-Restart-based search then posted the no-goods of that spoke for the wrong
-brancher, which could lose solutions.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Throw Search::SpokeNoBrancher when a spoke of portfolio search has no
-brancher but the hub had branchers, unless the spoke failed.
-[MORE]
-The default hub() removes all branchers, so a spoke() that forgot to post
-the branching of its asset returned the unassigned spoke as a solution.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Propagate the hub of portfolio search after hub() and before cloning the
-spokes.
-[MORE]
-A hub() that posted a constraint made the portfolio throw SpaceNotStable.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Constrain the hub of restart-based branch-and-bound search with each
-solution in the engine itself.
-[MORE]
-The default hub() did it, so an override that did not call the default lost
-the bound and found the same solutions again.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Keep the other assets of a portfolio running when the stop object of an
-engine builder stops its engine.
-[MORE]
-The whole portfolio stopped instead. The stopped asset is now parked until
-the next call to next().
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Check the stop object of a portfolio with the statistics of the whole
-portfolio.
-[MORE]
-It was checked for each asset with the statistics of that asset. See
-docs/gecode-7-migration.md.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Run every asset of a parallel portfolio, also when there are more assets
-than threads.
-[MORE]
-Parallel portfolio search ran only as many assets as it had threads and
-silently dropped the others.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-End a portfolio when an asset exhausts its search space.
-[MORE]
-The exhausted asset proves that no further solution exists, so the other
-assets no longer run until they are stopped. An asset whose spoke declares
-SpokeCoverage::Partial is still dropped.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   minor
-[DESCRIPTION]
-Report limited discrepancy search at its discrepancy limit as incomplete.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   major
-[DESCRIPTION]
-Replace stopped() of search engines by end_reason().
-[MORE]
-end_reason() tells why next() returned no solution: EndReason::Exhausted is a
-proof, EndReason::Incomplete is an end without one, and EndReason::Limit is a
-stop. stopped() and the experimental limited() are removed. FlatZinc reports
-optimality or unsatisfiability only for an exhausted search. See
-docs/gecode-7-migration.md.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   major
-[DESCRIPTION]
-Give each restart-based asset of a portfolio its own copy of the cutoff.
-[MORE]
-Cutoff has a new pure virtual function copy(), which custom cutoff generators
-must implement. Copies of a random cutoff use different seeds, so the assets
-can restart at different times. A portfolio with a single asset that does not
-declare SpokeCoverage::Partial uses the cutoff itself. See
-docs/gecode-7-migration.md.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   major
-[DESCRIPTION]
-Replace the meta-search Space hooks master() and slave() and the class
-MetaInfo by hub(HubContext&) and spoke(SpokeContext&).
-[MORE]
-hub() sets a MetaDecision and spoke() declares a SpokeCoverage instead of
-returning a Boolean. Restart-based search also calls hub() when search
-starts and after an episode that ends without a proof. There are no
-compatibility aliases, also not for the FlatZincSpace override of slave().
-See docs/gecode-7-migration.md.
-
-[ENTRY]
-Module: search
-What:   change
-Rank:   major
-[DESCRIPTION]
-Add Space::compare(), which ranks two solutions without modifying them.
-Best-solution search uses it to choose between solutions, while constrain()
-still prunes the search. Optimization models with a custom constrain() must now
-also override compare().
-[MORE]
-Parallel BAB, portfolios, external incumbents, and the experimental A* and CABS
-engines all choose their incumbent with compare(). It returns the scoped enum
-SpaceComparison (Better, Equivalent, Worse, Incomparable), and the scoped enum
-Sense (Minimize, Maximize) gives the optimization direction. compare_int(),
-compare_float(), and compare_lex() compare integer, float, and lexicographic
-objective values for a given Sense.
-
-Comparing solutions whose objectives differ in direction, float step, or size
-throws SpaceIncompatibleObjectives, and search engines throw
-Search::Incomparable when compare() reports incomparable solutions.
-FloatMinimizeSpace, FloatMaximizeSpace, and FlatZinc reject a negative float
-step, which would admit solutions that are not better. An exception thrown in
-an asset of a parallel portfolio, or by compare() in parallel BAB, is now
-rethrown by next() instead of terminating the program.
+Remove Qt 5 support. Gist and Qt-backed FlatZinc features now require Qt 6.
 
 [ENTRY]
 Module: kernel
 What:   new
 Rank:   major
 [DESCRIPTION]
-Replaced the random number generator by splittable engines with complete
-state save/restore: SplitMix for Rnd, or any engine through RndGenerator.
-The randomized selectors of Gecode's branchers split their state on commit,
-so cloning and recomputation make the same random decisions at a node, and
-meta search gives the branchers of each spoke their own stream. Parallel
-scheduling and weakly monotonic propagation can still change the search.
+Replace the random number generator by splittable value-type engines with
+complete state save/restore: SplitMix for Rnd, or any engine through
+RndGenerator. Randomized brancher selectors split their state on commit so
+cloning, recomputation, and meta-search spokes keep deterministic streams.
 [MORE]
-Rnd is a value type with an explicit seed constructor: write
-INT_VAL_RND(Rnd(42)) instead of INT_VAL_RND(42). Use state() and
-state(text) instead of seed(), and opt.rnd() instead of Rnd(opt.seed()).
-Drivers accept -state with a complete state, and a seed or state option
-may be given only once. Seeded sequences change. A copy of an Rnd no
-longer advances the original, so relax() and other functions taking an Rnd
-by value draw the same numbers from the same generator: pass a distinct
-split to each call. A generator owned by the model is copied into every
-spoke: split it with rnd.split(sc) in spoke(), for example
-relax(*this, x, sx, rnd.split(sc), p).
+Rnd's seed constructor is now explicit: write INT_VAL_RND(Rnd(42)) instead of
+INT_VAL_RND(42), opt.rnd() instead of Rnd(opt.seed()), and state()/state(text)
+instead of seed(). Drivers accept -state with a complete state, and seed/state
+options may be given only once. Copying an Rnd no longer advances the
+original; pass a distinct split (such as rnd.split(sc) in spoke()) to each
+consumer. Seeded sequences change.
+
+[ENTRY]
+Module: kernel
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Space::clone() now returns the static type of the space it is called on, so
+cloning a model needs no cast (cloning through a Space* still returns Space*).
+[MORE]
+Space::clone() is now a member function template with an explicit object
+parameter, so pointers to member to it no longer work; the address of a
+specialization such as for Space is Space* (*)(const Space&).
+
+[ENTRY]
+Module: kernel
+What:   change
+Rank:   major
+[DESCRIPTION]
+Make shallow handles (Home, groups, Pos, Reify, LocalHandle, variables,
+VarArray, ViewArray, open lists, and AFC) trivially copyable.
+[MORE]
+Their copy members are now implicit or defaulted, AFC and LocalHandle drop
+their destructors, and VarArray::operator= and ViewArray::operator= return
+non-const references.
+
+[ENTRY]
+Module: kernel
+What:   removed
+Rank:   major
+[DESCRIPTION]
+Delete copy assignment of Home and Space. Construct a new Home instead of
+assigning one, and clone() a Space to copy it.
+
+[ENTRY]
+Module: kernel
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Default trivial and member-wise special members on their first declaration
+and mark forbidden copy members public = delete across the library.
+[MORE]
+Because a defaulted default constructor is not user-provided, const
+default-initialization without an initializer (such as const
+Gecode::IntSetRanges r;) no longer compiles for classes with uninitialized
+fields, including most range and value iterators, SetRel, FreeList,
+Float::OffsetView, and Search::TraceRecorder::ID. Initialize the object or
+drop const.
+
+[ENTRY]
+Module: kernel
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Remove redundant operator!= definitions (relying on C++20 rewriting) and
+replace Int::LDSB::Literal::operator< with a defaulted operator<=>. Write
+expressions such as a != b rather than calling operator!=(a, b) directly.
+[MORE]
+Removed from PropagatorGroup, BrancherGroup, IntSet, DFA,
+Support::BitSetData, space_allocator, region_allocator, Int::BinPacking::Item,
+and concrete integer, set, and float views. ConstView, VarImpView,
+DerivedView, and TupleSet keep operator!= to avoid ambiguity.
+
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix shrinking in Space::realloc and Region::realloc (the removed tail size
+had the wrong sign), and fix pointer element sizing in Space::realloc.
+
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Define GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX as unquoted
+numbers in config.hpp.
+
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Avoid zero-byte heap allocations and null memcpy calls for empty Action, CHB,
+Archive, and Space::realloc from an empty block.
+
+[ENTRY]
+Module: support
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add down_cast for downcasts whose target type is known (such as in
+Space::constrain, Space::compare, Brancher::commit, and Propagator::advise).
+It checks with dynamic_cast when assertions are enabled and uses static_cast
+otherwise.
+
+[ENTRY]
+Module: support
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Require positive sizes in Heap allocation and reallocation (ralloc, rrealloc,
+alloc, realloc); zero-byte requests now assert in Debug builds, and
+Heap::rrealloc no longer frees on size zero (use rfree instead).
+[MORE]
+Reallocating from zero objects to a positive count remains valid. Heap::copy
+also requires non-null pointers even for zero objects.
+
+[ENTRY]
+Module: support
+What:   removed
+Rank:   minor
+[DESCRIPTION]
+Remove the Autoconf PACKAGE_* macros and GECODE_HAS_BUILTIN_FFSLL /
+GECODE_HAS_BUILTIN_POPCOUNTLL from config.hpp. Use GECODE_VERSION,
+GECODE_VERSION_NUMBER, or Gecode_VERSION from CMake; bitsets now use
+std::countr_zero and std::popcount.
+[MORE]
+CMake generates config.hpp with configure_file; feature macros previously
+defined empty (such as GECODE_HAS_FLOAT_VARS) are now defined as 1.
+
+[ENTRY]
+Module: support
+What:   removed
+Rank:   minor
+[DESCRIPTION]
+Remove MSVC auto-linking, gecode/support/auto-link.hpp, and the
+GECODE_NO_AUTOLINK, GECODE_LIBRARY_NAME, GECODE_DLL_USERPREFIX,
+GECODE_DLL_USERSUFFIX, and GECODE_LIBRARY_VERSION macros. Link through the
+Gecode:: CMake targets.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   major
+[DESCRIPTION]
+Add Space::compare() to rank solutions without modifying them. Best-solution
+search uses compare() to choose incumbents while constrain() continues to
+prune search; models with a custom constrain() must now also override
+compare().
+[MORE]
+compare() returns SpaceComparison (Better, Equivalent, Worse, Incomparable);
+compare_int(), compare_float(), and compare_lex() compare standard objectives
+for a Sense (Minimize, Maximize). Mismatched objectives throw
+SpaceIncompatibleObjectives, incomparable solutions throw
+Search::Incomparable, and negative float steps are rejected. Exceptions from
+parallel portfolio assets or compare() in parallel BAB are now rethrown by
+next(). See docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   major
+[DESCRIPTION]
+Replace the meta-search hooks master() and slave() and class MetaInfo by
+hub(HubContext&) and spoke(SpokeContext&), without compatibility aliases.
+[MORE]
+hub() sets a MetaDecision and spoke() declares a SpokeCoverage instead of
+returning a Boolean. RBS also calls hub() at search start and after an
+incomplete episode. See docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   major
+[DESCRIPTION]
+Replace stopped() on search engines (and experimental limited()) by
+end_reason().
+[MORE]
+end_reason() distinguishes EndReason::Exhausted (proof),
+EndReason::Incomplete (ended without proof), and EndReason::Limit (stopped).
+FlatZinc reports optimality or unsatisfiability only when exhausted. See
+docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   major
+[DESCRIPTION]
+Give each restart-based asset of a portfolio its own copy of the cutoff via
+the new pure virtual Search::Cutoff::copy().
+[MORE]
+Custom cutoff generators must implement copy(). Copies of Cutoff::rnd() use
+distinct seeds. See docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Check the stop object of a portfolio against combined whole-portfolio
+statistics instead of per asset. See docs/gecode-7-migration.md.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Keep other portfolio assets running when an engine builder's stop object
+stops its engine, parking the stopped asset until the next call to next().
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Run all assets of a parallel portfolio even when there are more assets than
+threads (excess assets were previously dropped).
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Report limited discrepancy search at its discrepancy limit as
+EndReason::Incomplete.
+
+[ENTRY]
+Module: search
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Throw Search::SpokeNoBrancher when a non-failed PBS spoke has no branchers
+after spoke() although the hub had branchers.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+End a portfolio as soon as a non-partial asset exhausts its search space
+instead of waiting for the remaining assets to stop.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Constrain the hub of restart-based branch-and-bound in the engine itself so
+hub() overrides that skip the default do not lose the bound.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Propagate the PBS hub with status() after hub() and before cloning spokes, so
+hub() may post constraints without throwing SpaceNotStable.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Prevent branchers posted by hub() from reusing the identity of branchers
+posted earlier by spoke(), which could post no-goods on the wrong brancher.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Delete the RBS spoke if spoke() throws an exception on restart.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Advance the underlying generator in Cutoff::repeat() instead of repeating its
+first value forever.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Match the pbs engine builder declaration to its definition so it takes the
+engine as a template argument.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Post nothing for relax() with empty variable arrays instead of aborting on an
+assertion in Debug builds.
+
+[ENTRY]
+Module: int
+What:   change
+Rank:   major
+[DESCRIPTION]
+Make IntPropLevel an enum class with underlying type unsigned int and add
+operator|, operator&, and operator|=. Test bits with (ipl & IPL_BASIC) !=
+IPL_DEF; remove IPL_BITS_.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix linking of tie-breaking assign() overloads (aligning the Boolean overload
+to take BoolBranchFilter and BoolVarValPrint) and values_reflect().
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Honor the variable selection passed to assign() for integer and Boolean
+variables even when no tie-breaking selection is given.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Reject invalid dimensions in multi-dimensional bin_packing (throwing
+Int::OutOfLimits for fewer than one dimension) and 2D element (throwing
+Int::TooFewArguments for empty arrays and Int::ArgumentSizeMismatch for
+non-positive or overflowing dimensions).
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Handle empty arrays when posting no_overlap, count (global cardinality),
+bin_packing, LDSB branching (int, Bool, set), and open-list distinct instead
+of aborting on assertions in Debug builds.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix Int::CachedView::operator== to compare base views (previously failed to
+compile).
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Avoid zero-byte heap allocations for arity-zero TupleSets, and allow
+constructing an empty IntSet from an empty initializer list.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Honor the variable selection passed to assign() for set variables even when
+no tie-breaking selection is given.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix linking of the default constructors of SetVarGlbValues, SetVarLubValues,
+and SetVarUnknownValues.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Throw Set::ArgumentSizeMismatch for non-positive or overflowing dimensions in
+2D element.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Handle empty arrays when posting channel_sorted, Boolean channel, element,
+union/disjoint-union rel with a constant set, and weights.
+
+[ENTRY]
+Module: set
+What:   documentation
+Rank:   minor
+[DESCRIPTION]
+Document the exceptions thrown by sequence and integer-indexed element for
+empty arrays and out-of-limits sets.
+
+[ENTRY]
+Module: float
+What:   change
+Rank:   major
+[DESCRIPTION]
+Implement interval arithmetic natively in Gecode (Float::Interval) and remove
+the bundled Boost interval library and Boost LICENSE_1_0.txt, with no new
+external dependency.
+[MORE]
+Two edge-case fixes accompany the switch: dividing by an interval with one
+zero bound keeps the sign of a dividend ending at zero (such as
+[-1,0]/[0,1]), and fmod returns its argument unshifted when the period count
+is not finite. The empty-interval exception message is now
+"Gecode::Float::Interval: empty interval".
+
+[ENTRY]
+Module: float
+What:   change
+Rank:   major
+[DESCRIPTION]
+Make Float::RoundingBase and Float::Rounding plain Gecode classes without
+Boost base classes or typedefs; their arithmetic members are unchanged.
+[MORE]
+Rounding is now non-copyable. RoundingControl, unprotected_rounding,
+Rounding::mode, FloatVal::R, FloatVal::P, and the old Boost rounding helpers
+(toward_zero, get_rounding_mode, set_rounding_mode, to_int, conv_down,
+conv_up, force_rounding, rounding_mode) are removed; init, upward, downward,
+and to_nearest are protected. FloatVal::FloatValImpType is now
+Float::Interval.
+
+[ENTRY]
+Module: float
+What:   change
+Rank:   major
+[DESCRIPTION]
+Make FloatVal trivially copyable (changes its calling convention to registers
+on AArch64 and SysV x86-64).
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Keep directed rounding sound under compiler optimization using optimization
+barriers on operands and results, so no special floating-point compiler flags
+are needed. Drop x87 support; 32-bit x86 GCC builds need -msse2 -mfpmath=sse.
+[MORE]
+Uses an empty volatile asm barrier with GCC/Clang on AArch64 and x86-64 and
+volatile reload elsewhere; integer rounding uses floor and ceil.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Keep negative divisors in div when both dividend and quotient can be zero.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Honor the variable selection passed to assign() for float variables even when
+no tie-breaking selection is given.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix linking of the FloatValArgs initializer-list constructor.
+
+[ENTRY]
+Module: driver
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add Driver::EnumOption, a string-valued option backed by an enum type so
+scripts can offer enum class choices without casting to int; used by the mode
+and restart options in Options and FlatZincOptions.
+
+[ENTRY]
+Module: flatzinc
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Derive FlatZinc::Error and FlatZinc::AST::TypeError from std::exception;
+AST::TypeError::what() now returns const char* instead of std::string.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Give FlatZinc::BranchPlugin a virtual destructor.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Preserve the decay factor in IntBoolVarBranch and honor -decay in default
+branchers.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Print value-selection relations for set_search choices and fix inverted "in"
+/ "not in" labels for outdomain_min and outdomain_max in set_default_search.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Honor default search annotations on introduced variables after cloning, and
+fix a random generator leak in random selection.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Avoid zero-byte heap allocations for empty variable domains (var {}, var set
+of {}) and empty final-state intervals in regular.
+
+[ENTRY]
+Module: example
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Avoid zero-byte heap allocations for empty dictionaries in the crossword and
+word-square examples.
 
 [ENTRY]
 Module: test
 What:   change
 Rank:   minor
 [DESCRIPTION]
-The test option -replay takes the complete random state printed for a
+The -replay test option now takes the complete random state printed for a
 failed iteration.
 
 [RELEASE]
