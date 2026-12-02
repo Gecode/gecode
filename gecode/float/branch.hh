@@ -282,6 +282,48 @@ namespace Gecode::Float::Branch {
         void dispose(Space& home);
     };
 
+    /**
+     * \brief Value selection class for the stored solution value of a view
+     *
+     * Splits at the median and tries first the half containing the stored
+     * value at the view's position when available and in the domain;
+     * otherwise delegates to \a Fallback.
+     *
+     * Requires \code #include <gecode/float/branch.hh> \endcode
+     * \ingroup FuncFloatValSel
+     */
+    template <class Fallback>
+    class ValSelSolution : public ValSel<FloatView, FloatNumBranch> {
+    protected:
+        /// The stored solution values
+        FloatSolutionValues sv;
+        /// The fallback value selection
+        Fallback fb;
+
+    public:
+        /// Constructor for initialization
+        ValSelSolution(Space& home, const ValBranch<Var>& vb);
+        /// Constructor for cloning
+        ValSelSolution(Space& home, ValSelSolution& vs);
+        /// Split the random state of the fallback by \a a
+        void
+        random_split(unsigned int a) {
+            fb.random_split(a);
+        }
+        /// Whether the fallback has random state
+        bool
+        random() const {
+            // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.rand): a member random(), not the C library function
+            return fb.random();
+        }
+        /// Return value of view \a x at position \a i
+        FloatNumBranch val(const Space& home, FloatView x, int i);
+        /// Whether dispose must always be called (that is, notice is needed)
+        bool notice() const;
+        /// Delete value selection
+        void dispose(Space& home);
+    };
+
 } // namespace Gecode::Float::Branch
 
 #include <gecode/float/branch/val-sel.hpp>

@@ -522,6 +522,24 @@ learns only from engines that report failures, so with LDS it selects as
 vars does.
 
 [ENTRY]
+Module: kernel
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add solution-guided value selection: INT_VAL_SOLUTION(v, fallback),
+BOOL_VAL_SOLUTION(v, fallback), SET_VAL_SOLUTION(v, fallback), and
+FLOAT_VAL_SOLUTION(v, fallback) follow the solution stored for the variable
+in a shared handle v (IntSolutionValues, SetSolutionValues, or
+FloatSolutionValues), and otherwise select as fallback does.
+[MORE]
+Integer and Boolean variables try the stored value. Set variables include an
+undecided element of the stored set, or else exclude one. Float variables
+split at the median and try the half containing the stored value first. A
+restart-based search can store each new solution in v from hub(). Choices
+record their value, so later updates affect neither recomputation nor
+no-goods.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   minor

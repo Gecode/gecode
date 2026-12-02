@@ -156,6 +156,8 @@ namespace Gecode {
             return;
         if (vars.last_conflict() > 0)
             throw UnsupportedLastConflict("Set::LDSB::branch");
+        if (Branch::solution_guided(vals))
+            throw Int::LDSBBadValueSelection("Set::LDSB::branch");
         vars.expand(home, x);
         ViewArray<SetView> xv(home, x);
         ViewSel<SetView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -184,6 +186,8 @@ namespace Gecode {
         if ((vars.a.last_conflict() > 0) || (vars.b.last_conflict() > 0) || (vars.c.last_conflict() > 0) ||
             (vars.d.last_conflict() > 0))
             throw UnsupportedLastConflict("Set::LDSB::branch");
+        if (Branch::solution_guided(vals))
+            throw Int::LDSBBadValueSelection("Set::LDSB::branch");
         vars.a.expand(home, x);
         if ((vars.a.select() == SetVarBranch::SEL_NONE) || (vars.a.select() == SetVarBranch::SEL_RND))
             vars.b = SET_VAR_NONE();

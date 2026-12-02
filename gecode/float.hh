@@ -1820,6 +1820,50 @@ namespace Gecode {
 namespace Gecode {
 
     /**
+     * \brief Stored solution values for solution-guided value selection
+     *
+     * Holds one value per variable position for FLOAT_VAL_SOLUTION. Empty
+     * until update() stores values, typically from a solution, and updated as
+     * IntSolutionValues is.
+     *
+     * Copies share the stored values across clones and threads. Updates are
+     * serialized and reads take no lock.
+     *
+     * \ingroup TaskModelFloatBranch
+     */
+    class FloatSolutionValues : public SharedHandle {
+    protected:
+        class Storage;
+        /// Return object of correct type
+        Storage& object() const;
+
+    public:
+        /// Construct as not yet initialized; only assignment may be used
+        FloatSolutionValues();
+        /// Create handle for \a n positions with no stored values
+        GECODE_FLOAT_EXPORT explicit FloatSolutionValues(int n);
+        /**
+         * \brief Store the medians of \a x
+         *
+         * Throws Float::ArgumentSizeMismatch if sizes differ, leaving stored
+         * values unchanged.
+         */
+        GECODE_FLOAT_EXPORT void update(const FloatVarArgs& x);
+        /// Whether no values have been stored yet
+        bool empty() const;
+        /// Return number of positions
+        int size() const;
+        /// Return stored value at position \a i
+        FloatNum operator[](int i) const;
+    };
+
+} // namespace Gecode
+
+#include <gecode/float/branch/solution-values.hpp>
+
+namespace Gecode {
+
+    /**
      * \brief Which values to select for branching first
      *
      * \ingroup TaskModelFloatBranch
@@ -1831,13 +1875,18 @@ namespace Gecode {
             SEL_SPLIT_MIN, ///< Select values not greater than mean of smallest and largest value
             SEL_SPLIT_MAX, ///< Select values greater than mean of smallest and largest value
             SEL_SPLIT_RND, ///< Select values randomly which are not greater or not smaller than mean of largest and smallest value
-            SEL_VAL_COMMIT ///< Select value according to user-defined functions
+            SEL_VAL_COMMIT,         ///< Select value according to user-defined functions
+            SEL_SOLUTION_SPLIT_MIN, ///< Follow stored solution value, otherwise as SEL_SPLIT_MIN
+            SEL_SOLUTION_SPLIT_MAX, ///< Follow stored solution value, otherwise as SEL_SPLIT_MAX
+            SEL_SOLUTION_SPLIT_RND  ///< Follow stored solution value, otherwise as SEL_SPLIT_RND
         };
         using enum Select;
 
     protected:
         /// Which value to select
         Select s;
+        /// Stored solution values for solution-guided selection
+        FloatSolutionValues sv;
 
     public:
         /// Initialize with selection strategy \a s
@@ -1846,8 +1895,12 @@ namespace Gecode {
         FloatValBranch(const Rnd& r);
         /// Initialize with value function \a f and commit function \a c
         FloatValBranch(FloatBranchVal v, FloatBranchCommit c);
+        /// Initialize to follow \a v, otherwise as \a fallback
+        FloatValBranch(const FloatSolutionValues& v, const FloatValBranch& fallback);
         /// Return selection strategy
         Select select() const;
+        /// Return stored solution values
+        const FloatSolutionValues& solution_values() const;
     };
 
     /**
@@ -1868,6 +1921,20 @@ namespace Gecode {
      * alternative and that \a x must be greater or equal than \a n otherwise.
      */
     FloatValBranch FLOAT_VAL(FloatBranchVal v, FloatBranchCommit c = nullptr);
+    /**
+     * \brief Follow the value stored in \a v, otherwise as \a fallback
+     *
+     * Splits at the median and tries first the half containing the value
+     * stored at the variable's position \a i in \a v. Falls back to
+     * \a fallback when \a v is empty, \a i is at least v.size(), or the
+     * stored value is outside the domain.
+     *
+     * \a fallback must be FLOAT_VAL_SPLIT_MIN, FLOAT_VAL_SPLIT_MAX, or
+     * FLOAT_VAL_SPLIT_RND; others throw UnsupportedFallback. An uninitialized
+     * \a v throws UninitializedSolutionValues.
+     */
+    FloatValBranch FLOAT_VAL_SOLUTION(const FloatSolutionValues& v,
+                                      const FloatValBranch& fallback = FLOAT_VAL_SPLIT_MIN());
     //@}
 
 } // namespace Gecode

@@ -34,6 +34,23 @@
 
 namespace Gecode {
 
+    namespace {
+
+        /// Return \a vvp for \a vals, decoding solution-guided values first
+        SetVarValPrint
+        value_print(const SetValBranch& vals, SetVarValPrint vvp) {
+            using namespace Set::Branch;
+            if (!solution_guided(vals) || !vvp)
+                return vvp;
+            return [vvp = std::move(vvp)](const Space& home, const Brancher& b, unsigned int a, SetVar x, int i,
+                                          const int& n, std::ostream& o) {
+                const bool include = ((a == 0) == solution_includes_first(n));
+                vvp(home, b, include ? 0U : 1U, x, i, solution_element(n), o);
+            };
+        }
+
+    } // namespace
+
     void
     branch(Home home, const SetVarArgs& x, SetVarBranch vars, const SetValBranch& vals, SetBranchFilter bf,
            SetVarValPrint vvp) {
@@ -44,7 +61,7 @@ namespace Gecode {
         ViewArray<SetView> xv(home, x);
         ViewSel<SetView>* vs[1] = {Branch::view_selection(home, vars)};
         post_binary_brancher<SetView, 1, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                              vars.last_conflict(), std::move(bf), std::move(vvp));
+                                              vars.last_conflict(), std::move(bf), value_print(vals, std::move(vvp)));
     }
 
     void
@@ -72,17 +89,17 @@ namespace Gecode {
             if (vars.c.select() == SetVarBranch::SEL_NONE) {
                 ViewSel<SetView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
                 post_binary_brancher<SetView, 2, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
-                                                      std::move(vvp));
+                                                      value_print(vals, std::move(vvp)));
             } else if (vars.d.select() == SetVarBranch::SEL_NONE) {
                 ViewSel<SetView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
                                            Branch::view_selection(home, vars.c)};
                 post_binary_brancher<SetView, 3, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
-                                                      std::move(vvp));
+                                                      value_print(vals, std::move(vvp)));
             } else {
                 ViewSel<SetView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
                                            Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
                 post_binary_brancher<SetView, 4, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
-                                                      std::move(vvp));
+                                                      value_print(vals, std::move(vvp)));
             }
         }
     }

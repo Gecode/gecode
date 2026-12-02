@@ -179,6 +179,20 @@ namespace Gecode {
         UnsupportedLastConflict(const char* l);
     };
 
+    /// %Exception: uninitialized solution values for solution-guided value selection
+    class GECODE_KERNEL_EXPORT UninitializedSolutionValues : public Exception {
+    public:
+        /// Initialize with location \a l
+        UninitializedSolutionValues(const char* l);
+    };
+
+    /// %Exception: fallback not supported by solution-guided value selection
+    class GECODE_KERNEL_EXPORT UnsupportedFallback : public Exception {
+    public:
+        /// Initialize with location \a l
+        UnsupportedFallback(const char* l);
+    };
+
     /// %Exception: illegal decision of a meta search hook (see MetaDecision)
     class GECODE_KERNEL_EXPORT IllegalMetaDecision : public Exception {
     public:
