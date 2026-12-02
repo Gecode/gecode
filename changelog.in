@@ -506,6 +506,22 @@ operator|, operator&, and operator|=. Test bits with (ipl & IPL_BASIC) !=
 IPL_DEF; remove IPL_BITS_.
 
 [ENTRY]
+Module: kernel
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add last-conflict variable selection: INT_VAR_LAST_CONFLICT(k, vars),
+BOOL_VAR_LAST_CONFLICT(k, vars), SET_VAR_LAST_CONFLICT(k, vars), and
+FLOAT_VAR_LAST_CONFLICT(k, vars) select the unassigned variable whose
+alternative failed most recently, among the last k such variables, and
+otherwise select as vars does.
+[MORE]
+Supported only by branch() (not by assign(), with INT_VALUES_MIN/MAX, LDSB,
+or open lists), as the only or first selection of a tie-break. The brancher
+learns only from engines that report failures, so with LDS it selects as
+vars does.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   minor

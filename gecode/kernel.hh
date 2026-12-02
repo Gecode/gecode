@@ -220,6 +220,7 @@ namespace Gecode {
 #include <gecode/kernel/branch/val-commit.hpp>
 #include <gecode/kernel/branch/val-sel-commit.hpp>
 #include <gecode/kernel/branch/view-val.hpp>
+#include <gecode/kernel/branch/last-conflict.hpp>
 
 /*
  * Automatically generated variable implementations

@@ -5476,6 +5476,34 @@ namespace Gecode {
      * largest and second-largest value still in the domain.
      */
     IntVarBranch INT_VAR_REGRET_MAX_MAX(BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * Keeps up to \a k variables whose alternatives failed most recently,
+     * selecting the most recent one that is unassigned and passes the branch
+     * filter, or falling back to \a vars. Value selection is unchanged. Throws
+     * IllegalConflictSetSize if \a k is less than 1.
+     *
+     * Each branch() call has its own conflict set, shared across clones,
+     * threads, portfolio assets, and restarts. Learns only from engines that
+     * report failures (see Choice::alternative_failed()), so with LDS it
+     * selects as \a vars does. Choices record their variable, so recomputation
+     * and archives commit as before. With BAB, which stored nodes fail
+     * unreported under a new bound depends on the recomputation distances, and
+     * so can the search.
+     *
+     * Supported only by branch(), as the only or first selection of a
+     * tie-break, and not with INT_VALUES_MIN or INT_VALUES_MAX. Other uses
+     * (including assign(), symmetry breaking, and open lists) throw
+     * UnsupportedLastConflict.
+     *
+     * Based on:
+     *   Christophe Lecoutre, Lakhdar Saïs, Sébastien Tabary, Vincent Vidal.
+     *   Reasoning from last conflict(s) in constraint programming.
+     *   Artificial Intelligence 173(18), 2009.
+     */
+    IntVarBranch INT_VAR_LAST_CONFLICT(int k, const IntVarBranch& vars);
 
     /// Select first unassigned variable
     BoolVarBranch BOOL_VAR_NONE();
@@ -5513,6 +5541,13 @@ namespace Gecode {
     BoolVarBranch BOOL_VAR_CHB_MAX(const BoolCHB& c, BranchTbl tbl = nullptr);
     /// Select variable with largest CHB Q-score
     BoolVarBranch BOOL_VAR_CHB_MAX(BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * As INT_VAR_LAST_CONFLICT, with any Boolean value selection.
+     */
+    BoolVarBranch BOOL_VAR_LAST_CONFLICT(int k, const BoolVarBranch& vars);
     //@}
 
 } // namespace Gecode

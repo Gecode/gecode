@@ -289,6 +289,13 @@ namespace Gecode {
         return SetVarBranch(SetVarBranch::SEL_CHB_SIZE_MAX, c, std::move(tbl));
     }
 
+    inline SetVarBranch
+    SET_VAR_LAST_CONFLICT(int k, const SetVarBranch& vars) {
+        SetVarBranch v(vars);
+        v.last_conflict(k);
+        return v;
+    }
+
 } // namespace Gecode
 
 // STATISTICS: set-branch

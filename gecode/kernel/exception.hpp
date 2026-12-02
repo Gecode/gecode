@@ -165,6 +165,20 @@ namespace Gecode {
         MoreThanOneTracer(const char* l);
     };
 
+    /// %Exception: illegal conflict-set size for last-conflict selection
+    class GECODE_KERNEL_EXPORT IllegalConflictSetSize : public Exception {
+    public:
+        /// Initialize with location \a l
+        IllegalConflictSetSize(const char* l);
+    };
+
+    /// %Exception: last-conflict selection not supported where requested
+    class GECODE_KERNEL_EXPORT UnsupportedLastConflict : public Exception {
+    public:
+        /// Initialize with location \a l
+        UnsupportedLastConflict(const char* l);
+    };
+
     /// %Exception: illegal decision of a meta search hook (see MetaDecision)
     class GECODE_KERNEL_EXPORT IllegalMetaDecision : public Exception {
     public:

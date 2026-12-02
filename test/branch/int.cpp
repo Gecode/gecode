@@ -35,7 +35,10 @@
 #include <gecode/int/branch.hh>
 #include <gecode/search.hh>
 
+#include <algorithm>
+#include <initializer_list>
 #include <memory>
+#include <vector>
 
 namespace Test::Branch {
 
@@ -181,6 +184,269 @@ namespace Test::Branch {
 
     CBS cbs;
 #endif
+
+    /// Whether a choice reports its first alternative as failed
+    enum class Report {
+        None,  ///< Report nothing
+        Failed ///< Report the first alternative as failed
+    };
+
+    /// Space for testing last-conflict variable selection
+    class LastConflictSpace : public Gecode::Space {
+    public:
+        /// Variables to branch on
+        Gecode::IntVarArray x;
+
+        /// Initialize space with conflict-set size 2 over INT_VAR_NONE
+        LastConflictSpace() : x(*this, 4, 0, 1) {
+            Gecode::branch(*this, x, Gecode::INT_VAR_LAST_CONFLICT(2, Gecode::INT_VAR_NONE()), Gecode::INT_VAL_MIN());
+        }
+
+        /// Constructor for cloning
+        LastConflictSpace(LastConflictSpace& s) : Gecode::Space(s) {
+            x.update(*this, s.x);
+        }
+
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new LastConflictSpace(*this);
+        }
+
+        /// Return the position of choice \a c
+        static int
+        position(const Gecode::Choice& c) {
+            return static_cast<const Gecode::PosValChoice<int>&>(c).pos().pos;
+        }
+
+        /// Return the choice of a clone with the variables at \a fixed assigned
+        const Gecode::Choice*
+        choice_with(std::initializer_list<int> fixed) const {
+            std::unique_ptr<LastConflictSpace> c(clone());
+            for (int i : fixed)
+                Gecode::rel(*c, c->x[i], Gecode::IRT_EQ, 0);
+            (void)c->status();
+            return c->choice();
+        }
+
+        /// Return position chosen with \a fixed assigned, reporting as \a r
+        int
+        choose(std::initializer_list<int> fixed, Report r = Report::None) const {
+            std::unique_ptr<const Gecode::Choice> c(choice_with(fixed));
+            if (r == Report::Failed)
+                c->alternative_failed(0U);
+            return position(*c);
+        }
+    };
+
+    /// Test selection and errors of last-conflict variable selection
+    class LastConflictSelect : public Base {
+    public:
+        /// Create and register test
+        LastConflictSelect() : Base("Int::Branch::LastConflict::Select", TestTags::check()) {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            const Report failed = Report::Failed;
+            LastConflictSpace s;
+            (void)s.status();
+            // Choices without a reported failure must not enter the set
+            bool ok = (s.choose({}) == 0) &&
+                      // Set: 2, then 3 2
+                      (s.choose({0, 1}, failed) == 2) && (s.choose({0, 1, 2}, failed) == 3) && (s.choose({}) == 3) &&
+                      (s.choose({3}) == 2) &&
+                      // Set: 0 3, so 2 is evicted
+                      (s.choose({2, 3}, failed) == 0) && (s.choose({}) == 0) && (s.choose({0}) == 3) &&
+                      (s.choose({0, 3}) == 1) &&
+                      // Set: 3 0
+                      (s.choose({0}, failed) == 3) && (s.choose({}) == 3);
+            if (!ok)
+                return false;
+
+            // A choice restored from an archive keeps its position
+            std::unique_ptr<const Choice> original(s.choice_with({}));
+            Archive a;
+            original->archive(a);
+            // Set: 0 3
+            if (s.choose({3}, failed) != 0)
+                return false;
+            std::unique_ptr<const Choice> restored(s.choice(a));
+            if ((LastConflictSpace::position(*restored) != 3) || (s.choose({}) != 0))
+                return false;
+
+            try {
+                (void)INT_VAR_LAST_CONFLICT(0, INT_VAR_NONE());
+                return false;
+            } catch (IllegalConflictSetSize&) {
+                // Expected
+            }
+            try {
+                (void)BOOL_VAR_LAST_CONFLICT(0, BOOL_VAR_NONE());
+                return false;
+            } catch (IllegalConflictSetSize&) {
+                // Expected
+            }
+            const IntVarBranch lc = INT_VAR_LAST_CONFLICT(1, INT_VAR_NONE());
+            LastConflictSpace t;
+            try {
+                branch(t, t.x, lc, INT_VALUES_MIN());
+                return false;
+            } catch (UnsupportedLastConflict&) {
+                // Expected
+            }
+            try {
+                branch(t, t.x, tiebreak(INT_VAR_SIZE_MIN(), lc), INT_VAL_MIN());
+                return false;
+            } catch (UnsupportedLastConflict&) {
+                // Expected
+            }
+            try {
+                assign(t, t.x, lc, INT_ASSIGN_MIN());
+                return false;
+            } catch (UnsupportedLastConflict&) {
+                // Expected
+            }
+            try {
+                Symmetries syms;
+                syms << variable_symmetry(t.x);
+                branch(t, t.x, lc, INT_VAL_MIN(), syms);
+                return false;
+            } catch (UnsupportedLastConflict&) {
+                // Expected
+            }
+            try {
+                OpenIntVarList o(t, IntSet(0, 1), 2);
+                branch(t, o, lc, INT_VAL_MIN());
+                return false;
+            } catch (UnsupportedLastConflict&) {
+                // Expected
+            }
+            return true;
+        }
+    };
+
+    LastConflictSelect last_conflict_select;
+
+    /// Queens problem branching with a given variable selection
+    class LastConflictQueens : public Gecode::Space {
+    public:
+        /// Queen positions
+        Gecode::IntVarArray q;
+
+        /// Initialize \a n queens branching with variable selection \a vars
+        LastConflictQueens(int n, const Gecode::IntVarBranch& vars) : q(*this, n, 0, n - 1) {
+            using namespace Gecode;
+            distinct(*this, q);
+            distinct(*this, IntArgs::create(n, 0, 1), q);
+            distinct(*this, IntArgs::create(n, 0, -1), q);
+            branch(*this, q, vars, INT_VAL_MIN());
+        }
+
+        /// Constructor for cloning
+        LastConflictQueens(LastConflictQueens& s) : Gecode::Space(s) {
+            q.update(*this, s.q);
+        }
+
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new LastConflictQueens(*this);
+        }
+    };
+
+    /// Solutions and statistics of a queens search
+    class LastConflictRun {
+    public:
+        /// Solutions in the order found
+        std::vector<std::vector<int>> solutions;
+        /// Statistics of the engine
+        Gecode::Search::Statistics statistics;
+
+        /// Run engine \a E with options \a o on \a n queens branching with \a vars
+        template <template <class> class E>
+        static LastConflictRun
+        search(int n, const Gecode::IntVarBranch& vars, const Gecode::Search::Options& o) {
+            LastConflictRun r;
+            auto root = std::make_unique<LastConflictQueens>(n, vars);
+            E<LastConflictQueens> e(root.get(), o);
+            while (LastConflictQueens* s = e.next()) {
+                std::vector<int> v;
+                v.reserve(n);
+                for (int i = 0; i < n; i++)
+                    v.push_back(s->q[i].val());
+                r.solutions.push_back(std::move(v));
+                delete s;
+            }
+            r.statistics = e.statistics();
+            return r;
+        }
+
+        /// Whether \a r explored the same tree and found the same solutions
+        bool
+        same(const LastConflictRun& r) const {
+            return (solutions == r.solutions) && (statistics.node == r.statistics.node) &&
+                   (statistics.fail == r.statistics.fail);
+        }
+    };
+
+    /// Test complete search with last-conflict selection
+    class LastConflictSearch : public Base {
+    public:
+        /// Create and register test
+        LastConflictSearch() : Base("Int::Branch::LastConflict::Search") {}
+
+        /// Return search options with distances \a c_d, \a a_d, and \a threads threads
+        static Gecode::Search::Options
+        options(unsigned int c_d, unsigned int a_d, double threads = 1.0) {
+            Gecode::Search::Options o;
+            o.c_d = c_d;
+            o.a_d = a_d;
+            o.threads = threads;
+            return o;
+        }
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            const int n = 8;
+            const IntVarBranch lc = INT_VAR_LAST_CONFLICT(3, INT_VAR_SIZE_MIN());
+            const unsigned int distances[][2] = {{1, 1}, {2, 1}, {3, 2}, {8, 2}, {8, 8}};
+
+            // DFS reports every failure in order, so recomputation does not change the search
+            const LastConflictRun dfs = LastConflictRun::search<DFS>(n, lc, options(1, 1));
+            if ((dfs.solutions.size() != 92) || (dfs.statistics.fail == 0))
+                return false;
+            for (const auto& d : distances)
+                if (!dfs.same(LastConflictRun::search<DFS>(n, lc, options(d[0], d[1]))))
+                    return false;
+            // Last-conflict selection changes the search
+            if (dfs.same(LastConflictRun::search<DFS>(n, INT_VAR_SIZE_MIN(), options(1, 1))))
+                return false;
+
+            // LDS reports no failures, so it searches as the wrapped selection does
+            if (!LastConflictRun::search<LDS>(n, lc, Search::Options())
+                     .same(LastConflictRun::search<LDS>(n, INT_VAR_SIZE_MIN(), Search::Options())))
+                return false;
+
+#ifdef GECODE_HAS_THREADS
+            // Parallel search finds all solutions
+            std::vector<std::vector<int>> all = dfs.solutions;
+            std::ranges::sort(all);
+            for (const auto& d : distances) {
+                LastConflictRun par = LastConflictRun::search<DFS>(n, lc, options(d[0], d[1], 4.0));
+                std::ranges::sort(par.solutions);
+                if (par.solutions != all)
+                    return false;
+            }
+#endif
+            return true;
+        }
+    };
+
+    LastConflictSearch last_conflict_search;
 
     /// %Test brancher with distinct propagator
     class Int : public IntTest {

@@ -32,6 +32,16 @@
 
 #include <gecode/int/branch.hh>
 
+namespace Gecode::Int::Branch { namespace {
+
+    /// Whether \a vals tries all values (unsupported with last-conflict)
+    bool
+    all_values(const IntValBranch& vals) {
+        return (vals.select() == IntValBranch::SEL_VALUES_MIN) || (vals.select() == IntValBranch::SEL_VALUES_MAX);
+    }
+
+}} // namespace Gecode::Int::Branch
+
 namespace Gecode {
 
     void
@@ -40,6 +50,8 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if ((vars.last_conflict() > 0) && Branch::all_values(vals))
+            throw UnsupportedLastConflict("Int::branch");
         vars.expand(home, x);
         ViewArray<IntView> xv(home, x);
         ViewSel<IntView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -51,8 +63,8 @@ namespace Gecode {
             Branch::post_view_values_brancher<1, false>(home, xv, vs, std::move(bf), std::move(vvp));
             break;
         default:
-            post_view_value_brancher<IntView, 1, int, 2>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                         std::move(bf), std::move(vvp));
+            post_binary_brancher<IntView, 1, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
+                                                  vars.last_conflict(), std::move(bf), std::move(vvp));
             break;
         }
     }
@@ -63,6 +75,9 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        check_last_conflict_tie_break(vars, "Int::branch");
+        if ((vars.a.last_conflict() > 0) && Branch::all_values(vals))
+            throw UnsupportedLastConflict("Int::branch");
         vars.a.expand(home, x);
         if ((vars.a.select() == IntVarBranch::SEL_NONE) || (vars.a.select() == IntVarBranch::SEL_RND))
             vars.b = INT_VAR_NONE();
@@ -87,8 +102,8 @@ namespace Gecode {
                     Branch::post_view_values_brancher<2, false>(home, xv, vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_view_value_brancher<IntView, 2, int, 2>(
-                        home, xv, vs, Branch::value_selection_commit(home, vals), std::move(bf), std::move(vvp));
+                    post_binary_brancher<IntView, 2, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
+                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
                 }
             } else if (vars.d.select() == IntVarBranch::SEL_NONE) {
                 ViewSel<IntView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
@@ -101,8 +116,8 @@ namespace Gecode {
                     Branch::post_view_values_brancher<3, false>(home, xv, vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_view_value_brancher<IntView, 3, int, 2>(
-                        home, xv, vs, Branch::value_selection_commit(home, vals), std::move(bf), std::move(vvp));
+                    post_binary_brancher<IntView, 3, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
+                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
                 }
             } else {
                 ViewSel<IntView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
@@ -115,8 +130,8 @@ namespace Gecode {
                     Branch::post_view_values_brancher<4, false>(home, xv, vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_view_value_brancher<IntView, 4, int, 2>(
-                        home, xv, vs, Branch::value_selection_commit(home, vals), std::move(bf), std::move(vvp));
+                    post_binary_brancher<IntView, 4, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
+                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
                 }
             }
         }
@@ -135,6 +150,8 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::assign");
         vars.expand(home, x);
         ViewArray<IntView> xv(home, x);
         ViewSel<IntView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -148,6 +165,9 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.a.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::assign");
+        check_last_conflict_tie_break(vars, "Int::assign");
         vars.a.expand(home, x);
         if ((vars.a.select() == IntVarBranch::SEL_NONE) || (vars.a.select() == IntVarBranch::SEL_RND))
             vars.b = INT_VAR_NONE();
@@ -196,8 +216,8 @@ namespace Gecode {
         vars.expand(home, x);
         ViewArray<BoolView> xv(home, x);
         ViewSel<BoolView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_view_value_brancher<BoolView, 1, int, 2>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                      std::move(bf), std::move(vvp));
+        post_binary_brancher<BoolView, 1, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
+                                               vars.last_conflict(), std::move(bf), std::move(vvp));
     }
 
     void
@@ -206,6 +226,7 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        check_last_conflict_tie_break(vars, "Int::branch");
         vars.a.expand(home, x);
         if ((vars.a.select() == BoolVarBranch::SEL_NONE) || (vars.a.select() == BoolVarBranch::SEL_RND))
             vars.b = BOOL_VAR_NONE();
@@ -223,15 +244,18 @@ namespace Gecode {
             ValSelCommitBase<BoolView, int>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == BoolVarBranch::SEL_NONE) {
                 ViewSel<BoolView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
-                post_view_value_brancher<BoolView, 2, int, 2>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                post_binary_brancher<BoolView, 2, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                                                       std::move(vvp));
             } else if (vars.d.select() == BoolVarBranch::SEL_NONE) {
                 ViewSel<BoolView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
                                             Branch::view_selection(home, vars.c)};
-                post_view_value_brancher<BoolView, 3, int, 2>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                post_binary_brancher<BoolView, 3, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                                                       std::move(vvp));
             } else {
                 ViewSel<BoolView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
                                             Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
-                post_view_value_brancher<BoolView, 4, int, 2>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                post_binary_brancher<BoolView, 4, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                                                       std::move(vvp));
             }
         }
     }
@@ -249,6 +273,8 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::assign");
         vars.expand(home, x);
         ViewArray<BoolView> xv(home, x);
         ViewSel<BoolView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -262,6 +288,9 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.a.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::assign");
+        check_last_conflict_tie_break(vars, "Int::assign");
         vars.a.expand(home, x);
         if ((vars.a.select() == BoolVarBranch::SEL_NONE) || (vars.a.select() == BoolVarBranch::SEL_RND))
             vars.b = BOOL_VAR_NONE();
