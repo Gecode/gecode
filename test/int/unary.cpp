@@ -267,6 +267,45 @@ namespace Test::Int::Unary {
         }
     };
 
+    /// Space with three tasks whose total duration exceeds the integer limits
+    class LongTasks : public Gecode::Space {
+    public:
+        /// Start times
+        Gecode::IntVarArray s;
+        /// Post unary on three tasks of length 10^9 that must end by 2*10^9
+        explicit LongTasks(Gecode::IntPropLevel ipl) : s(*this, 3, 0, 1000000000) {
+            Gecode::unary(*this, s, Gecode::IntArgs({1000000000, 1000000000, 1000000000}), ipl);
+        }
+        /// Constructor for cloning \a home
+        LongTasks(LongTasks& home) : Gecode::Space(home) {
+            s.update(*this, home.s);
+        }
+        /// Copy during cloning
+        Gecode::Space*
+        copy() override {
+            return new LongTasks(*this);
+        }
+    };
+
+    /// %Test that overload detection sums durations without overflow
+    class LongTaskOverload : public Base {
+    public:
+        /// Create and register test
+        LongTaskOverload() : Base("Int::Unary::LongTaskOverload") {}
+        /// Run test
+        bool
+        run() override {
+            for (Gecode::IntPropLevel ipl : {Gecode::IPL_BASIC, Gecode::IPL_ADVANCED}) {
+                LongTasks home(ipl);
+                if (home.status() != Gecode::SS_FAILED)
+                    return false;
+            }
+            return true;
+        }
+    };
+
+    LongTaskOverload long_task_overload;
+
     /// Help class to create and register tests
     class Create {
     public:
