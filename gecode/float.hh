@@ -158,12 +158,13 @@ namespace Gecode::Float {
      * Uses `std::fegetround`/`std::fesetround`, or `_control87` under
      * GECODE_FLOAT_MODE_CONTROL87 (MSVC on x86/x64, masking FP exceptions and
      * selecting 64-bit precision on x86 while active). Without
-     * GECODE_FLOAT_DIRECTED_PER_OPERATION, operations assume the rounding mode
-     * stays upward between calls (computing lower bounds via negation, except
-     * sqrt_down() and median() which switch temporarily); int_down() and
-     * int_up() use `std::floor` and `std::ceil`. RoundingBase does not change
-     * the mode on construction; use Rounding to enter upward mode and restore
-     * the caller's mode on destruction.
+     * GECODE_FLOAT_DIRECTED_PER_OPERATION, operations assume upward rounding
+     * between calls (computing lower bounds via negation, except sqrt_down()
+     * and median() which switch temporarily); with it, each operation sets
+     * its own direction. int_down() and int_up() use `std::floor` and
+     * `std::ceil`. RoundingBase never changes the mode on construction; use
+     * Rounding to save the caller's mode, enter upward mode when required,
+     * and restore the saved mode on destruction.
      *
      * \ingroup TaskModelFloatVars
      */

@@ -114,7 +114,7 @@ Other configuration options:
 | `GECODE_REGENERATE_VARIMP` | `OFF` | Regenerate `var-type.hpp` and `var-imp.hpp` during build |
 | `GECODE_WITH_VIS` | empty | Comma-separated `.vis` files (relative to source dir); implies `GECODE_REGENERATE_VARIMP=ON` |
 | `GECODE_LIB_PREFIX` / `_SUFFIX` | empty | Prefix or suffix for generated library basenames |
-| `GECODE_DOC_DOT` / `_SEARCH` / `_TAGFILE` | `ON` / `ON` / empty | Doxygen `doc` target options |
+| `GECODE_DOC_DOT` / `_SEARCH` / `_TAGFILE` | `ON` / `OFF` / `ON` | Doxygen `doc` switches: Graphviz graphs, search engine, and `doc/gecode-doc.tag` |
 
 Higher-level modules automatically enable the lower-level modules they need
 (minimodel enables int and search; examples and FlatZinc enable the core
