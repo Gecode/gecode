@@ -289,6 +289,13 @@ namespace Gecode {
         return FloatVarBranch(FloatVarBranch::SEL_CHB_SIZE_MAX, c, std::move(tbl));
     }
 
+    inline FloatVarBranch
+    FLOAT_VAR_LAST_CONFLICT(int k, const FloatVarBranch& vars) {
+        FloatVarBranch v(vars);
+        v.last_conflict(k);
+        return v;
+    }
+
 } // namespace Gecode
 
 // STATISTICS: float-branch

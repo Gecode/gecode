@@ -414,6 +414,10 @@ namespace Test::Fault {
             branch(*this, x, INT_VAR_CHB_SIZE_MAX(), INT_VAL_MIN());
         }
         void
+        post_last_conflict_branch() {
+            branch(*this, x, INT_VAR_LAST_CONFLICT(2, INT_VAR_SIZE_MIN()), INT_VAL_MIN());
+        }
+        void
         post_plain_branch() {
             branch(*this, x, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
         }
@@ -662,8 +666,11 @@ namespace Test::Fault {
         return false;
     }
 
+    /// Brancher whose heap allocations fail while posting
+    enum class HeapBrancher { Action, Chb, LastConflict };
+
     static bool
-    branch_post_heap_failures_are_recoverable(bool chb) {
+    branch_post_heap_failures_are_recoverable(HeapBrancher b) {
         FaultScope scope;
         bool saw_failure = false;
         for (unsigned long long budget = 0; budget < 32; budget++) {
@@ -673,10 +680,17 @@ namespace Test::Fault {
             Support::FailPoint::reset();
             Support::FailPoint::fail_after(Phase::Heap, budget);
             try {
-                if (chb)
-                    s.post_chb_branch();
-                else
+                switch (b) {
+                case HeapBrancher::Action:
                     s.post_action_branch();
+                    break;
+                case HeapBrancher::Chb:
+                    s.post_chb_branch();
+                    break;
+                case HeapBrancher::LastConflict:
+                    s.post_last_conflict_branch();
+                    break;
+                }
                 unsigned long long checks = Support::FailPoint::count();
                 Support::FailPoint::reset();
                 DFS<BranchPostSpace> e(&s);
@@ -1111,7 +1125,7 @@ namespace Test::Fault {
         BranchActionHeapFailures() : Base("Fault::Branch::ActionHeapFailures") {}
         bool
         run() override {
-            return branch_post_heap_failures_are_recoverable(false);
+            return branch_post_heap_failures_are_recoverable(HeapBrancher::Action);
         }
     };
 
@@ -1120,7 +1134,16 @@ namespace Test::Fault {
         BranchChbHeapFailures() : Base("Fault::Branch::ChbHeapFailures") {}
         bool
         run() override {
-            return branch_post_heap_failures_are_recoverable(true);
+            return branch_post_heap_failures_are_recoverable(HeapBrancher::Chb);
+        }
+    };
+
+    class BranchLastConflictHeapFailures : public Base {
+    public:
+        BranchLastConflictHeapFailures() : Base("Fault::Branch::LastConflictHeapFailures") {}
+        bool
+        run() override {
+            return branch_post_heap_failures_are_recoverable(HeapBrancher::LastConflict);
         }
     };
 
@@ -1344,6 +1367,7 @@ namespace Test::Fault {
 
     BranchActionHeapFailures branch_action_heap_failures;
     BranchChbHeapFailures branch_chb_heap_failures;
+    BranchLastConflictHeapFailures branch_last_conflict_heap_failures;
     CloneDisposalArray clone_disposal_array;
     CloneDerivedSpaceUpdate clone_derived_space_update;
     CloneHeapFailures clone_heap_failures;

@@ -1804,6 +1804,13 @@ namespace Gecode {
     FloatVarBranch FLOAT_VAR_CHB_SIZE_MAX(BranchTbl tbl = nullptr);
     /// Select variable with largest CHB Q-score divided by domain size
     FloatVarBranch FLOAT_VAR_CHB_SIZE_MAX(const FloatCHB& c, BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * As INT_VAR_LAST_CONFLICT, with any float value selection.
+     */
+    FloatVarBranch FLOAT_VAR_LAST_CONFLICT(int k, const FloatVarBranch& vars);
     //@}
 
 } // namespace Gecode

@@ -17,6 +17,7 @@ set(GECODE_KERNEL_SOURCES
   gecode/kernel/branch/afc.cpp
   gecode/kernel/branch/chb.cpp
   gecode/kernel/branch/function.cpp
+  gecode/kernel/branch/last-conflict.cpp
   gecode/kernel/core.cpp
   gecode/kernel/data/array.cpp
   gecode/kernel/exception.cpp

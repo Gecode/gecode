@@ -309,6 +309,13 @@ namespace Gecode {
         return IntVarBranch(IntVarBranch::SEL_REGRET_MAX_MAX, std::move(tbl));
     }
 
+    inline IntVarBranch
+    INT_VAR_LAST_CONFLICT(int k, const IntVarBranch& vars) {
+        IntVarBranch v(vars);
+        v.last_conflict(k);
+        return v;
+    }
+
     forceinline
     BoolVarBranch::BoolVarBranch()
         : s(SEL_NONE) {}
@@ -456,6 +463,13 @@ namespace Gecode {
     inline BoolVarBranch
     BOOL_VAR_CHB_MAX(BranchTbl tbl) {
         return BoolVarBranch(BoolVarBranch::SEL_CHB_MAX, std::move(tbl));
+    }
+
+    inline BoolVarBranch
+    BOOL_VAR_LAST_CONFLICT(int k, const BoolVarBranch& vars) {
+        BoolVarBranch v(vars);
+        v.last_conflict(k);
+        return v;
     }
 
 } // namespace Gecode

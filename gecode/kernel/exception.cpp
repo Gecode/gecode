@@ -75,6 +75,12 @@ namespace Gecode {
     MoreThanOneTracer::MoreThanOneTracer(const char* l)
         : Exception(l, "Attempt create more than one non-variable tracer") {}
 
+    IllegalConflictSetSize::IllegalConflictSetSize(const char* l)
+        : Exception(l, "Conflict-set size must be at least 1") {}
+
+    UnsupportedLastConflict::UnsupportedLastConflict(const char* l)
+        : Exception(l, "Last-conflict variable selection not supported here") {}
+
     IllegalMetaDecision::IllegalMetaDecision(const char* l)
         : Exception(l, "Illegal decision for the event of a meta search hook") {}
 

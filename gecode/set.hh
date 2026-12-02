@@ -1345,6 +1345,13 @@ namespace Gecode {
     SetVarBranch SET_VAR_CHB_SIZE_MAX(BranchTbl tbl = nullptr);
     /// Select variable with largest CHB Q-score divided by domain size
     SetVarBranch SET_VAR_CHB_SIZE_MAX(const SetCHB& c, BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * As INT_VAR_LAST_CONFLICT, with any set value selection.
+     */
+    SetVarBranch SET_VAR_LAST_CONFLICT(int k, const SetVarBranch& vars);
     //@}
 
 } // namespace Gecode

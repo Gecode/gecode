@@ -337,6 +337,9 @@ namespace Gecode::Int::Branch {
     post_open_brancher(Home home, OpenViewList<View> list, const TieBreak<VarBranch>& vars, const ValBranch& vals,
                        BranchFilter<typename View::VarType> bf, VarValPrint<typename View::VarType, int> vvp) {
         VarBranch selectors[4] = {vars.a, vars.b, vars.c, vars.d};
+        for (const VarBranch& s : selectors)
+            if (s.last_conflict() > 0)
+                throw UnsupportedLastConflict("Int::branch");
         int n = 1;
         while ((n < 4) && (selectors[n - 1].select() != VarBranch::SEL_NONE) &&
                (selectors[n - 1].select() != VarBranch::SEL_RND) && (selectors[n].select() != VarBranch::SEL_NONE))
