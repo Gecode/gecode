@@ -730,6 +730,7 @@ namespace Gecode {
           _propagation("propagation", "propagation variants"), _branching("branching", "branching variants"),
           _decay("decay", "decay factor", 1.0), _seed("seed", "random number generator seed", 1U),
           _step("step", "step distance for float optimization", 0.0),
+          _rel_step("rel-step", "step for float optimization relative to the cost (0 = none)", 0.0),
 
           _search("search", "search engine variants"), _solutions("solutions", "number of solutions (0 = all)", 1),
           _threads("threads", "number of threads (0 = #processing units)", Search::Config::threads),
@@ -791,6 +792,7 @@ namespace Gecode {
         add(_decay);
         add(_seed);
         add(_step);
+        add(_rel_step);
         add(_search);
         add(_solutions);
         add(_threads);

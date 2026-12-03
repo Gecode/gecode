@@ -31,6 +31,7 @@
  *
  */
 
+#include <cmath>
 #include <iostream>
 #include <iomanip>
 #include <fstream>
@@ -291,6 +292,14 @@ namespace Gecode::Driver {
     template <class Script, template <class> class Engine, class Options>
     void
     ScriptBase<BaseSpace>::run(const Options& o, Script* s) {
+        if (!(std::isfinite(o.step()) && (o.step() >= 0.0))) {
+            std::cerr << "Option -step must be finite and nonnegative" << '\n' << std::flush;
+            exit(EXIT_FAILURE);
+        }
+        if (!((o.rel_step() >= 0.0) && (o.rel_step() < 1.0))) {
+            std::cerr << "Option -rel-step must be at least 0 and below 1" << '\n' << std::flush;
+            exit(EXIT_FAILURE);
+        }
         if ((o.restart() != RESTART_NONE) && (o.assets() > 0)) {
             std::cerr << "Cannot use restarts and portfolio..." << '\n' << std::flush;
             exit(EXIT_FAILURE);

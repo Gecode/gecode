@@ -671,6 +671,20 @@ and restart options in Options and FlatZincOptions.
 
 [ENTRY]
 Module: flatzinc
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add a relative improvement step for float objectives: -rel-step r in
+FlatZinc and scripts (Options::rel_step), and a second constructor argument
+to FloatMinimizeSpace and FloatMaximizeSpace. Each new solution must
+improve on the best objective v by more than max(step, r*|v|). Both steps
+default to 0 for exact optimization; with a nonzero step, an exhausted
+search proves only that no solution improves on v by more than that amount.
+The absolute step must be finite and nonnegative, and r at least 0 and
+below 1. The MiniZinc solver configurations list --step and --rel-step.
+
+[ENTRY]
+Module: flatzinc
 What:   change
 Rank:   minor
 [DESCRIPTION]

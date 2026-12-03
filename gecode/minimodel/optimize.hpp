@@ -54,27 +54,27 @@ namespace Gecode {
 #ifdef GECODE_HAS_FLOAT_VARS
 
     forceinline
-    FloatMinimizeSpace::FloatMinimizeSpace(FloatNum s)
-        : step(s) {
-        if (!(s >= 0.0))
+    FloatMinimizeSpace::FloatMinimizeSpace(FloatNum s, FloatNum rs)
+        : step(s), rel_step(rs) {
+        if (!(std::isfinite(s) && (s >= 0.0)) || !((rs >= 0.0) && (rs < 1.0)))
             throw MiniModel::ArgumentOutOfRange("FloatMinimizeSpace::FloatMinimizeSpace");
     }
 
     forceinline
     // NOLINTNEXTLINE(modernize-use-equals-default)
     FloatMinimizeSpace::FloatMinimizeSpace(FloatMinimizeSpace& s)
-        : Space(s), step(s.step) {}
+        : Space(s), step(s.step), rel_step(s.rel_step) {}
 
     forceinline
-    FloatMaximizeSpace::FloatMaximizeSpace(FloatNum s)
-        : step(s) {
-        if (!(s >= 0.0))
+    FloatMaximizeSpace::FloatMaximizeSpace(FloatNum s, FloatNum rs)
+        : step(s), rel_step(rs) {
+        if (!(std::isfinite(s) && (s >= 0.0)) || !((rs >= 0.0) && (rs < 1.0)))
             throw MiniModel::ArgumentOutOfRange("FloatMaximizeSpace::FloatMaximizeSpace");
     }
 
     forceinline
     FloatMaximizeSpace::FloatMaximizeSpace(FloatMaximizeSpace& s)
-        : Space(s), step(s.step) {}
+        : Space(s), step(s.step), rel_step(s.rel_step) {}
 
 #endif
 

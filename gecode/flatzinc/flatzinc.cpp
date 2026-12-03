@@ -824,7 +824,7 @@ namespace Gecode::FlatZinc {
         : Space(f), _init_data(nullptr), _random(f._random), _solve_annotations(nullptr), restart_data(f.restart_data),
           iv_boolalias(nullptr),
 #ifdef GECODE_HAS_FLOAT_VARS
-          step(f.step),
+          step(f.step), rel_step(f.rel_step),
 #endif
           need_aux_vars(f.need_aux_vars) {
         _opt_var = f._opt_var;
@@ -904,7 +904,7 @@ namespace Gecode::FlatZinc {
           set_var_count(-1), _opt_var(-1), _opt_var_is_int(true), _lns(0), _lns_initial_solution(0), _random(random),
           _solve_annotations(nullptr),
 #ifdef GECODE_HAS_FLOAT_VARS
-          step(0.0),
+          step(0.0), rel_step(0.0),
 #endif
           need_aux_vars(true) {
         branch_info.init();
@@ -1876,11 +1876,15 @@ namespace Gecode::FlatZinc {
     void
     FlatZincSpace::run_meta(std::ostream& out, const Printer& p, const FlatZincOptions& opt, Support::Timer& t_total) {
 #ifdef GECODE_HAS_FLOAT_VARS
-        // A negative step lets constrain admit solutions that compare as no
-        // better than the incumbent.
-        if (!(opt.step() >= 0.0))
-            throw FlatZinc::Error("FlatZinc", "step must be nonnegative");
+        // A negative step can admit solutions no better than the incumbent,
+        // and a relative step above 1 can let a better incumbent loosen the
+        // cut (1 already cuts across zero).
+        if (!(std::isfinite(opt.step()) && (opt.step() >= 0.0)))
+            throw FlatZinc::Error("FlatZinc", "step must be finite and nonnegative");
+        if (!((opt.rel_step() >= 0.0) && (opt.rel_step() < 1.0)))
+            throw FlatZinc::Error("FlatZinc", "rel-step must be at least 0 and below 1");
         step = opt.step();
+        rel_step = opt.rel_step();
 #endif
 #ifdef GECODE_HAS_GIST
         if (opt.mode() == SM_GIST) {
@@ -2054,6 +2058,15 @@ namespace Gecode::FlatZinc {
         }
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Required improvement over \a v from \a step and \a rel_step, rounded
+    /// down so rounding never tightens the cut
+    static FloatNum
+    float_improvement(FloatNum step, FloatNum rel_step, FloatNum v) {
+        return std::max(step, (FloatVal(rel_step) * std::abs(v)).min());
+    }
+#endif
+
     void
     FlatZincSpace::constrain(const Space& s) {
         // Read the objective of the incumbent at its own index, as compare does
@@ -2066,22 +2079,22 @@ namespace Gecode::FlatZinc {
         } else {
 #ifdef GECODE_HAS_FLOAT_VARS
             FloatVal best = b.fv[b._opt_var].val();
-            // When minimizing, an objective improves on the incumbent by more
-            // than the step exactly when its lower bound is below the lower
-            // bound of the incumbent minus the step (symmetrically when
-            // maximizing). The float below that difference rounded upward is
-            // the largest such bound, so rounding never excludes such an
-            // objective. Posting this strict bound prunes the incumbent value
-            // before the objective is assigned, and also guarantees progress
-            // when it never is.
+            // When minimizing, a solution improves on the incumbent by more
+            // than d = max(step, rel_step*|v|) when its lower bound is below
+            // v - d, where v = best.min() (symmetrically v = best.max() when
+            // maximizing). Rounding d down, rounding v - d upward, and stepping
+            // down one float gives an upper bound that never excludes such a
+            // solution and stays below v. Posting this bound prunes the
+            // incumbent value before the objective is assigned, and guarantees
+            // progress when it never is.
             if (_method == MIN) {
-                FloatNum n = (FloatVal(best.min()) - step).max();
+                FloatNum n = (FloatVal(best.min()) - float_improvement(step, rel_step, best.min())).max();
                 if (n <= Float::Limits::min)
                     fail();
                 else
                     rel(*this, fv[_opt_var], FRT_LQ, std::nextafter(n, Float::Limits::min));
             } else if (_method == MAX) {
-                FloatNum n = (FloatVal(best.max()) + step).min();
+                FloatNum n = (FloatVal(best.max()) + float_improvement(step, rel_step, best.max())).min();
                 if (n >= Float::Limits::max)
                     fail();
                 else
@@ -2104,7 +2117,7 @@ namespace Gecode::FlatZinc {
         if (_opt_var_is_int)
             return compare_int(iv[_opt_var].val(), other->iv[other->_opt_var].val(), sense);
 #ifdef GECODE_HAS_FLOAT_VARS
-        if (step != other->step)
+        if ((step != other->step) || (rel_step != other->rel_step))
             throw SpaceIncompatibleObjectives("FlatZincSpace::compare");
         FloatVal a = fv[_opt_var].val();
         FloatVal b = other->fv[other->_opt_var].val();

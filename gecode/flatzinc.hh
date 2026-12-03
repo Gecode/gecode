@@ -235,6 +235,7 @@ namespace Gecode::FlatZinc {
         Gecode::Driver::UnsignedIntOption _nogoods_limit;   ///< Depth limit for extracting no-goods
         Gecode::Driver::BoolOption _interrupt;              ///< Whether to catch SIGINT
         Gecode::Driver::DoubleOption _step;                 ///< Step option
+        Gecode::Driver::DoubleOption _rel_step;             ///< Relative step option
         //@}
 
         /// \name Execution options
@@ -269,6 +270,7 @@ namespace Gecode::FlatZinc {
               _nogoods_limit("nogoods-limit", "depth limit for no-good extraction", Search::Config::nogoods_limit),
               _interrupt("interrupt", "whether to catch Ctrl-C (true) or not (false)", true),
               _step("step", "step distance for float optimization", 0.0),
+              _rel_step("rel-step", "step for float optimization relative to the objective (0 = none)", 0.0),
               _mode("mode", "how to execute script", Gecode::SM_SOLUTION), _stat("s", "emit statistics"),
               _output("o", "file to send output to")
 
@@ -300,6 +302,7 @@ namespace Gecode::FlatZinc {
             add(_interrupt);
             add(_seed);
             add(_step);
+            add(_rel_step);
             add(_restart);
             add(_r_base);
             add(_r_scale);
@@ -379,6 +382,10 @@ namespace Gecode::FlatZinc {
         double
         step() const {
             return _step.value();
+        }
+        double
+        rel_step() const {
+            return _rel_step.value();
         }
         const char*
         output() const {
@@ -647,8 +654,22 @@ namespace Gecode::FlatZinc {
         Gecode::FloatVarArray fv_aux;
         /// Indicates whether a float variable is introduced by mzn2fzn
         std::vector<bool> fv_introduced;
-        /// Step used by float optimization cuts and comparison compatibility
+        /**
+         * \brief Absolute improvement step for float optimization cuts
+         *
+         * Each new solution must improve on the incumbent objective \f$v\f$ by
+         * more than \f$d=\max(\mathit{step},\mathit{rel\_step}\cdot|v|)\f$,
+         * where \f$v\f$ is the lower bound of the incumbent when minimizing
+         * and the upper bound when maximizing. Rounding never excludes such a
+         * solution; it may admit one that misses \f$d\f$ by rounding error,
+         * but never one that is not strictly better than \f$v\f$. Both steps
+         * default to 0 for exact optimization; with a nonzero step, an
+         * exhausted search still prints "==========" and proves only that no
+         * solution improves on \f$v\f$ by more than \f$d\f$.
+         */
         Gecode::FloatNum step;
+        /// Relative improvement step for float optimization cuts (see \a step)
+        Gecode::FloatNum rel_step;
 #endif
         /// Whether the introduced variables still need to be copied
         bool need_aux_vars;
@@ -700,10 +721,10 @@ namespace Gecode::FlatZinc {
          * \brief Compare compatible optimization objectives
          *
          * Integer objectives compare assigned values. Float objectives require
-         * the same direction and step, and assigned intervals, which may span
+         * the same direction and steps, and assigned intervals, which may span
          * adjacent float values. Float minimization ranks lower endpoints and
-         * maximization ranks upper endpoints, independently of the step used by
-         * constrain().
+         * maximization ranks upper endpoints, independently of the steps used
+         * by constrain().
          */
         SpaceComparison compare(const Space& s) const override;
         /// Compare this space with space \a s and print the differences on
