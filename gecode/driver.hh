@@ -497,6 +497,7 @@ namespace Gecode {
         Driver::DoubleOption _decay;       ///< Decay option
         Driver::RandomOption _seed;        ///< Seed or complete random state
         Driver::DoubleOption _step;        ///< Step option
+        Driver::DoubleOption _rel_step;    ///< Relative step option
         //@}
 
         /// \name Search options
@@ -595,6 +596,19 @@ namespace Gecode {
         void step(double s);
         /// Return step value
         double step() const;
+
+        /**
+         * \brief Set default relative step value
+         *
+         * Float optimization scripts require each new solution to improve on
+         * the best cost by more than the larger of step() and \a s times the
+         * magnitude of that cost (see FloatMinimizeSpace). With a nonzero
+         * step, an exhausted search proves only that no solution improves by
+         * more than that amount. Must be at least 0 and below 1.
+         */
+        void rel_step(double s);
+        /// Return relative step value
+        double rel_step() const;
         //@}
 
         /// \name Search options
@@ -999,12 +1013,12 @@ namespace Gecode::Driver {
 
 #ifdef GECODE_HAS_FLOAT_VARS
 
-    /// Class to extract the step option value
+    /// Class to extract the step and relative step option values
     template <class BaseSpace>
     class ExtractStepOption : public BaseSpace {
     public:
-        /// Constructor that extracts the step value
-        ExtractStepOption(const Options& opt) : BaseSpace(opt.step()) {}
+        /// Constructor that extracts the step and relative step values
+        ExtractStepOption(const Options& opt) : BaseSpace(opt.step(), opt.rel_step()) {}
         /// Constructor used for cloning
         ExtractStepOption(BaseSpace& e) : BaseSpace(e) {}
     };

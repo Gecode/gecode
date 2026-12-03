@@ -2418,6 +2418,11 @@ namespace Gecode {
          * SpaceNoComparison by default, so any override of constrain() must
          * also override compare().
          *
+         * compare() ranks independently of any improvement step that
+         * constrain() requires (such as the float steps of
+         * FloatMinimizeSpace). With a nonzero step, an exhausted search proves
+         * only that no solution improves on the best by more than that step.
+         *
          * \ingroup TaskModelScript
          */
         GECODE_KERNEL_EXPORT virtual SpaceComparison compare(const Space& other) const;
