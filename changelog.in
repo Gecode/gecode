@@ -143,6 +143,15 @@ Fix the channel between integer variables and a single set variable, which
 accepted wrong solutions. This also fixes MiniZinc's roots when the largest
 value its image can contain is 0.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix signed overflow in unary propagation (also used for cumulative
+constraints reduced to unary), which missed overload failure when the total
+duration of the tasks exceeds the integer limits.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29

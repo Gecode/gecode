@@ -660,9 +660,9 @@ namespace Gecode { namespace Int { namespace Unary {
   class OmegaNode {
   public:
     /// Processing time for subtree
-    int p;
+    long long int p;
     /// Earliest completion time for subtree
-    int ect;
+    long long int ect;
     /// Initialize node from left child \a l and right child \a r
     void init(const OmegaNode& l, const OmegaNode& r);
     /// Update node from left child \a l and right child \a r
@@ -697,9 +697,9 @@ namespace Gecode { namespace Int { namespace Unary {
     /// Undefined task
     static const int undef = -1;
     /// Processing times for subtree
-    int lp;
+    long long int lp;
     /// Earliest completion times for subtree
-    int lect;
+    long long int lect;
     /// Node which is responsible for lect
     int resEct;
     /// Node which is responsible for lp

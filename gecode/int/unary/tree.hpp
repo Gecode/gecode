@@ -35,13 +35,28 @@
 
 namespace Gecode { namespace Int { namespace Unary {
 
+  /**
+   * \brief Clamp a completion time \a ect of a tree to the int range
+   *
+   * Every task time lies within the integer limits, so completion times
+   * beyond them compare and prune like \c Limits::infinity. The empty set
+   * maps to \c -Limits::infinity.
+   */
+  forceinline int
+  clamp_ect(long long int ect) {
+    return static_cast<int>
+      (std::clamp(ect,
+                  -static_cast<long long int>(Limits::infinity),
+                  static_cast<long long int>(Limits::infinity)));
+  }
+
   /*
    * Omega tree
    */
 
   forceinline void
   OmegaNode::init(const OmegaNode&, const OmegaNode&) {
-    p = 0; ect = -Limits::infinity;
+    p = 0; ect = -Limits::llinfinity;
   }
 
   forceinline void
@@ -55,7 +70,7 @@ namespace Gecode { namespace Int { namespace Unary {
   OmegaTree<TaskView>::OmegaTree(Region& r, const TaskViewArray<TaskView>& t)
     : TaskTree<TaskView,OmegaNode>(r,t) {
     for (int i=0; i<tasks.size(); i++) {
-      leaf(i).p = 0; leaf(i).ect = -Limits::infinity;
+      leaf(i).p = 0; leaf(i).ect = -Limits::llinfinity;
     }
     init();
   }
@@ -64,21 +79,21 @@ namespace Gecode { namespace Int { namespace Unary {
   forceinline void
   OmegaTree<TaskView>::insert(int i) {
     leaf(i).p = tasks[i].pmin();
-    leaf(i).ect = tasks[i].est()+tasks[i].pmin();
+    leaf(i).ect = static_cast<long long int>(tasks[i].est())+tasks[i].pmin();
     update(i);
   }
 
   template<class TaskView>
   forceinline void
   OmegaTree<TaskView>::remove(int i) {
-    leaf(i).p = 0; leaf(i).ect = -Limits::infinity;
+    leaf(i).p = 0; leaf(i).ect = -Limits::llinfinity;
     update(i);
   }
 
   template<class TaskView>
   forceinline int
   OmegaTree<TaskView>::ect(void) const {
-    return root().ect;
+    return clamp_ect(root().ect);
   }
 
   template<class TaskView>
@@ -86,13 +101,13 @@ namespace Gecode { namespace Int { namespace Unary {
   OmegaTree<TaskView>::ect(int i) const {
     // Check whether task i is in?
     OmegaTree<TaskView>& o = const_cast<OmegaTree<TaskView>&>(*this);
-    if (o.leaf(i).ect != -Limits::infinity) {
+    if (o.leaf(i).ect != -Limits::llinfinity) {
       o.remove(i);
-      int ect = o.root().ect;
+      long long int ect = o.root().ect;
       o.insert(i);
-      return ect;
+      return clamp_ect(ect);
     } else {
-      return root().ect;
+      return clamp_ect(root().ect);
     }
   }
 
@@ -141,7 +156,8 @@ namespace Gecode { namespace Int { namespace Unary {
       // Enter all tasks into tree (omega = all tasks, lambda = empty)
       for (int i=0; i<tasks.size(); i++) {
         leaf(i).p = leaf(i).lp = tasks[i].pmin();
-        leaf(i).ect = leaf(i).lect = tasks[i].est()+tasks[i].pmin();
+        leaf(i).ect = leaf(i).lect =
+          static_cast<long long int>(tasks[i].est())+tasks[i].pmin();
         leaf(i).resEct = OmegaLambdaNode::undef;
         leaf(i).resLp = OmegaLambdaNode::undef;
       }
@@ -150,7 +166,7 @@ namespace Gecode { namespace Int { namespace Unary {
       // Enter no tasks into tree (omega = empty, lambda = empty)
       for (int i=0; i<tasks.size(); i++) {
         leaf(i).p = leaf(i).lp = 0;
-        leaf(i).ect = leaf(i).lect = -Limits::infinity;
+        leaf(i).ect = leaf(i).lect = -Limits::llinfinity;
         leaf(i).resEct = OmegaLambdaNode::undef;
         leaf(i).resLp = OmegaLambdaNode::undef;
       }
@@ -162,9 +178,9 @@ namespace Gecode { namespace Int { namespace Unary {
   forceinline void
   OmegaLambdaTree<TaskView>::shift(int i) {
     // That means that i is in omega
-    assert(leaf(i).ect > -Limits::infinity);
+    assert(leaf(i).ect > -Limits::llinfinity);
     leaf(i).p = 0;
-    leaf(i).ect = -Limits::infinity;
+    leaf(i).ect = -Limits::llinfinity;
     leaf(i).resEct = i;
     leaf(i).resLp = i;
     update(i);
@@ -174,7 +190,7 @@ namespace Gecode { namespace Int { namespace Unary {
   forceinline void
   OmegaLambdaTree<TaskView>::oinsert(int i) {
     leaf(i).p = tasks[i].pmin();
-    leaf(i).ect = tasks[i].est()+tasks[i].pmin();
+    leaf(i).ect = static_cast<long long int>(tasks[i].est())+tasks[i].pmin();
     update(i);
   }
 
@@ -182,7 +198,7 @@ namespace Gecode { namespace Int { namespace Unary {
   forceinline void
   OmegaLambdaTree<TaskView>::linsert(int i) {
     leaf(i).lp = tasks[i].pmin();
-    leaf(i).lect = tasks[i].est()+tasks[i].pmin();
+    leaf(i).lect = static_cast<long long int>(tasks[i].est())+tasks[i].pmin();
     leaf(i).resEct = i;
     leaf(i).resLp = i;
     update(i);
@@ -192,7 +208,7 @@ namespace Gecode { namespace Int { namespace Unary {
   forceinline void
   OmegaLambdaTree<TaskView>::lremove(int i) {
     leaf(i).lp = 0;
-    leaf(i).lect = -Limits::infinity;
+    leaf(i).lect = -Limits::llinfinity;
     leaf(i).resEct = OmegaLambdaNode::undef;
     leaf(i).resLp = OmegaLambdaNode::undef;
     update(i);
@@ -213,13 +229,13 @@ namespace Gecode { namespace Int { namespace Unary {
   template<class TaskView>
   forceinline int
   OmegaLambdaTree<TaskView>::ect(void) const {
-    return root().ect;
+    return clamp_ect(root().ect);
   }
 
   template<class TaskView>
   forceinline int
   OmegaLambdaTree<TaskView>::lect(void) const {
-    return root().lect;
+    return clamp_ect(root().lect);
   }
 
 }}}

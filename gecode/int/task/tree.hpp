@@ -35,12 +35,6 @@
 
 namespace Gecode { namespace Int {
 
-  forceinline int
-  plus(int x, int y) {
-    assert(y != -Limits::infinity);
-    return (x == -Limits::infinity) ? x : x+y;
-  }
-
   forceinline long long int
   plus(long long int x, long long int y) {
     assert(y != -Limits::llinfinity);
