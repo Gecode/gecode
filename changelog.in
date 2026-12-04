@@ -70,6 +70,18 @@
 #
 
 [RELEASE]
+Version: 6.6.2
+Date: unreleased
+[DESCRIPTION]
+This release fixes wrong answers in Release builds made with Visual Studio
+2026, which lost solutions on basic integer constraints, and fixes Windows
+ARM64 builds with MSVC. It also fixes missed solutions and wrong solutions in
+set constraints, missed failures and order-dependent pruning in unary and
+cumulative scheduling, and reified regular in the MiniZinc library. The
+FlatZinc parser uses far less memory on models where many constraints share
+a large array parameter, such as table constraints over one tuple set.
+
+[RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
 [DESCRIPTION]
