@@ -71,7 +71,7 @@
 
 [RELEASE]
 Version: 6.6.2
-Date: unreleased
+Date: 2026-12-05
 [DESCRIPTION]
 This release fixes wrong answers in Release builds made with Visual Studio
 2026, which lost solutions on basic integer constraints, and fixes Windows
