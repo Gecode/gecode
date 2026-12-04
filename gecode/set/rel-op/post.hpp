@@ -183,6 +183,33 @@ namespace Gecode { namespace Set { namespace RelOp {
     }
   }
 
+  /// Return a set variable whose upper bound contains every value of \a x \a op \a y
+  template<class View0, class View1>
+  forceinline SetVar
+  rel_op_result(Home home, View0 x, SetOpType op, View1 y) {
+    LubRanges<View0> x_lub(x);
+    LubRanges<View1> y_lub(y);
+    switch (op) {
+    case SOT_UNION:
+    case SOT_DUNION:
+      {
+        Iter::Ranges::Union<LubRanges<View0>,LubRanges<View1> >
+          lub(x_lub,y_lub);
+        return SetVar(home,IntSet::empty,IntSet(lub));
+      }
+    case SOT_INTER:
+      {
+        Iter::Ranges::Inter<LubRanges<View0>,LubRanges<View1> >
+          lub(x_lub,y_lub);
+        return SetVar(home,IntSet::empty,IntSet(lub));
+      }
+    case SOT_MINUS:
+      return SetVar(home,IntSet::empty,IntSet(x_lub));
+    default:
+      throw UnknownOperation("Set::rel");
+    }
+  }
+
   template<class View0, class View1, class View2>
   forceinline void
   rel_op_post_nocompl(Home home, View0 x, SetOpType op, View1 y,
@@ -194,7 +221,8 @@ namespace Gecode { namespace Set { namespace RelOp {
       break;
     case SRT_LQ: case SRT_LE: case SRT_GQ: case SRT_GR:
       {
-        SetVar tmp(home,IntSet::empty,Set::Limits::min,Set::Limits::max);
+        // The order propagator walks every value of the upper bound.
+        SetVar tmp = rel_op_result(home, x, op, y);
         rel_eq<View0,View1,SetView>(home, x, op, y, tmp);
         rel_op_post_lex<View2>(home,tmp,r,z);
       }

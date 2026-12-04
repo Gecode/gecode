@@ -168,6 +168,106 @@ namespace Test { namespace Set {
 
     Create c;
 
+    static IntSet ds_02(0,2);
+
+    /// Return whether \a a is less than or equal to \a b in the set order
+    static bool
+    set_lq(const IntSet& a, const IntSet& b) {
+      IntSetRanges ar(a), br(b);
+      Iter::Ranges::Diff<IntSetRanges,IntSetRanges> a_minus_b(ar,br);
+      IntSetRanges ar2(a), br2(b);
+      Iter::Ranges::Diff<IntSetRanges,IntSetRanges> b_minus_a(br2,ar2);
+      Iter::Ranges::Union<Iter::Ranges::Diff<IntSetRanges,IntSetRanges>,
+                          Iter::Ranges::Diff<IntSetRanges,IntSetRanges> >
+        sym_diff(a_minus_b,b_minus_a);
+      // The empty set is least, and the smallest differing value decides
+      return (a.size() == 0) || !sym_diff() || b.in(sym_diff.min());
+    }
+
+    /// %Test for order relation between a set operation and a set
+    class RelOrder : public SetTest {
+    private:
+      Gecode::SetOpType  sot;
+      Gecode::SetRelType srt;
+    public:
+      /// Create and register test
+      RelOrder(Gecode::SetOpType sot0, Gecode::SetRelType srt0)
+        : SetTest("RelOp::Order::"+str(sot0)+"::"+str(srt0),3,ds_02,false),
+          sot(sot0), srt(srt0) {}
+      /// %Test whether \a x is solution
+      virtual bool solution(const SetAssignment& x) const {
+        CountableSetRanges xr0(x.lub, x[0]);
+        CountableSetRanges xr1(x.lub, x[1]);
+        IntSet r;
+        switch (sot) {
+        case SOT_DUNION:
+          {
+            Iter::Ranges::Inter<CountableSetRanges,CountableSetRanges>
+              inter(xr0, xr1);
+            if (inter())
+              return false;
+            CountableSetRanges yr0(x.lub, x[0]);
+            CountableSetRanges yr1(x.lub, x[1]);
+            Iter::Ranges::Union<CountableSetRanges,CountableSetRanges>
+              u(yr0, yr1);
+            r = IntSet(u);
+          }
+          break;
+        case SOT_UNION:
+          {
+            Iter::Ranges::Union<CountableSetRanges,CountableSetRanges>
+              u(xr0, xr1);
+            r = IntSet(u);
+          }
+          break;
+        case SOT_INTER:
+          {
+            Iter::Ranges::Inter<CountableSetRanges,CountableSetRanges>
+              i(xr0, xr1);
+            r = IntSet(i);
+          }
+          break;
+        case SOT_MINUS:
+          {
+            Iter::Ranges::Diff<CountableSetRanges,CountableSetRanges>
+              d(xr0, xr1);
+            r = IntSet(d);
+          }
+          break;
+        default:
+          GECODE_NEVER;
+        }
+        CountableSetRanges zr(x.lub, x[2]);
+        IntSet z(zr);
+        switch (srt) {
+        case SRT_LQ: return set_lq(r, z);
+        case SRT_LE: return set_lq(r, z) && !set_lq(z, r);
+        case SRT_GQ: return set_lq(z, r);
+        case SRT_GR: return set_lq(z, r) && !set_lq(r, z);
+        default: GECODE_NEVER;
+        }
+        return false;
+      }
+      /// Post constraint on \a x
+      virtual void post(Space& home, SetVarArray& x, IntVarArray&) {
+        Gecode::rel(home, x[0], sot, x[1], srt, x[2]);
+      }
+    };
+
+    /// Help class to create and register order relation tests
+    class CreateOrder {
+    public:
+      /// Perform creation and registration
+      CreateOrder(void) {
+        using namespace Gecode;
+        for (SetOpTypes sots; sots(); ++sots)
+          for (SetRelType srt : {SRT_LQ, SRT_LE, SRT_GQ, SRT_GR})
+            (void) new RelOrder(sots.sot(),srt);
+      }
+    };
+
+    CreateOrder co;
+
     /// %Test for n-ary partition constraint
     class RelN : public SetTest {
     private:
