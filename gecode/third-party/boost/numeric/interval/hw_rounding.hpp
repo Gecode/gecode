@@ -16,7 +16,7 @@
 
 #define GECODE_BOOST_NUMERIC_INTERVAL_NO_HARDWARE
 
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) || (defined(__cplusplus) && __cplusplus >= 201103L)
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L) || (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L)
 #  define GECODE_BOOST_C99_ENABLED
 #endif
 

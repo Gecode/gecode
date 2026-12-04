@@ -81,6 +81,17 @@ cumulative scheduling, and reified regular in the MiniZinc library. The
 FlatZinc parser uses far less memory on models where many constraints share
 a large array parameter, such as table constraints over one tuple set.
 
+[ENTRY]
+Module: other
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix Windows ARM64 builds under MSVC stopping with "Boost.Numeric.Interval:
+Please specify rounding control mechanism" unless /Zc:__cplusplus was
+passed. The bundled Boost.Interval header now also checks _MSVC_LANG when
+it selects C99 rounding control. This also fixes programs that include
+gecode/float.hh.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
