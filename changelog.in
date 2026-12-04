@@ -82,6 +82,27 @@ FlatZinc parser uses far less memory on models where many constraints share
 a large array parameter, such as table constraints over one tuple set.
 
 [ENTRY]
+Module: support
+What:   bug
+Rank:   major
+Thanks: Kevin Leo
+[DESCRIPTION]
+Fix wrong answers in Release builds made with Visual Studio 2026 (MSVC
+19.52) on x64 and ARM64. Search lost solutions on basic integer constraints
+such as x < y, x == y, and lexicographic order, and could report
+satisfiable models as unsatisfiable. GECODE_ASSUME now expands to assert
+instead of MSVC's __assume, which triggered the miscompilation.
+
+[ENTRY]
+Module: other
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix Windows ARM64 CMake builds under MSVC failing with C1128 (too many
+sections) in gecode/int/extensional-tuple-set.cpp by passing /bigobj to C++
+compiles, as Autoconf builds already did.
+
+[ENTRY]
 Module: other
 What:   bug
 Rank:   minor

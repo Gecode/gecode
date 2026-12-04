@@ -99,20 +99,12 @@
  * \def GECODE_ASSUME
  * \brief Assert certain property
  *
- * This might be used for optimization as well (for example,
- * Microsoft Visual C++), otherwise it behaves like any
- * assert.
+ * Expands to \c assert on all compilers and is not given to the
+ * optimizer as an assumption. Under Visual Studio 2026 (MSVC 19.52) on
+ * x64 and ARM64, \c __assume causes Release builds to lose solutions on
+ * integer constraints.
  *
  */
-
-#if defined(_MSC_VER) && defined(NDEBUG)
-
-#define GECODE_ASSUME(p) __assume((p))
-
-#else
-
 #define GECODE_ASSUME(p) assert((p))
-
-#endif
 
 // STATISTICS: support-any
