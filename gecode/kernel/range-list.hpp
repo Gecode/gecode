@@ -90,7 +90,7 @@ namespace Gecode {
 
     /// \name Iterator operations
     //@{
-    /// Create rangelist \a r from range iterator \a i
+    /// Create rangelist \a r from range iterator \a i, ignoring the old value of \a r
     template<class Iter>
     static void copy(Space& home, RangeList*& r, Iter& i);
     /// Overwrite rangelist \a r with ranges from range iterator \a i
@@ -213,7 +213,7 @@ namespace Gecode {
   template<class Iter>
   forceinline void
   RangeList::copy(Space& home, RangeList*& r, Iter& i) {
-    RangeList sentinel; sentinel.next(r);
+    RangeList sentinel;
     RangeList* p = &sentinel;
     while (i()) {
       RangeList* n = new (home) RangeList(i.min(),i.max());

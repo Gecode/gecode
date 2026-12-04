@@ -176,6 +176,14 @@ Rank:   minor
 [DESCRIPTION]
 Fix signed overflow when posting cumulative with a single task.
 
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix an uninitialized read in RangeList::copy() when creating or cloning
+integer and set trace views.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
