@@ -68,6 +68,15 @@ namespace Gecode { namespace FlatZinc { namespace AST {
   public:
     /// Destructor
     virtual ~Node(void);
+    /**
+     * \brief Give up one owner's hold on this node
+     *
+     * A node normally has a single owner, and releasing it deletes it.
+     * A SharedArray has several owners and is deleted when the last one
+     * releases it. Owners release their child nodes through release_node
+     * instead of deleting them.
+     */
+    virtual void release(void);
 
     /// Append \a n to an array node
     void append(Node* n);
@@ -245,11 +254,41 @@ namespace Gecode { namespace FlatZinc { namespace AST {
       }
       os << "]";
     }
-    ~Array(void) {
-      for (int i=a.size(); i--;)
-        delete a[i];
+    ~Array(void);
+  };
+
+  /**
+   * \brief %Array node shared by all references to an array parameter
+   *
+   * The parser expands a reference to an array parameter into an array
+   * node. A parameter named by many constraints (for example a tuple set
+   * shared by several table constraints) would otherwise be copied once
+   * per reference, and all copies stay alive until the constraints are
+   * posted. The parser instead builds one SharedArray per parameter and
+   * hands out counted references to it. Its elements must not be changed.
+   */
+  class GECODE_VTABLE_EXPORT SharedArray : public Array {
+  protected:
+    /// Number of owners
+    unsigned int refs;
+  public:
+    /// Construct with \a n elements and one owner
+    SharedArray(int n) : Array(n), refs(1) {}
+    /// Add an owner and return this node
+    SharedArray* share(void) { refs++; return this; }
+    /// Remove an owner, deleting the node when none is left
+    virtual void release(void) {
+      if (--refs == 0)
+        delete this;
     }
   };
+
+  /// Release \a n if it is not null (see Node::release)
+  inline void
+  release_node(Node* n) {
+    if (n != nullptr)
+      n->release();
+  }
 
   /// %Node representing a function call
   class GECODE_VTABLE_EXPORT Call : public Node {
@@ -258,7 +297,7 @@ namespace Gecode { namespace FlatZinc { namespace AST {
     Node* args;
     Call(const std::string& id0, Node* args0)
     : id(id0), args(args0) {}
-    ~Call(void) { delete args; }
+    ~Call(void) { release_node(args); }
     virtual void print(std::ostream& os) {
       os << id << "("; args->print(os); os << ")";
     }
@@ -277,7 +316,7 @@ namespace Gecode { namespace FlatZinc { namespace AST {
     Node* idx;
     ArrayAccess(Node* a0, Node* idx0)
     : a(a0), idx(idx0) {}
-    ~ArrayAccess(void) { delete a; delete idx; }
+    ~ArrayAccess(void) { release_node(a); release_node(idx); }
     virtual void print(std::ostream& os) {
       a->print(os);
       os << "[";
@@ -308,6 +347,17 @@ namespace Gecode { namespace FlatZinc { namespace AST {
 
   inline
   Node::~Node(void) {}
+
+  inline void
+  Node::release(void) {
+    delete this;
+  }
+
+  inline
+  Array::~Array(void) {
+    for (int i=a.size(); i--;)
+      release_node(a[i]);
+  }
 
   inline void
   Node::append(Node* newNode) {
@@ -513,6 +563,9 @@ namespace Gecode { namespace FlatZinc { namespace AST {
 
   inline Node*
   extractSingleton(Node* n) {
+    // A shared array belongs to other owners too, so it is left intact.
+    if (dynamic_cast<SharedArray*>(n) != nullptr)
+      return n;
     if (Array* a = dynamic_cast<Array*>(n)) {
       if (a->a.size() == 1) {
         Node *ret = a->a[0];

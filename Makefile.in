@@ -1295,6 +1295,7 @@ FLATZINCTESTSRC0 = \
   test/flatzinc/queen_ip.cpp \
   test/flatzinc/radiation.cpp \
   test/flatzinc/shared_array_element.cpp \
+  test/flatzinc/shared_value_arrays.cpp \
   test/flatzinc/simple_sat.cpp \
   test/flatzinc/singHoist2.cpp \
   test/flatzinc/sudoku.cpp \

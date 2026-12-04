@@ -228,6 +228,44 @@ void addDomainConstraint(ParserState* pp, AST::Node* var,
   delete dom.some();
 }
 
+/// Return a reference to the shared node for the array parameter \a e
+static AST::Node* shared_value_array(ParserState* pp, const SymbolEntry& e) {
+  auto found = pp->shared_value_arrays.find(e.i);
+  if (found != pp->shared_value_arrays.end())
+    return found->second->share();
+  const int n = pp->arrays[e.i];
+  AST::SharedArray* v = new AST::SharedArray(n);
+  switch (e.t) {
+  case ST_INTVALARRAY:
+    for (int i=n; i--;)
+      v->a[i] = new AST::IntLit(pp->arrays[e.i+i+1]);
+    break;
+  case ST_BOOLVALARRAY:
+    for (int i=n; i--;)
+      v->a[i] = new AST::BoolLit(pp->arrays[e.i+i+1]);
+    break;
+  case ST_SETVALARRAY:
+    {
+      const int idx = pp->arrays[e.i+1];
+      for (int i=n; i--;)
+        v->a[i] = new AST::SetLit(pp->setvals[idx+i]);
+    }
+    break;
+  case ST_FLOATVALARRAY:
+    {
+      const int idx = pp->arrays[e.i+1];
+      for (int i=n; i--;)
+        v->a[i] = new AST::FloatLit(pp->floatvals[idx+i]);
+    }
+    break;
+  default:
+    GECODE_NEVER;
+  }
+  // The table keeps one reference until the parser state is destroyed.
+  pp->shared_value_arrays.emplace(e.i, v);
+  return v->share();
+}
+
 int getBaseIntVar(ParserState* pp, int i) {
   int base = i;
   IntVarSpec* ivs = static_cast<IntVarSpec*>(pp->intvars[base].second);
@@ -555,6 +593,8 @@ namespace Gecode { namespace FlatZinc {
       delete constraint;
     for (auto& output : _output)
       delete output.second;
+    for (auto& shared : shared_value_arrays)
+      shared.second->release();
   }
 
   FlatZincSpace* parse(const std::string& filename, Printer& p, std::ostream& err,
@@ -844,7 +884,7 @@ vardecl_item:
           if (!pp->hadError)
             addDomainConstraint(pp, "int_in",
                                 new AST::IntVar(pp->intvars.size()-1), $2);
-          delete arg;
+          AST::release_node(arg);
         } else {
           pp->intvars.push_back(varspec($4,
             new IntVarSpec($2,!print,funcDep)));
@@ -876,7 +916,7 @@ vardecl_item:
           if (!pp->hadError)
             addDomainConstraint(pp, "int_in",
                                 new AST::BoolVar(pp->boolvars.size()-1), $2);
-          delete arg;
+          AST::release_node(arg);
         } else {
           pp->boolvars.push_back(varspec($4,
             new BoolVarSpec($2,!print,funcDep)));
@@ -911,7 +951,7 @@ vardecl_item:
             AST::FloatVar* fv = new AST::FloatVar(pp->floatvars.size()-1);
             addDomainConstraint(pp, fv, $2);
           }
-          delete arg;
+          AST::release_node(arg);
         } else {
           Option<std::pair<double,double> > dom =
             $2() ? Option<std::pair<double,double> >::some(*$2.some())
@@ -941,10 +981,10 @@ vardecl_item:
           } else if (arg->isSetVar()) {
             pp->setvars.push_back(varspec($6,
               new SetVarSpec(Alias(arg->getSetVar()),!print,funcDep)));
-            delete arg;
+            AST::release_node(arg);
           } else {
             yyassert(pp, false, "Invalid var set initializer");
-            delete arg;
+            AST::release_node(arg);
           }
           if (!pp->hadError)
             addDomainConstraint(pp, "set_subset",
@@ -962,7 +1002,7 @@ vardecl_item:
         yyassert(pp,
           pp->symbols.put($3, se_i($6->getInt())),
           "Duplicate symbol");
-        delete $6; delete $4; free($3);
+        AST::release_node($6); delete $4; free($3);
       }
     | FZ_FLOAT ':' var_par_id annotations '=' non_array_expr
       {
@@ -972,7 +1012,7 @@ vardecl_item:
         yyassert(pp,
           pp->symbols.put($3, se_f(pp->floatvals.size()-1)),
           "Duplicate symbol");
-        delete $6; delete $4; free($3);
+        AST::release_node($6); delete $4; free($3);
       }
     | FZ_BOOL ':' var_par_id annotations '=' non_array_expr
       {
@@ -981,7 +1021,7 @@ vardecl_item:
         yyassert(pp,
           pp->symbols.put($3, se_b($6->getBool())),
           "Duplicate symbol");
-        delete $6; delete $4; free($3);
+        AST::release_node($6); delete $4; free($3);
       }
     | FZ_SET FZ_OF FZ_INT ':' var_par_id annotations '=' non_array_expr
       {
@@ -1978,38 +2018,10 @@ non_array_expr :
             }
             break;
           case ST_INTVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::IntLit(pp->arrays[e.i+i+1]);
-              $$ = v;
-            }
-            break;
           case ST_BOOLVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::BoolLit(pp->arrays[e.i+i+1]);
-              $$ = v;
-            }
-            break;
           case ST_SETVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              int idx = pp->arrays[e.i+1];
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::SetLit(pp->setvals[idx+i]);
-              $$ = v;
-            }
-            break;
           case ST_FLOATVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              int idx = pp->arrays[e.i+1];
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::FloatLit(pp->floatvals[idx+i]);
-              $$ = v;
-            }
+            $$ = shared_value_array(pp, e);
             break;
           case ST_INT:
             $$ = new AST::IntLit(e.i);
@@ -2044,7 +2056,7 @@ non_array_expr :
           $$ = getArrayElement(static_cast<ParserState*>(parm),$1,i,false);
         else
           $$ = new AST::IntLit(0); // keep things consistent
-        delete $3;
+        AST::release_node($3);
         free($1);
       }
 
@@ -2244,38 +2256,10 @@ ann_non_array_expr :
             }
             break;
           case ST_INTVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::IntLit(pp->arrays[e.i+i+1]);
-              $$ = v;
-            }
-            break;
           case ST_BOOLVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::BoolLit(pp->arrays[e.i+i+1]);
-              $$ = v;
-            }
-            break;
           case ST_SETVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              int idx = pp->arrays[e.i+1];
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::SetLit(pp->setvals[idx+i]);
-              $$ = v;
-            }
-            break;
           case ST_FLOATVALARRAY:
-            {
-              AST::Array *v = new AST::Array(pp->arrays[e.i]);
-              int idx = pp->arrays[e.i+1];
-              for (int i=pp->arrays[e.i]; i--;)
-                v->a[i] = new AST::FloatLit(pp->floatvals[idx+i]);
-              $$ = v;
-            }
+            $$ = shared_value_array(pp, e);
             break;
           case ST_INT:
             $$ = new AST::IntLit(e.i);
@@ -2306,7 +2290,7 @@ ann_non_array_expr :
           $$ = getArrayElement(static_cast<ParserState*>(parm),$1,i,true);
         else
           $$ = new AST::IntLit(0); // keep things consistent
-        delete $3;
+        AST::release_node($3);
         free($1);
       }
     | FZ_STRING_LIT

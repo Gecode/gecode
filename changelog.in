@@ -113,6 +113,18 @@ passed. The bundled Boost.Interval header now also checks _MSVC_LANG when
 it selects C99 rounding control. This also fixes programs that include
 gecode/float.hh.
 
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   major
+[DESCRIPTION]
+Share one syntax tree among all references to an array parameter in the
+FlatZinc parser, instead of expanding the array again for every constraint
+or annotation that names it. All constraint syntax trees are alive until
+posting, so a parameter used by many constraints was held many times over:
+190 table constraints over one 480,000-element tuple array took 2.1 GB to
+parse, and now take 73 MB.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29

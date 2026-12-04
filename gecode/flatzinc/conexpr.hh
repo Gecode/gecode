@@ -70,8 +70,8 @@ namespace Gecode { namespace FlatZinc {
 
   forceinline
   ConExpr::~ConExpr(void) {
-    delete args;
-    delete ann;
+    AST::release_node(args);
+    AST::release_node(ann);
   }
 
 }}
