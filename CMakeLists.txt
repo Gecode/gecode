@@ -248,6 +248,12 @@ if(GECODE_SANITIZER_NORMALIZED)
   endif()
 endif()
 
+# Some sources exceed MSVC's default object-file section limit when targeting
+# ARM64 (C1128).
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/bigobj>)
+endif()
+
 # Enable the dependencies required by higher-level modules.
 if(GECODE_ENABLE_SET_VARS)
   gecode_force_option_on(GECODE_ENABLE_INT_VARS "Set variables require int variables")

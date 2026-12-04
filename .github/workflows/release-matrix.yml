@@ -212,6 +212,38 @@ jobs:
         $env:PATH = "$prefix\bin;$env:PATH"
         ctest --test-dir $build -C $env:BUILD_TYPE --output-on-failure
 
+  # Windows on ARM64 with the runner's newest Visual Studio. It catches ARM64
+  # build failures and miscompilation by newer MSVC releases than CI uses.
+  build-windows-arm64:
+    runs-on: windows-11-arm
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+      with:
+        enable-cache: false
+
+    - name: Configure CMake
+      shell: pwsh
+      run: >
+        cmake -S "${{ github.workspace }}" -B "${{ github.workspace }}\\build"
+        -A ARM64
+        -DGECODE_ENABLE_QT=OFF
+        -DGECODE_ENABLE_GIST=OFF
+        -DGECODE_ENABLE_MPFR=OFF
+        -DGECODE_BUILD_SHARED=OFF
+        -DGECODE_BUILD_STATIC=ON
+
+    - name: Build
+      shell: pwsh
+      run: cmake --build "${{ github.workspace }}\\build" --config ${{ env.BUILD_TYPE }}
+
+    - name: Check
+      shell: pwsh
+      run: cmake --build "${{ github.workspace }}\\build" --config ${{ env.BUILD_TYPE }} --target check
+
   build-windows-vcpkg:
     runs-on: windows-2022
 
