@@ -298,6 +298,66 @@ namespace Test { namespace Int { namespace Unary {
 
   LongTaskOverload long_task_overload;
 
+  /**
+   * \brief Space with a task that cannot be last and an optional task
+   *
+   * Mandatory tasks a, b and c have durations 3, 4 and 5 and start times in
+   * [3,15], [8,15] and [7,15]; optional task d has duration 3 and start time
+   * in [3,15]. As b and c cannot both end before 16, a must precede one of
+   * them and start by 12. Tasks a and d have equal latest completion times
+   * and are posted in either order.
+   */
+  class TiedTasks : public Gecode::Space {
+  public:
+    /// Start times of a, b, c and d
+    Gecode::IntVarArray s;
+    /// Post the tasks with d before a if \a d_first
+    explicit TiedTasks(bool d_first) : s(*this, 4, 0, 15) {
+      using namespace Gecode;
+      rel(*this, s[0], IRT_GQ, 3);
+      rel(*this, s[1], IRT_GQ, 8);
+      rel(*this, s[2], IRT_GQ, 7);
+      rel(*this, s[3], IRT_GQ, 3);
+      BoolVar d(*this, 0, 1);
+      BoolVar one(*this, 1, 1);
+      if (d_first)
+        unary(*this, IntVarArgs({s[3], s[0], s[1], s[2]}),
+              IntArgs({3, 3, 4, 5}),
+              BoolVarArgs({d, one, one, one}), IPL_ADVANCED);
+      else
+        unary(*this, IntVarArgs({s[0], s[3], s[1], s[2]}),
+              IntArgs({3, 3, 4, 5}),
+              BoolVarArgs({one, d, one, one}), IPL_ADVANCED);
+    }
+    /// Constructor for cloning \a home
+    TiedTasks(TiedTasks& home) : Gecode::Space(home) {
+      s.update(*this, home.s);
+    }
+    /// Copy during cloning
+    virtual Gecode::Space* copy(void) {
+      return new TiedTasks(*this);
+    }
+  };
+
+  /// %Test that not-last pruning does not depend on the order of tied tasks
+  class TiedNotLast : public Base {
+  public:
+    /// Create and register test
+    TiedNotLast(void) : Base("Int::Unary::TiedNotLast") {}
+    /// Run test
+    virtual bool run(void) {
+      for (bool d_first : {false, true}) {
+        TiedTasks home(d_first);
+        if ((home.status() == Gecode::SS_FAILED) ||
+            (home.s[0].max() != 12))
+          return false;
+      }
+      return true;
+    }
+  };
+
+  TiedNotLast tied_not_last;
+
   /// Help class to create and register tests
   class Create {
   public:
