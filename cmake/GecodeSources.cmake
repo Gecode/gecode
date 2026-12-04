@@ -381,6 +381,7 @@ set(GECODE_TEST_SOURCES
   test/flatzinc/sat_cmp_reif.cpp
   test/flatzinc/sat_eq_reif.cpp
   test/flatzinc/shared_array_element.cpp
+  test/flatzinc/shared_value_arrays.cpp
   test/flatzinc/simple_sat.cpp
   test/flatzinc/singHoist2.cpp
   test/flatzinc/steiner_triples.cpp
