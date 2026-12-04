@@ -53,6 +53,7 @@ extern "C" int isatty(int);
 
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include <array>
 #include <iostream>
 #include <algorithm>
@@ -220,6 +221,9 @@ namespace Gecode::FlatZinc {
         std::vector<NamedVarSpec> set_vars;
         std::vector<NamedVarSpec> float_vars;
         std::vector<int> arrays;
+        /// One shared node per array parameter that has been referenced, by
+        /// position in \a arrays (see shared_value_array in parser.yxx)
+        std::unordered_map<int, AST::SharedArray*> shared_value_arrays;
         std::vector<AST::SetLit> set_values;
         std::vector<double> float_values;
         std::vector<ConExpr*> constraints;

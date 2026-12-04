@@ -72,8 +72,8 @@ namespace Gecode::FlatZinc {
     }
 
     forceinline ConExpr::~ConExpr() {
-        delete args;
-        delete ann;
+        AST::release_node(args);
+        AST::release_node(ann);
     }
 
 } // namespace Gecode::FlatZinc

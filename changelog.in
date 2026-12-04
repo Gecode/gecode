@@ -742,6 +742,18 @@ Rank:   minor
 Fix Windows ARM64 builds under MSVC failing with C1128 (too many sections)
 in gecode/int/extensional-tuple-set.cpp by passing /bigobj to C++ compiles.
 
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   major
+[DESCRIPTION]
+Share one syntax tree among all references to an array parameter in the
+FlatZinc parser, instead of expanding the array again for every constraint
+or annotation that names it. All constraint syntax trees are alive until
+posting, so a parameter used by many constraints was held many times over:
+190 table constraints over one 480,000-element tuple array took 2.1 GB to
+parse, and now take 73 MB.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
