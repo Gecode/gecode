@@ -70,7 +70,9 @@ namespace Gecode { namespace Int { namespace Cumulative {
         maxU = u[i];
     }
     bool disjunctive =
-      (minU > c.max()/2) || (minU2 > c.max()/2 && minU+minU2>c.max());
+      (minU > c.max()/2) ||
+      (minU2 > c.max()/2 &&
+       static_cast<long long int>(minU)+minU2>c.max());
     if (disjunctive) {
       GECODE_ME_FAIL(c.gq(home,maxU));
       unary(home,t,s,p,ipl);
@@ -190,7 +192,9 @@ namespace Gecode { namespace Int { namespace Cumulative {
         maxU = u[i];
     }
     bool disjunctive =
-      (minU > c.max()/2) || (minU2 > c.max()/2 && minU+minU2>c.max());
+      (minU > c.max()/2) ||
+      (minU2 > c.max()/2 &&
+       static_cast<long long int>(minU)+minU2>c.max());
     if (disjunctive) {
       GECODE_ME_FAIL(c.gq(home,maxU));
       unary(home,s,p,ipl);

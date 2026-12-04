@@ -530,6 +530,35 @@ namespace Test { namespace Int {
     };
     ManFixECumulative manFixECumulative;
 
+    /// A single task with usage at most half the capacity always fits
+    class SingleTaskCumulative : public Test {
+    private:
+      /// Whether to post with task types
+      bool typed;
+    public:
+      /// Create and register test
+      SingleTaskCumulative(bool typed0)
+        : Test(std::string("Cumulative::SingleTask::") +
+               (typed0 ? "Typed" : "Untyped"),1,0,2,false),
+          typed(typed0) {}
+      /// %Test whether \a x is solution
+      virtual bool solution(const Assignment&) const {
+        return true;
+      }
+      /// Post constraint on \a x
+      virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+        if (typed)
+          Gecode::cumulative(home, 2,
+                             Gecode::TaskTypeArgs({Gecode::TT_FIXP}), x,
+                             Gecode::IntArgs({2}), Gecode::IntArgs({1}), ipl);
+        else
+          Gecode::cumulative(home, 2, x,
+                             Gecode::IntArgs({2}), Gecode::IntArgs({1}), ipl);
+      }
+    };
+    SingleTaskCumulative single_task_cumulative(false);
+    SingleTaskCumulative single_task_cumulative_typed(true);
+
     /// Check overload detection before search, including capacity wakeups
     // Complete assignments cannot distinguish basic from advanced propagation.
     class KnapsackAugmentedOverload : public Test::Base {

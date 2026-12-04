@@ -169,6 +169,13 @@ Rank:   minor
 Make reified MiniZinc regular over 1..S evaluate to false when a variable
 takes a value outside 1..S, instead of making the problem unsatisfiable.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix signed overflow when posting cumulative with a single task.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
