@@ -161,6 +161,14 @@ Make not-first/not-last propagation for unary resources prune all tasks with
 equal start or completion bounds, so propagation no longer depends on the
 order in which the tasks are stored.
 
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Make reified MiniZinc regular over 1..S evaluate to false when a variable
+takes a value outside 1..S, instead of making the problem unsatisfiable.
+
 [RELEASE]
 Version: 6.6.1
 Date: 2026-11-29
