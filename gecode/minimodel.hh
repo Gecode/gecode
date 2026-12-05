@@ -59,6 +59,7 @@
 #endif
 
 #include <bit>
+#include <cmath>
 #include <iostream>
 #include <concepts>
 #include <utility>
@@ -2142,34 +2143,42 @@ namespace Gecode {
     /**
      * \brief Class for minimizing float cost
      *
-     * The class supports using a step value \a step that will make sure
-     * that better solutions must be better by at least the value of
-     * \a step.
+     * Each new solution must have a cost below \f$v-d\f$, where \f$v\f$ is
+     * the upper endpoint of the best cost and
+     * \f$d=\max(\mathit{step},\mathit{rel\_step}\cdot|v|)\f$. Near
+     * \f$v=0\f$ the absolute step governs. Rounding never excludes a cost
+     * below \f$v-d\f$; the cut may admit a cost that misses \f$v-d\f$ by
+     * rounding error, but never one at or above \f$v\f$. Both steps default
+     * to 0 for exact optimization; with a nonzero step, an exhausted search
+     * proves only that no solution has a cost below \f$v-d\f$.
      *
      * Comparison ranks the upper endpoint of assigned costs independently of
-     * the step. Both operands must use this base class and the same step.
+     * the steps. Both operands must use this base class and the same steps.
      * Assigned costs may be tight intervals between adjacent float values.
      *
      * \ingroup TaskModelMiniModelOptimize
      */
     class GECODE_VTABLE_EXPORT FloatMinimizeSpace : public Space {
     protected:
-        /// Step by which a next solution has to have lower cost
+        /// Absolute improvement step
         FloatNum step;
+        /// Relative improvement step (see class documentation)
+        FloatNum rel_step;
 
     public:
         /**
-         * \brief Constructor with step \a s
+         * \brief Constructor with step \a s and relative step \a rs
          *
-         * Throws MiniModel::ArgumentOutOfRange if \a s is negative or NaN.
+         * Throws MiniModel::ArgumentOutOfRange unless \a s is finite and
+         * nonnegative and \a rs is at least 0 and below 1.
          */
-        FloatMinimizeSpace(FloatNum s = 0.0);
+        FloatMinimizeSpace(FloatNum s = 0.0, FloatNum rs = 0.0);
         /// Constructor for cloning
         FloatMinimizeSpace(FloatMinimizeSpace& s);
         /// Member function constraining according to cost
         GECODE_MINIMODEL_EXPORT
         void constrain(const Space& best) override;
-        /// Compare upper endpoints of assigned costs (same step required)
+        /// Compare upper endpoints of assigned costs (same steps required)
         GECODE_MINIMODEL_EXPORT
         SpaceComparison compare(const Space& other) const override;
         /// Return variable with current cost
@@ -2179,34 +2188,38 @@ namespace Gecode {
     /**
      * \brief Class for maximizing float cost
      *
-     * The class supports using a step value \a step that will make sure
-     * that better solutions must be better by at least the value of
-     * \a step.
+     * Each new solution must have a cost above \f$v+d\f$, where \f$v\f$ is
+     * the lower endpoint of the best cost and \f$d\f$ is as in
+     * FloatMinimizeSpace, which also describes rounding and what an exhausted
+     * search proves.
      *
      * Comparison ranks the lower endpoint of assigned costs independently of
-     * the step. Both operands must use this base class and the same step.
+     * the steps. Both operands must use this base class and the same steps.
      * Assigned costs may be tight intervals between adjacent float values.
      *
      * \ingroup TaskModelMiniModelOptimize
      */
     class GECODE_VTABLE_EXPORT FloatMaximizeSpace : public Space {
     protected:
-        /// Step by which a next solution has to have lower cost
+        /// Absolute improvement step
         FloatNum step;
+        /// Relative improvement step (see FloatMinimizeSpace)
+        FloatNum rel_step;
 
     public:
         /**
-         * \brief Constructor with step \a s
+         * \brief Constructor with step \a s and relative step \a rs
          *
-         * Throws MiniModel::ArgumentOutOfRange if \a s is negative or NaN.
+         * Throws MiniModel::ArgumentOutOfRange unless \a s is finite and
+         * nonnegative and \a rs is at least 0 and below 1.
          */
-        FloatMaximizeSpace(FloatNum s = 0.0);
+        FloatMaximizeSpace(FloatNum s = 0.0, FloatNum rs = 0.0);
         /// Constructor for cloning
         FloatMaximizeSpace(FloatMaximizeSpace& s);
         /// Member function constraining according to cost
         GECODE_MINIMODEL_EXPORT
         void constrain(const Space& best) override;
-        /// Compare lower endpoints of assigned costs (same step required)
+        /// Compare lower endpoints of assigned costs (same steps required)
         GECODE_MINIMODEL_EXPORT
         SpaceComparison compare(const Space& other) const override;
         /// Return variable with current cost

@@ -112,10 +112,61 @@ namespace Test::FlatZinc {
 
         FloatCutExcludesIncumbent float_cut_excludes_incumbent;
 
+        /// A float objective model for option validation
+        const char* const step_model = "var 0.0..1.0: x :: output_var;\nsolve minimize x;\n";
+
         /// A negative step would let the cut admit solutions that are not better
-        FlatZincErrorTest float_negative_step("FlatZinc::Float::NegativeStep",
-                                              "var 0.0..1.0: x :: output_var;\nsolve minimize x;\n", {"-step", "-1"},
-                                              "step must be nonnegative");
+        FlatZincErrorTest float_negative_step("FlatZinc::Float::NegativeStep", step_model, {"-step", "-1"},
+                                              "step must be finite and nonnegative");
+        /// Verify that an infinite step is rejected.
+        FlatZincErrorTest float_infinite_step("Float::InfiniteStep", step_model, {"-step", "inf"},
+                                              "step must be finite and nonnegative");
+        /// Verify that a relative step of 1 or more is rejected.
+        FlatZincErrorTest float_rel_step_one("Float::RelStepOne", step_model, {"-rel-step", "1"},
+                                             "rel-step must be at least 0 and below 1");
+        /// Verify that a negative relative step is rejected.
+        FlatZincErrorTest float_rel_step_negative("Float::RelStepNegative", step_model, {"-rel-step", "-0.1"},
+                                                  "rel-step must be at least 0 and below 1");
+        /// Verify that a relative step that is not a number is rejected.
+        FlatZincErrorTest float_rel_step_nan("Float::RelStepNaN", step_model, {"-rel-step", "nan"},
+                                             "rel-step must be at least 0 and below 1");
+
+        /// Minimize over a domain of a few ulps, searching from the largest values
+        const char* const few_ulps_model =
+            "var 1.0..1.0000000000000009: x :: output_var;\n"
+            "solve :: float_search([x], 0.0, input_order, indomain_reverse_split, complete) minimize x;\n";
+
+        /// Return whether \a output reports more than one solution and optimality
+        bool
+        several_solutions(const std::string& output) {
+            std::string::size_type first = output.find("----------");
+            return (first != std::string::npos) && (output.find("----------", first + 1) != std::string::npos) &&
+                   (output.contains("=========="));
+        }
+
+        /// Verify that a relative step skips improvements of a few ulps.
+        FlatZincTest float_rel_step("Float::RelStep", few_ulps_model, "x = 1.0;\n----------\n==========\n", true,
+                                    {"-rel-step", "1e-6"});
+        /// Verify that both steps at 0, the default, keep exact optimization.
+        FlatZincTest float_step_zero_exact("Float::StepZeroExact", few_ulps_model, "", true, {}, several_solutions);
+
+        /// Optimize a float copy of an integer that improves in steps of 1:
+        /// improvements must exceed 1000 for the relative step 1e-3.
+        FlatZincTest float_rel_step_chain_min("Float::RelStepChainMin",
+                                              "var 1000000..1001000: y :: output_var;\n"
+                                              "var 0.0..2000000.0: x;\n"
+                                              "constraint int2float(y, x);\n"
+                                              "solve :: int_search([y], input_order, indomain_max, complete) "
+                                              "minimize x;\n",
+                                              "y = 1001000;\n----------\n==========\n", true, {"-rel-step", "1e-3"});
+        /// Verify the chain for a negative objective that is maximized.
+        FlatZincTest float_rel_step_chain_max("Float::RelStepChainMax",
+                                              "var -1001000..-1000000: y :: output_var;\n"
+                                              "var -2000000.0..0.0: x;\n"
+                                              "constraint int2float(y, x);\n"
+                                              "solve :: int_search([y], input_order, indomain_min, complete) "
+                                              "maximize x;\n",
+                                              "y = -1001000;\n----------\n==========\n", true, {"-rel-step", "1e-3"});
 #endif
 
         /// Verify integer objective comparison for FlatZinc spaces.
@@ -181,7 +232,8 @@ namespace Test::FlatZinc {
         class FloatObjectiveComparison : public Base {
         private:
             static std::unique_ptr<Gecode::FlatZinc::FlatZincSpace>
-            model(const Gecode::FloatVal& v, bool minimize, Gecode::FloatNum step = 0.0) {
+            model(const Gecode::FloatVal& v, bool minimize, Gecode::FloatNum step = 0.0,
+                  Gecode::FloatNum rel_step = 0.0) {
                 std::stringstream source;
                 source << std::showpoint << std::setprecision(std::numeric_limits<double>::max_digits10)
                        << "var float: x = " << v.min() << "; solve " << (minimize ? "minimize" : "maximize") << " x;\n";
@@ -190,14 +242,15 @@ namespace Test::FlatZinc {
                 if (result) {
                     result->fv[result->opt_var()] = Gecode::FloatVar(*result, v.min(), v.max());
                     result->step = step;
+                    result->rel_step = rel_step;
                 }
                 return result;
             }
 
             static bool
             admitted(const Gecode::FloatVal& candidate, const Gecode::FlatZinc::FlatZincSpace& incumbent, bool minimize,
-                     Gecode::FloatNum step) {
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> c = model(candidate, minimize, step);
+                     Gecode::FloatNum step, Gecode::FloatNum rel_step = 0.0) {
+                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> c = model(candidate, minimize, step, rel_step);
                 c->constrain(incumbent);
                 return c->status() != Gecode::SS_FAILED;
             }
@@ -248,6 +301,28 @@ namespace Test::FlatZinc {
                 if (admitted(FloatVal(10.0), *zero, true, 0.0) || !admitted(FloatVal(9.0), *zero, true, 0.0) ||
                     admitted(FloatVal(11.0), *x10, false, 1.0) || !admitted(FloatVal(11.1), *x10, false, 1.0))
                     return false;
+                // Neither 1 - 0.1 nor 0.5 + 0.1 is a float. The float nearest to
+                // each on the improving side improves by more than the step and
+                // must be admitted; its neighbour towards the incumbent must not.
+                const FloatVal below = FloatVal(1.0) - 0.1;
+                const FloatVal above = FloatVal(0.5) + 0.1;
+                std::unique_ptr<FlatZincSpace> m1 = model(1.0, true, 0.1);
+                std::unique_ptr<FlatZincSpace> x05 = model(0.5, false, 0.1);
+                if (!m1 || !x05 || !(below.min() < below.max()) || !(above.min() < above.max()) ||
+                    !admitted(below.min(), *m1, true, 0.1) || admitted(below.max(), *m1, true, 0.1) ||
+                    !admitted(above.max(), *x05, false, 0.1) || admitted(above.min(), *x05, false, 0.1))
+                    return false;
+                // The relative step 0.5 cuts at -0.5 -/+ 0.25 for a negative
+                // incumbent, and next to an incumbent at 0.
+                std::unique_ptr<FlatZincSpace> rm = model(-0.5, true, 0.0, 0.5);
+                std::unique_ptr<FlatZincSpace> rx = model(-0.5, false, 0.0, 0.5);
+                std::unique_ptr<FlatZincSpace> r0 = model(0.0, true, 0.0, 0.5);
+                if (!rm || !rx || !r0 || !admitted(std::nextafter(-0.75, -1.0), *rm, true, 0.0, 0.5) ||
+                    admitted(-0.75, *rm, true, 0.0, 0.5) ||
+                    !admitted(std::nextafter(-0.25, 0.0), *rx, false, 0.0, 0.5) ||
+                    admitted(-0.25, *rx, false, 0.0, 0.5) ||
+                    !admitted(std::nextafter(0.0, -1.0), *r0, true, 0.0, 0.5) || admitted(0.0, *r0, true, 0.0, 0.5))
+                    return false;
 
                 FloatVal before = m9->fv[m9->opt_var()].val();
                 FloatVal before_other = m10->fv[m10->opt_var()].val();
@@ -260,6 +335,13 @@ namespace Test::FlatZinc {
                 std::unique_ptr<FlatZincSpace> different_step = model(10.0, true, 0.0);
                 try {
                     (void)m10->compare(*different_step);
+                    return false;
+                } catch (const SpaceIncompatibleObjectives&) {
+                    // Expected
+                }
+                std::unique_ptr<FlatZincSpace> different_rel_step = model(10.0, true, 1.0, 0.5);
+                try {
+                    (void)m10->compare(*different_rel_step);
                     return false;
                 } catch (const SpaceIncompatibleObjectives&) {
                     // Expected

@@ -321,6 +321,15 @@ namespace Gecode {
         return _step.value();
     }
 
+    inline void
+    Options::rel_step(double s) {
+        _rel_step.value(s);
+    }
+    inline double
+    Options::rel_step() const {
+        return _rel_step.value();
+    }
+
     /*
      * Search options
      *

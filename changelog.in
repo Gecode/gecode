@@ -651,6 +651,16 @@ Rank:   minor
 Fix linking of the FloatValArgs initializer-list constructor.
 
 [ENTRY]
+Module: minimodel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix float optimization cuts in FloatMinimizeSpace, FloatMaximizeSpace, and
+FlatZinc: round the limit toward the incumbent so every solution that
+improves by more than the step is admitted, and in MiniModel reject an
+assigned cost one float wide whose ranked endpoint fails the cut.
+
+[ENTRY]
 Module: driver
 What:   new
 Rank:   minor
@@ -658,6 +668,20 @@ Rank:   minor
 Add Driver::EnumOption, a string-valued option backed by an enum type so
 scripts can offer enum class choices without casting to int; used by the mode
 and restart options in Options and FlatZincOptions.
+
+[ENTRY]
+Module: flatzinc
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add a relative improvement step for float objectives: -rel-step r in
+FlatZinc and scripts (Options::rel_step), and a second constructor argument
+to FloatMinimizeSpace and FloatMaximizeSpace. Each new solution must
+improve on the best objective v by more than max(step, r*|v|). Both steps
+default to 0 for exact optimization; with a nonzero step, an exhausted
+search proves only that no solution improves on v by more than that amount.
+The absolute step must be finite and nonnegative, and r at least 0 and
+below 1. The MiniZinc solver configurations list --step and --rel-step.
 
 [ENTRY]
 Module: flatzinc

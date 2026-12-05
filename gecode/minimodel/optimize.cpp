@@ -32,6 +32,7 @@
 
 #include <gecode/minimodel.hh>
 
+#include <algorithm>
 #include <cmath>
 
 namespace Gecode {
@@ -120,20 +121,32 @@ namespace Gecode {
 
 #ifdef GECODE_HAS_FLOAT_VARS
 
+    /// Required improvement over \a v from \a step and \a rel_step, rounded
+    /// down so rounding never tightens the cut
+    static FloatNum
+    improvement(FloatNum step, FloatNum rel_step, FloatNum v) {
+        return std::max(step, (FloatVal(rel_step) * std::abs(v)).min());
+    }
+
     void
     FloatMinimizeSpace::constrain(const Space& _best) {
         const FloatMinimizeSpace* best = dynamic_cast<const FloatMinimizeSpace*>(&_best);
         if (best == nullptr)
             throw DynamicCastFailed("FloatMinimizeSpace::constrain");
-        // An assigned cost is below the bound of the best solution minus the
-        // step exactly when its upper bound is below the lower bound of that
-        // difference. Posting this strict bound prunes the incumbent value
-        // before the cost is assigned.
-        FloatNum n = (FloatVal(best->cost().max()) - step).min();
-        if (n <= Float::Limits::min)
+        // A cost improves on v = best->cost().max() by more than
+        // d = max(step, rel_step*|v|) when its upper endpoint is below v - d.
+        // Rounding d down, rounding v - d upward, and stepping down one float
+        // gives a limit that never excludes such a cost and stays below v.
+        // Posting the bound prunes the incumbent before the cost is assigned. A
+        // bound update leaves an assigned cost alone unless it fails, so an
+        // assigned cost whose upper endpoint exceeds limit is rejected here.
+        FloatNum v = best->cost().max();
+        FloatNum n = (FloatVal(v) - improvement(step, rel_step, v)).max();
+        FloatNum limit = std::nextafter(n, Float::Limits::min);
+        if ((n <= Float::Limits::min) || (cost().assigned() && (cost().max() > limit)))
             fail();
         else
-            rel(*this, cost(), FRT_LQ, std::nextafter(n, Float::Limits::min));
+            rel(*this, cost(), FRT_LQ, limit);
     }
 
     SpaceComparison
@@ -141,7 +154,7 @@ namespace Gecode {
         const FloatMinimizeSpace* s = dynamic_cast<const FloatMinimizeSpace*>(&other);
         if (s == nullptr)
             throw DynamicCastFailed("FloatMinimizeSpace::compare");
-        if (step != s->step)
+        if ((step != s->step) || (rel_step != s->rel_step))
             throw SpaceIncompatibleObjectives("FloatMinimizeSpace::compare");
         return compare_float(cost().val().max(), s->cost().val().max(), Sense::Minimize);
     }
@@ -151,11 +164,14 @@ namespace Gecode {
         const FloatMaximizeSpace* best = dynamic_cast<const FloatMaximizeSpace*>(&_best);
         if (best == nullptr)
             throw DynamicCastFailed("FloatMaximizeSpace::constrain");
-        FloatNum n = (FloatVal(best->cost().min()) + step).max();
-        if (n >= Float::Limits::max)
+        // Symmetric to FloatMinimizeSpace::constrain
+        FloatNum v = best->cost().min();
+        FloatNum n = (FloatVal(v) + improvement(step, rel_step, v)).min();
+        FloatNum limit = std::nextafter(n, Float::Limits::max);
+        if ((n >= Float::Limits::max) || (cost().assigned() && (cost().min() < limit)))
             fail();
         else
-            rel(*this, cost(), FRT_GQ, std::nextafter(n, Float::Limits::max));
+            rel(*this, cost(), FRT_GQ, limit);
     }
 
     SpaceComparison
@@ -163,7 +179,7 @@ namespace Gecode {
         const FloatMaximizeSpace* s = dynamic_cast<const FloatMaximizeSpace*>(&other);
         if (s == nullptr)
             throw DynamicCastFailed("FloatMaximizeSpace::compare");
-        if (step != s->step)
+        if ((step != s->step) || (rel_step != s->rel_step))
             throw SpaceIncompatibleObjectives("FloatMaximizeSpace::compare");
         return compare_float(cost().val().min(), s->cost().val().min(), Sense::Maximize);
     }
