@@ -245,6 +245,9 @@ namespace Gecode::Search::Par {
                                     SearchTracer::NodeInfo ni(SearchTracer::NodeType::FAILED, tracer.wid(), nid, *cur);
                                     tracer.node(ei, ni);
                                 }
+                                // A stolen alternative leaves the path empty and is not reported
+                                if (path.entries() > 0)
+                                    path.top().choice()->alternative_failed(path.top().true_alternative());
                                 fail++;
                                 delete cur;
                                 cur = nullptr;

@@ -80,6 +80,32 @@ namespace Gecode::Set::Branch {
         o << "var[" << i << "]." << ((a == 0) ? "exclude" : "include") << "(" << n << ")";
     }
 
+    forceinline
+    ValCommitSolution::ValCommitSolution(Space& home, const ValBranch<Var>& vb)
+        : ValCommit<SetView, int>(home, vb) {}
+    forceinline
+    ValCommitSolution::ValCommitSolution(Space& home, ValCommitSolution& vc)
+        : ValCommit<SetView, int>(home, vc) {}
+    forceinline ModEvent
+    ValCommitSolution::commit(Space& home, unsigned int a, SetView x, int, int n) {
+        const int e = solution_element(n);
+        return ((a == 0) == solution_includes_first(n)) ? x.include(home, e) : x.exclude(home, e);
+    }
+    forceinline NGL*
+    ValCommitSolution::ngl(Space& home, unsigned int a, SetView x, int n) const {
+        if (a != 0)
+            return nullptr;
+        const int e = solution_element(n);
+        if (solution_includes_first(n))
+            return new (home) IncNGL(home, x, e);
+        return new (home) ExcNGL(home, x, e);
+    }
+    forceinline void
+    ValCommitSolution::print(const Space&, unsigned int a, SetView, int i, int n, std::ostream& o) const {
+        const bool include = ((a == 0) == solution_includes_first(n));
+        o << "var[" << i << "]." << (include ? "include" : "exclude") << "(" << solution_element(n) << ")";
+    }
+
 } // namespace Gecode::Set::Branch
 
 // STATISTICS: set-branch

@@ -302,6 +302,69 @@ namespace Gecode::Set::Branch {
         void dispose(Space& home);
     };
 
+    /**
+     * \name Values of solution-guided value selection
+     *
+     * A value holds an element and whether to include or exclude it first.
+     */
+    //@{
+    /// Return value for including element \a n first
+    int solution_include(int n);
+    /// Return value for excluding element \a n first
+    int solution_exclude(int n);
+    /// Return the element of value \a v
+    int solution_element(int v);
+    /// Whether value \a v includes its element first
+    bool solution_includes_first(int v);
+    //@}
+
+    /// Whether \a vals is a solution-guided value selection
+    bool solution_guided(const SetValBranch& vals);
+
+    /// Which alternative to try first for an element selected by the fallback
+    enum class Fallback { Include, Exclude };
+
+    /**
+     * \brief Value selection class following the stored solution set of a view
+     *
+     * Returns a value as encoded by solution_include() or solution_exclude().
+     * Uses \a FallbackSel and \a first when no set is stored.
+     *
+     * Requires \code #include <gecode/set/branch.hh> \endcode
+     * \ingroup FuncSetValSel
+     */
+    template <class FallbackSel, Fallback first>
+    class ValSelSolution : public ValSel<SetView, int> {
+    protected:
+        /// The stored solution sets
+        SetSolutionValues sv;
+        /// The fallback value selection
+        FallbackSel fb;
+
+    public:
+        /// Split the random state of the fallback by \a a
+        void
+        random_split(unsigned int a) {
+            fb.random_split(a);
+        }
+        /// Whether the fallback has random state
+        bool
+        random() const {
+            // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.rand): a member random(), not the C library function
+            return fb.random();
+        }
+        /// Constructor for initialization
+        ValSelSolution(Space& home, const ValBranch<Var>& vb);
+        /// Constructor for cloning
+        ValSelSolution(Space& home, ValSelSolution& vs);
+        /// Return value of view \a x at position \a i
+        int val(const Space& home, SetView x, int i);
+        /// Whether dispose must always be called (that is, notice is needed)
+        bool notice() const;
+        /// Delete value selection
+        void dispose(Space& home);
+    };
+
 } // namespace Gecode::Set::Branch
 
 #include <gecode/set/branch/val-sel.hpp>
@@ -394,6 +457,28 @@ namespace Gecode::Set::Branch {
         ValCommitExc(Space& home, const ValBranch<Var>& vb);
         /// Constructor for cloning
         ValCommitExc(Space& home, ValCommitExc& vc);
+        /// Commit view \a x at position \a i to value \a n for alternative \a a
+        ModEvent commit(Space& home, unsigned int a, SetView x, int i, int n);
+        /// Create no-good literal for alternative \a a
+        NGL* ngl(Space& home, unsigned int a, View x, int n) const;
+        /// Print on \a o the alternative \a with view \a x at position \a i and value \a n
+        void print(const Space& home, unsigned int a, SetView x, int i, int n, std::ostream& o) const;
+    };
+
+    /**
+     * \brief Value commit class for solution-guided value selection
+     *
+     * Includes or excludes the element of the value first, as the value says.
+     *
+     * Requires \code #include <gecode/set/branch.hh> \endcode
+     * \ingroup FuncSetValCommit
+     */
+    class ValCommitSolution : public ValCommit<SetView, int> {
+    public:
+        /// Constructor for initialization
+        ValCommitSolution(Space& home, const ValBranch<Var>& vb);
+        /// Constructor for cloning
+        ValCommitSolution(Space& home, ValCommitSolution& vc);
         /// Commit view \a x at position \a i to value \a n for alternative \a a
         ModEvent commit(Space& home, unsigned int a, SetView x, int i, int n);
         /// Create no-good literal for alternative \a a

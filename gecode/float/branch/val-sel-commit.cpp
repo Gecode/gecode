@@ -49,6 +49,12 @@ namespace Gecode::Float::Branch {
             } else {
                 return new (home) ValSelCommit<ValSelFunction<FloatView>, ValCommitFunction<FloatView>>(home, fvb);
             }
+        case FloatValBranch::SEL_SOLUTION_SPLIT_MIN:
+            return new (home) ValSelCommit<ValSelSolution<ValSelLq>, ValCommitLqGq>(home, fvb);
+        case FloatValBranch::SEL_SOLUTION_SPLIT_MAX:
+            return new (home) ValSelCommit<ValSelSolution<ValSelGq>, ValCommitLqGq>(home, fvb);
+        case FloatValBranch::SEL_SOLUTION_SPLIT_RND:
+            return new (home) ValSelCommit<ValSelSolution<ValSelRnd>, ValCommitLqGq>(home, fvb);
         default:
             throw UnknownBranching("Float::branch");
         }

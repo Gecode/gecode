@@ -5219,6 +5219,68 @@ namespace Gecode {
 
 namespace Gecode {
 
+    /**
+     * \brief Stored solution values for solution-guided value selection
+     *
+     * Holds one value per variable position for INT_VAL_SOLUTION and
+     * BOOL_VAL_SOLUTION. Empty until update() stores values from assigned
+     * variables, typically a solution. A restart-based search can update it
+     * from Space::hub():
+     * \code
+     * void hub(HubContext& hc) override {
+     *   if ((hc.engine() == MetaEngine::Restart) && (hc.event() == MetaEvent::Solution))
+     *     sv.update(down_cast<const Model&>(*hc.last()).x);
+     *   Space::hub(hc);
+     * }
+     * \endcode
+     *
+     * Copies share the stored values across clones and threads. Updates are
+     * serialized and reads take no lock: a concurrent reader may see a mix of
+     * old and new values, which only affects which value is tried first.
+     *
+     * \ingroup TaskModelIntBranch
+     */
+    class IntSolutionValues : public SharedHandle {
+    protected:
+        class Storage;
+        /// Return object of correct type
+        Storage& object() const;
+
+    public:
+        /// Construct as not yet initialized; only assignment may be used
+        IntSolutionValues();
+        /// Create handle for \a n positions with no stored values
+        GECODE_INT_EXPORT explicit IntSolutionValues(int n);
+        /**
+         * \brief Store the values of the assigned integer variables \a x
+         *
+         * Throws Int::ArgumentSizeMismatch if sizes differ or
+         * Int::ValOfUnassignedVar if a variable is unassigned, leaving stored
+         * values unchanged.
+         */
+        GECODE_INT_EXPORT void update(const IntVarArgs& x);
+        /**
+         * \brief Store the values of the assigned Boolean variables \a x
+         *
+         * Throws Int::ArgumentSizeMismatch if sizes differ or
+         * Int::ValOfUnassignedVar if a variable is unassigned, leaving stored
+         * values unchanged.
+         */
+        GECODE_INT_EXPORT void update(const BoolVarArgs& x);
+        /// Whether no values have been stored yet
+        bool empty() const;
+        /// Return number of positions
+        int size() const;
+        /// Return stored value at position \a i
+        int operator[](int i) const;
+    };
+
+} // namespace Gecode
+
+#include <gecode/int/branch/solution-values.hpp>
+
+namespace Gecode {
+
     /// Function type for printing branching alternatives for integer variables
     using IntVarValPrint = std::function<void(const Space& home, const Brancher& b, unsigned int a, IntVar x, int i,
                                               const int& n, std::ostream& o)>;
@@ -5476,6 +5538,34 @@ namespace Gecode {
      * largest and second-largest value still in the domain.
      */
     IntVarBranch INT_VAR_REGRET_MAX_MAX(BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * Keeps up to \a k variables whose alternatives failed most recently,
+     * selecting the most recent one that is unassigned and passes the branch
+     * filter, or falling back to \a vars. Value selection is unchanged. Throws
+     * IllegalConflictSetSize if \a k is less than 1.
+     *
+     * Each branch() call has its own conflict set, shared across clones,
+     * threads, portfolio assets, and restarts. Learns only from engines that
+     * report failures (see Choice::alternative_failed()), so with LDS it
+     * selects as \a vars does. Choices record their variable, so recomputation
+     * and archives commit as before. With BAB, which stored nodes fail
+     * unreported under a new bound depends on the recomputation distances, and
+     * so can the search.
+     *
+     * Supported only by branch(), as the only or first selection of a
+     * tie-break, and not with INT_VALUES_MIN or INT_VALUES_MAX. Other uses
+     * (including assign(), symmetry breaking, and open lists) throw
+     * UnsupportedLastConflict.
+     *
+     * Based on:
+     *   Christophe Lecoutre, Lakhdar Saïs, Sébastien Tabary, Vincent Vidal.
+     *   Reasoning from last conflict(s) in constraint programming.
+     *   Artificial Intelligence 173(18), 2009.
+     */
+    IntVarBranch INT_VAR_LAST_CONFLICT(int k, const IntVarBranch& vars);
 
     /// Select first unassigned variable
     BoolVarBranch BOOL_VAR_NONE();
@@ -5513,6 +5603,13 @@ namespace Gecode {
     BoolVarBranch BOOL_VAR_CHB_MAX(const BoolCHB& c, BranchTbl tbl = nullptr);
     /// Select variable with largest CHB Q-score
     BoolVarBranch BOOL_VAR_CHB_MAX(BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * As INT_VAR_LAST_CONFLICT, with any Boolean value selection.
+     */
+    BoolVarBranch BOOL_VAR_LAST_CONFLICT(int k, const BoolVarBranch& vars);
     //@}
 
 } // namespace Gecode
@@ -5538,15 +5635,21 @@ namespace Gecode {
             SEL_SPLIT_MAX, ///< Select values greater than mean of smallest and largest value
             SEL_RANGE_MIN, ///< Select the smallest range of the variable domain if it has several ranges, otherwise select values not greater than mean of smallest and largest value
             SEL_RANGE_MAX, ///< Select the largest range of the variable domain if it has several ranges, otherwise select values greater than mean of smallest and largest value
-            SEL_VAL_COMMIT, ///< Select value according to user-defined functions
-            SEL_VALUES_MIN, ///< Select all values starting from smallest
-            SEL_VALUES_MAX  ///< Select all values starting from largest
+            SEL_VAL_COMMIT,   ///< Select value according to user-defined functions
+            SEL_VALUES_MIN,   ///< Select all values starting from smallest
+            SEL_VALUES_MAX,   ///< Select all values starting from largest
+            SEL_SOLUTION_MIN, ///< Select stored solution value, otherwise smallest value
+            SEL_SOLUTION_MED, ///< Select stored solution value, otherwise greatest value not greater than the median
+            SEL_SOLUTION_MAX, ///< Select stored solution value, otherwise largest value
+            SEL_SOLUTION_RND  ///< Select stored solution value, otherwise random value
         };
         using enum Select;
 
     protected:
         /// Which value to select
         Select s;
+        /// Stored solution values (only for solution-guided selection)
+        IntSolutionValues sv;
 
     public:
         /// Initialize with selection strategy \a s
@@ -5555,8 +5658,12 @@ namespace Gecode {
         IntValBranch(const Rnd& r);
         /// Initialize with value function \a f and commit function \a c
         IntValBranch(IntBranchVal v, IntBranchCommit c);
+        /// Initialize with solution values \a v and \a fallback (see INT_VAL_SOLUTION)
+        IntValBranch(const IntSolutionValues& v, const IntValBranch& fallback);
         /// Return selection strategy
         Select select() const;
+        /// Return stored solution values (uninitialized if not solution-guided)
+        const IntSolutionValues& solution_values() const;
     };
 
     /**
@@ -5568,16 +5675,21 @@ namespace Gecode {
     public:
         /// Which value selection
         enum class Select {
-            SEL_MIN,       ///< Select smallest value
-            SEL_MAX,       ///< Select largest value
-            SEL_RND,       ///< Select random value
-            SEL_VAL_COMMIT ///< Select value according to user-defined functions
+            SEL_MIN,          ///< Select smallest value
+            SEL_MAX,          ///< Select largest value
+            SEL_RND,          ///< Select random value
+            SEL_VAL_COMMIT,   ///< Select value according to user-defined functions
+            SEL_SOLUTION_MIN, ///< Select stored solution value, otherwise smallest value
+            SEL_SOLUTION_MAX, ///< Select stored solution value, otherwise largest value
+            SEL_SOLUTION_RND  ///< Select stored solution value, otherwise random value
         };
         using enum Select;
 
     protected:
         /// Which value to select
         Select s;
+        /// Stored solution values (only for solution-guided selection)
+        IntSolutionValues sv;
 
     public:
         /// Initialize with selection strategy \a s
@@ -5586,8 +5698,12 @@ namespace Gecode {
         BoolValBranch(const Rnd& r);
         /// Initialize with value function \a f and commit function \a c
         BoolValBranch(BoolBranchVal v, BoolBranchCommit c);
+        /// Initialize with solution values \a v and \a fallback (see BOOL_VAL_SOLUTION)
+        BoolValBranch(const IntSolutionValues& v, const BoolValBranch& fallback);
         /// Return selection strategy
         Select select() const;
+        /// Return stored solution values (uninitialized if not solution-guided)
+        const IntSolutionValues& solution_values() const;
     };
 
     /**
@@ -5622,6 +5738,29 @@ namespace Gecode {
     IntValBranch INT_VALUES_MIN();
     /// Try all values starting from largest
     IntValBranch INT_VALUES_MAX();
+    /**
+     * \brief Select the value stored in \a v, otherwise as \a fallback
+     *
+     * Selects the value stored at the variable's position \a i in \a v, or
+     * falls back to \a fallback when \a v is empty, \a i is at least
+     * v.size(), or the stored value is not in the domain. The first
+     * alternative assigns the selected value and the second removes it.
+     * Choices record their value, so later updates to \a v affect neither
+     * recomputation nor no-goods.
+     *
+     * \a fallback must be INT_VAL_MIN, INT_VAL_MED, INT_VAL_MAX, or
+     * INT_VAL_RND; others throw UnsupportedFallback. An uninitialized
+     * \a v throws UninitializedSolutionValues.
+     *
+     * Based on solution-based phase saving:
+     *   Emir Demirović, Geoffrey Chu, Peter J. Stuckey. Solution-based phase
+     *   saving for CP: A value-selection heuristic to simulate local search
+     *   behavior in complete solvers. CP 2018.
+     * which follows:
+     *   J. Christopher Beck. Solution-guided multi-point constructive search
+     *   for job shop scheduling. JAIR 29, 2007.
+     */
+    IntValBranch INT_VAL_SOLUTION(const IntSolutionValues& v, const IntValBranch& fallback = INT_VAL_MIN());
 
     /// Select smallest value
     BoolValBranch BOOL_VAL_MIN();
@@ -5636,6 +5775,13 @@ namespace Gecode {
      * and that \a x must be different from \a n for the second alternative.
      */
     BoolValBranch BOOL_VAL(BoolBranchVal v, BoolBranchCommit c = nullptr);
+    /**
+     * \brief Select the value stored in \a v, otherwise as \a fallback
+     *
+     * As INT_VAL_SOLUTION, with BOOL_VAL_MIN, BOOL_VAL_MAX, or BOOL_VAL_RND
+     * as fallback.
+     */
+    BoolValBranch BOOL_VAL_SOLUTION(const IntSolutionValues& v, const BoolValBranch& fallback = BOOL_VAL_MIN());
     //@}
 
 } // namespace Gecode

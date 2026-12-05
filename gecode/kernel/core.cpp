@@ -968,6 +968,9 @@ namespace Gecode {
         e << id();
     }
 
+    void
+    Choice::alternative_failed(unsigned int) const noexcept {}
+
     bool
     NGL::notice() const {
         return false;

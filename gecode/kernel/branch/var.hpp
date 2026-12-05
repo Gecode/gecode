@@ -71,6 +71,8 @@ namespace Gecode {
         CHB _chb;
         /// Merit function
         MeritFunction _mf;
+        /// Conflict-set size of last-conflict selection, or 0 if not used
+        int _lc = 0;
 
     public:
         /// Initialize
@@ -109,6 +111,10 @@ namespace Gecode {
         void chb(const CHB& chb);
         /// Return merit function
         MeritFunction merit() const;
+        /// Return conflict-set size of last-conflict selection, or 0 if not used
+        int last_conflict() const;
+        /// Use last-conflict selection with conflict-set size \a k
+        void last_conflict(int k);
     };
 
     // Variable branching
@@ -204,6 +210,20 @@ namespace Gecode {
     inline VarBranch<Var>::MeritFunction
     VarBranch<Var>::merit() const {
         return _mf;
+    }
+
+    template <class Var>
+    inline int
+    VarBranch<Var>::last_conflict() const {
+        return _lc;
+    }
+
+    template <class Var>
+    inline void
+    VarBranch<Var>::last_conflict(int k) {
+        if (k < 1)
+            throw IllegalConflictSetSize("VarBranch<Var>::last_conflict");
+        _lc = k;
     }
 
 } // namespace Gecode

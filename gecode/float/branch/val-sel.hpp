@@ -99,6 +99,42 @@ namespace Gecode::Float::Branch {
         r.~Rnd();
     }
 
+    template <class Fallback>
+    forceinline
+    ValSelSolution<Fallback>::ValSelSolution(Space& home, const ValBranch<Var>& vb)
+        : ValSel<FloatView, FloatNumBranch>(home, vb), sv(static_cast<const FloatValBranch&>(vb).solution_values()),
+          fb(home, vb) {}
+    template <class Fallback>
+    forceinline
+    ValSelSolution<Fallback>::ValSelSolution(Space& home, ValSelSolution& vs)
+        : ValSel<FloatView, FloatNumBranch>(home, vs), sv(vs.sv), fb(home, vs.fb) {}
+    template <class Fallback>
+    forceinline FloatNumBranch
+    ValSelSolution<Fallback>::val(const Space& home, FloatView x, int i) {
+        if (!sv.empty() && (i < sv.size())) {
+            // Read the stored value once, as another thread may update it
+            FloatNum v = sv[i];
+            if ((x.min() <= v) && (v <= x.max())) {
+                FloatNumBranch nl;
+                nl.n = x.med();
+                nl.l = (v <= nl.n);
+                return nl;
+            }
+        }
+        return fb.val(home, x, i);
+    }
+    template <class Fallback>
+    forceinline bool
+    ValSelSolution<Fallback>::notice() const {
+        return true;
+    }
+    template <class Fallback>
+    forceinline void
+    ValSelSolution<Fallback>::dispose(Space& home) {
+        sv.~FloatSolutionValues();
+        fb.dispose(home);
+    }
+
 } // namespace Gecode::Float::Branch
 
 // STATISTICS: float-branch

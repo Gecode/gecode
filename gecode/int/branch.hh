@@ -416,6 +416,50 @@ namespace Gecode::Int::Branch {
         int val(const Space& home, IntView x, int i);
     };
 
+    /**
+     * \brief Value selection class for the stored solution value of a view
+     *
+     * Selects the stored value at the view's position when available and in
+     * the domain; otherwise delegates to \a Fallback.
+     *
+     * Requires \code #include <gecode/int/branch.hh> \endcode
+     * \ingroup FuncIntValSel
+     */
+    template <class View, class Fallback>
+    class ValSelSolution : public ValSel<View, int> {
+    public:
+        using typename ValSel<View, int>::Var;
+
+    protected:
+        /// The stored solution values
+        IntSolutionValues sv;
+        /// The fallback value selection
+        Fallback fb;
+
+    public:
+        /// Constructor for initialization
+        ValSelSolution(Space& home, const ValBranch<Var>& vb);
+        /// Constructor for cloning
+        ValSelSolution(Space& home, ValSelSolution& vs);
+        /// Split the random state of the fallback by \a a
+        void
+        random_split(unsigned int a) {
+            fb.random_split(a);
+        }
+        /// Whether the fallback has random state
+        bool
+        random() const {
+            // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.rand): a member random(), not the C library function
+            return fb.random();
+        }
+        /// Return value of view \a x at position \a i
+        int val(const Space& home, View x, int i);
+        /// Whether dispose must always be called (that is, notice is needed)
+        bool notice() const;
+        /// Delete value selection
+        void dispose(Space& home);
+    };
+
 } // namespace Gecode::Int::Branch
 
 #include <gecode/int/branch/val-sel.hpp>

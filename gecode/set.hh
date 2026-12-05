@@ -1345,11 +1345,63 @@ namespace Gecode {
     SetVarBranch SET_VAR_CHB_SIZE_MAX(BranchTbl tbl = nullptr);
     /// Select variable with largest CHB Q-score divided by domain size
     SetVarBranch SET_VAR_CHB_SIZE_MAX(const SetCHB& c, BranchTbl tbl = nullptr);
+    /**
+     * \brief Select the variable that failed most recently, otherwise as
+     *        \a vars
+     *
+     * As INT_VAR_LAST_CONFLICT, with any set value selection.
+     */
+    SetVarBranch SET_VAR_LAST_CONFLICT(int k, const SetVarBranch& vars);
     //@}
 
 } // namespace Gecode
 
 #include <gecode/set/branch/var.hpp>
+
+namespace Gecode {
+
+    /**
+     * \brief Stored solution sets for solution-guided value selection
+     *
+     * Holds one set per variable position for SET_VAL_SOLUTION. Empty until
+     * update() stores sets, typically from a solution, and updated as
+     * IntSolutionValues is.
+     *
+     * Copies share the stored sets across clones and threads. Updates and
+     * reads take a lock.
+     *
+     * \ingroup TaskModelSetBranch
+     */
+    class SetSolutionValues : public SharedHandle {
+    protected:
+        class Storage;
+        /// Return object of correct type
+        Storage& object() const;
+
+    public:
+        /// Construct as not yet initialized; only assignment may be used
+        SetSolutionValues();
+        /// Create handle for \a n positions with no stored sets
+        GECODE_SET_EXPORT explicit SetSolutionValues(int n);
+        /**
+         * \brief Store the greatest lower bounds of \a x
+         *
+         * For assigned variables, these are their values. Throws
+         * Set::ArgumentSizeMismatch if sizes differ, leaving stored sets
+         * unchanged.
+         */
+        GECODE_SET_EXPORT void update(const SetVarArgs& x);
+        /// Whether no sets have been stored yet
+        bool empty() const;
+        /// Return number of positions
+        int size() const;
+        /// Return stored set at position \a i
+        GECODE_SET_EXPORT IntSet operator[](int i) const;
+    };
+
+} // namespace Gecode
+
+#include <gecode/set/branch/solution-values.hpp>
 
 namespace Gecode {
 
@@ -1362,21 +1414,31 @@ namespace Gecode {
     public:
         /// Which value selection
         enum class Select {
-            SEL_MIN_INC,   ///< Include smallest element
-            SEL_MIN_EXC,   ///< Exclude smallest element
-            SEL_MED_INC,   ///< Include median element (rounding downwards)
-            SEL_MED_EXC,   ///< Exclude median element (rounding downwards)
-            SEL_MAX_INC,   ///< Include largest element
-            SEL_MAX_EXC,   ///< Exclude largest element
-            SEL_RND_INC,   ///< Include random element
-            SEL_RND_EXC,   ///< Exclude random element
-            SEL_VAL_COMMIT ///< Select value according to user-defined functions
+            SEL_MIN_INC,          ///< Include smallest element
+            SEL_MIN_EXC,          ///< Exclude smallest element
+            SEL_MED_INC,          ///< Include median element (rounding downwards)
+            SEL_MED_EXC,          ///< Exclude median element (rounding downwards)
+            SEL_MAX_INC,          ///< Include largest element
+            SEL_MAX_EXC,          ///< Exclude largest element
+            SEL_RND_INC,          ///< Include random element
+            SEL_RND_EXC,          ///< Exclude random element
+            SEL_VAL_COMMIT,       ///< Select value according to user-defined functions
+            SEL_SOLUTION_MIN_INC, ///< Follow stored solution set, otherwise include smallest element
+            SEL_SOLUTION_MIN_EXC, ///< Follow stored solution set, otherwise exclude smallest element
+            SEL_SOLUTION_MED_INC, ///< Follow stored solution set, otherwise include median element
+            SEL_SOLUTION_MED_EXC, ///< Follow stored solution set, otherwise exclude median element
+            SEL_SOLUTION_MAX_INC, ///< Follow stored solution set, otherwise include largest element
+            SEL_SOLUTION_MAX_EXC, ///< Follow stored solution set, otherwise exclude largest element
+            SEL_SOLUTION_RND_INC, ///< Follow stored solution set, otherwise include random element
+            SEL_SOLUTION_RND_EXC  ///< Follow stored solution set, otherwise exclude random element
         };
         using enum Select;
 
     protected:
         /// Which value to select
         Select s;
+        /// Stored solution sets (only for solution-guided selection)
+        SetSolutionValues sv;
 
     public:
         /// Initialize with selection strategy \a s
@@ -1385,8 +1447,12 @@ namespace Gecode {
         SetValBranch(Select s, const Rnd& r);
         /// Initialize with value function \a f and commit function \a c
         SetValBranch(SetBranchVal v, SetBranchCommit c);
+        /// Initialize with solution sets \a v and \a fallback (see SET_VAL_SOLUTION)
+        SetValBranch(const SetSolutionValues& v, const SetValBranch& fallback);
         /// Return selection strategy
         Select select() const;
+        /// Return stored solution sets (uninitialized if not solution-guided)
+        const SetSolutionValues& solution_values() const;
     };
 
     /**
@@ -1418,6 +1484,23 @@ namespace Gecode {
      * and that \a n must be excluded from \a x otherwise.
      */
     SetValBranch SET_VAL(SetBranchVal v, SetBranchCommit c = nullptr);
+    /**
+     * \brief Follow the set stored in \a v, otherwise as \a fallback
+     *
+     * Includes first the smallest undecided element of the set stored at the
+     * variable's position \a i in \a v. If no undecided element is in that
+     * set, excludes first the smallest undecided element. Falls back to
+     * \a fallback when \a v is empty or \a i is at least v.size(). Choices
+     * record their element, so later updates to \a v affect neither
+     * recomputation nor no-goods. Print functions receive the element, with
+     * alternative 0 for including it and 1 for excluding it.
+     *
+     * \a fallback must be one of SET_VAL_MIN_INC to SET_VAL_RND_EXC; others
+     * throw UnsupportedFallback. An uninitialized \a v throws
+     * UninitializedSolutionValues. Symmetry breaking with LDSB throws
+     * Int::LDSBBadValueSelection.
+     */
+    SetValBranch SET_VAL_SOLUTION(const SetSolutionValues& v, const SetValBranch& fallback = SET_VAL_MIN_INC());
     //@}
 
 } // namespace Gecode

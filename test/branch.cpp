@@ -149,22 +149,46 @@ namespace Test::Branch {
      */
     //@{
     /// Names for integer variable selections
-    const char* int_var_branch_name[] = {
-        "SINGLE VARIABLE",         "INT_VAR_NONE",           "INT_VAR_RND",           "INT_VAR_MERIT_MIN",
-        "INT_VAR_MERIT_MAX",       "INT_VAR_DEGREE_MIN",     "INT_VAR_DEGREE_MAX",    "INT_VAR_AFC_MIN",
-        "INT_VAR_AFC_MAX",         "INT_VAR_ACTION_MIN",     "INT_VAR_ACTION_MAX",    "INT_VAR_CHB_MIN",
-        "INT_VAR_CHB_MAX",         "INT_VAR_MIN_MIN",        "INT_VAR_MIN_MAX",       "INT_VAR_MAX_MIN",
-        "INT_VAR_MAX_MAX",         "INT_VAR_SIZE_MIN",       "INT_VAR_SIZE_MAX",      "INT_VAR_DEGREE_SIZE_MIN",
-        "INT_VAR_DEGREE_SIZE_MAX", "INT_VAR_AFC_SIZE_MIN",   "INT_VAR_AFC_SIZE_MAX",  "INT_VAR_ACTION_SIZE_MIN",
-        "INT_VAR_ACTION_SIZE_MAX", "INT_VAR_CHB_SIZE_MIN",   "INT_VAR_CHB_SIZE_MAX",  "INT_VAR_REGRET_MIN_MIN",
-        "INT_VAR_REGRET_MIN_MAX",  "INT_VAR_REGRET_MAX_MIN", "INT_VAR_REGRET_MAX_MAX"};
+    const char* int_var_branch_name[] = {"SINGLE VARIABLE",
+                                         "INT_VAR_NONE",
+                                         "INT_VAR_RND",
+                                         "INT_VAR_MERIT_MIN",
+                                         "INT_VAR_MERIT_MAX",
+                                         "INT_VAR_DEGREE_MIN",
+                                         "INT_VAR_DEGREE_MAX",
+                                         "INT_VAR_AFC_MIN",
+                                         "INT_VAR_AFC_MAX",
+                                         "INT_VAR_ACTION_MIN",
+                                         "INT_VAR_ACTION_MAX",
+                                         "INT_VAR_CHB_MIN",
+                                         "INT_VAR_CHB_MAX",
+                                         "INT_VAR_MIN_MIN",
+                                         "INT_VAR_MIN_MAX",
+                                         "INT_VAR_MAX_MIN",
+                                         "INT_VAR_MAX_MAX",
+                                         "INT_VAR_SIZE_MIN",
+                                         "INT_VAR_SIZE_MAX",
+                                         "INT_VAR_DEGREE_SIZE_MIN",
+                                         "INT_VAR_DEGREE_SIZE_MAX",
+                                         "INT_VAR_AFC_SIZE_MIN",
+                                         "INT_VAR_AFC_SIZE_MAX",
+                                         "INT_VAR_ACTION_SIZE_MIN",
+                                         "INT_VAR_ACTION_SIZE_MAX",
+                                         "INT_VAR_CHB_SIZE_MIN",
+                                         "INT_VAR_CHB_SIZE_MAX",
+                                         "INT_VAR_REGRET_MIN_MIN",
+                                         "INT_VAR_REGRET_MIN_MAX",
+                                         "INT_VAR_REGRET_MAX_MIN",
+                                         "INT_VAR_REGRET_MAX_MAX",
+                                         "INT_VAR_LAST_CONFLICT"};
     /// Number of integer variable selections
     const int n_int_var_branch = sizeof(int_var_branch_name) / sizeof(const char*);
     /// Names for Boolean variable selections
-    const char* bool_var_branch_name[] = {
-        "SINGLE VARIABLE",     "BOOL_VAR_NONE",       "BOOL_VAR_RND",     "BOOL_VAR_MERIT_MIN", "BOOL_VAR_MERIT_MAX",
-        "BOOL_VAR_DEGREE_MIN", "BOOL_VAR_DEGREE_MAX", "BOOL_VAR_AFC_MIN", "BOOL_VAR_AFC_MAX",   "BOOL_VAR_ACTION_MIN",
-        "BOOL_VAR_ACTION_MAX", "BOOL_VAR_CHB_MIN",    "BOOL_VAR_CHB_MAX"};
+    const char* bool_var_branch_name[] = {"SINGLE VARIABLE",     "BOOL_VAR_NONE",         "BOOL_VAR_RND",
+                                          "BOOL_VAR_MERIT_MIN",  "BOOL_VAR_MERIT_MAX",    "BOOL_VAR_DEGREE_MIN",
+                                          "BOOL_VAR_DEGREE_MAX", "BOOL_VAR_AFC_MIN",      "BOOL_VAR_AFC_MAX",
+                                          "BOOL_VAR_ACTION_MIN", "BOOL_VAR_ACTION_MAX",   "BOOL_VAR_CHB_MIN",
+                                          "BOOL_VAR_CHB_MAX",    "BOOL_VAR_LAST_CONFLICT"};
     /// Number of integer variable selections
     const int n_bool_var_branch = sizeof(bool_var_branch_name) / sizeof(const char*);
     /// Test function for branch merit function
@@ -181,11 +205,12 @@ namespace Test::Branch {
     const char* int_val_branch_name[] = {"INT_VAL_MIN",       "INT_VAL_MED",       "INT_VAL_MAX",
                                          "INT_VAL_RND",       "INT_VAL_SPLIT_MIN", "INT_VAL_SPLIT_MAX",
                                          "INT_VAL_RANGE_MIN", "INT_VAL_RANGE_MAX", "INT_VAL",
-                                         "INT_VALUES_MIN",    "INT_VALUES_MAX"};
+                                         "INT_VALUES_MIN",    "INT_VALUES_MAX",    "INT_VAL_SOLUTION"};
     /// Number of integer value selections
     const int n_int_val_branch = sizeof(int_val_branch_name) / sizeof(const char*);
     /// Names for Boolean value selections
-    const char* bool_val_branch_name[] = {"BOOL_VAL_MIN", "BOOL_VAL_MAX", "BOOL_VAL_RND", "BOOL_VAL"};
+    const char* bool_val_branch_name[] = {"BOOL_VAL_MIN", "BOOL_VAL_MAX", "BOOL_VAL_RND", "BOOL_VAL",
+                                          "BOOL_VAL_SOLUTION"};
     /// Number of Boolean value selections
     const int n_bool_val_branch = sizeof(bool_val_branch_name) / sizeof(const char*);
     /// Test function for branch value function
@@ -214,7 +239,7 @@ namespace Test::Branch {
         "SET_VAR_CHB_MAX",         "SET_VAR_MIN_MIN",      "SET_VAR_MIN_MAX",      "SET_VAR_MAX_MIN",
         "SET_VAR_MAX_MAX",         "SET_VAR_SIZE_MIN",     "SET_VAR_SIZE_MAX",     "SET_VAR_DEGREE_SIZE_MIN",
         "SET_VAR_DEGREE_SIZE_MAX", "SET_VAR_AFC_SIZE_MIN", "SET_VAR_AFC_SIZE_MAX", "SET_VAR_ACTION_SIZE_MIN",
-        "SET_VAR_ACTION_SIZE_MAX", "SET_VAR_CHB_SIZE_MIN", "SET_VAR_CHB_SIZE_MAX"};
+        "SET_VAR_ACTION_SIZE_MAX", "SET_VAR_CHB_SIZE_MIN", "SET_VAR_CHB_SIZE_MAX", "SET_VAR_LAST_CONFLICT"};
     /// Number of set variable selections
     const int n_set_var_branch = sizeof(set_var_branch_name) / sizeof(const char*);
     /// Test function for branch merit function
@@ -223,9 +248,9 @@ namespace Test::Branch {
         return 2.0;
     }
     /// Names for set value selections
-    const char* set_val_branch_name[] = {"SET_VAL_MIN_INC", "SET_VAL_MIN_EXC", "SET_VAL_MED_INC",
-                                         "SET_VAL_MED_EXC", "SET_VAL_MAX_INC", "SET_VAL_MAX_EXC",
-                                         "SET_VAL_RND_INC", "SET_VAL_RND_EXC", "SET_VAL"};
+    const char* set_val_branch_name[] = {"SET_VAL_MIN_INC", "SET_VAL_MIN_EXC", "SET_VAL_MED_INC", "SET_VAL_MED_EXC",
+                                         "SET_VAL_MAX_INC", "SET_VAL_MAX_EXC", "SET_VAL_RND_INC", "SET_VAL_RND_EXC",
+                                         "SET_VAL",         "SET_VAL_SOLUTION"};
     /// Number of set value selections
     const int n_set_val_branch = sizeof(set_val_branch_name) / sizeof(const char*);
     /// Test function for branch value function
@@ -251,7 +276,7 @@ namespace Test::Branch {
         "FLOAT_VAR_CHB_MAX",         "FLOAT_VAR_MIN_MIN",      "FLOAT_VAR_MIN_MAX",      "FLOAT_VAR_MAX_MIN",
         "FLOAT_VAR_MAX_MAX",         "FLOAT_VAR_SIZE_MIN",     "FLOAT_VAR_SIZE_MAX",     "FLOAT_VAR_DEGREE_SIZE_MIN",
         "FLOAT_VAR_DEGREE_SIZE_MAX", "FLOAT_VAR_AFC_SIZE_MIN", "FLOAT_VAR_AFC_SIZE_MAX", "FLOAT_VAR_ACTION_SIZE_MIN",
-        "FLOAT_VAR_ACTION_SIZE_MAX", "FLOAT_VAR_CHB_SIZE_MIN", "FLOAT_VAR_CHB_SIZE_MAX"};
+        "FLOAT_VAR_ACTION_SIZE_MAX", "FLOAT_VAR_CHB_SIZE_MIN", "FLOAT_VAR_CHB_SIZE_MAX", "FLOAT_VAR_LAST_CONFLICT"};
     /// Number of float variable selections
     const int n_float_var_branch = sizeof(float_var_branch_name) / sizeof(const char*);
     /// Test function for branch merit function
@@ -261,7 +286,7 @@ namespace Test::Branch {
     }
     /// Names for float value selections
     const char* float_val_branch_name[] = {"FLOAT_VAL_SPLIT_MIN", "FLOAT_VAL_SPLIT_MAX", "FLOAT_VAL_SPLIT_RND",
-                                           "FLOAT_VAL"};
+                                           "FLOAT_VAL", "FLOAT_VAL_SOLUTION"};
     /// Number of float value selections
     const int n_float_val_branch = sizeof(float_val_branch_name) / sizeof(const char*);
     /// Test function for branch value function
@@ -344,9 +369,26 @@ namespace Test::Branch {
         for (int i = arity; i--;)
             d[i] = i;
 
+        // Values of one solution for solution-guided value selection
+        IntSolutionValues sv(arity);
+        {
+            IntTestSpace* s = root->clone();
+            branch(*s, s->x, INT_VAR_NONE(), INT_VAL_MAX());
+            DFS<IntTestSpace> e(s);
+            delete s;
+            IntTestSpace* solution = e.next();
+            sv.update(solution->x);
+            delete solution;
+        }
+
+        // Last-conflict selection comes last and is only supported as the
+        // first tie-break selection and not with INT_VALUES_MIN/MAX
+        const int last_conflict = n_int_var_branch - 1;
         for (int vara = 0; vara < n_int_var_branch; vara++) {
-            for (int varb = 1; varb < n_int_var_branch; varb++) {
+            for (int varb = 1; varb < last_conflict; varb++) {
                 for (int val = 0; val < n_int_val_branch; val++) {
+                    if ((vara == last_conflict) && ((val == 9) || (val == 10)))
+                        continue;
                     Rnd r(1);
 
                     IntValBranch ivb;
@@ -383,6 +425,9 @@ namespace Test::Branch {
                         break;
                     case 10:
                         ivb = INT_VALUES_MAX();
+                        break;
+                    case 11:
+                        ivb = INT_VAL_SOLUTION(sv, INT_VAL_RND(r));
                         break;
                     }
 
@@ -490,6 +535,9 @@ namespace Test::Branch {
                         case 30:
                             ivba = INT_VAR_REGRET_MAX_MAX();
                             break;
+                        case 31:
+                            ivba = INT_VAR_LAST_CONFLICT(2, INT_VAR_SIZE_MIN());
+                            break;
                         }
 
                         Rnd rb(2);
@@ -592,7 +640,10 @@ namespace Test::Branch {
                             break;
                         }
 
-                        switch (_rand(9U)) {
+                        // Cases with ivba as the first selection
+                        const unsigned int first[3] = {0U, 2U, 5U};
+                        const unsigned int tb = (vara == last_conflict) ? first[_rand(3U)] : _rand(9U);
+                        switch (tb) {
                         case 0U:
                             branch(*c, c->x, ivba, ivb);
                             break;
@@ -663,8 +714,23 @@ namespace Test::Branch {
         post(*root, root->x);
         results.clear();
 
+        // Values of one solution for solution-guided value selection
+        IntSolutionValues sv(arity);
+        {
+            BoolTestSpace* s = root->clone();
+            branch(*s, s->x, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            DFS<BoolTestSpace> e(s);
+            delete s;
+            BoolTestSpace* solution = e.next();
+            sv.update(solution->x);
+            delete solution;
+        }
+
+        // Last-conflict selection comes last and is only supported as the
+        // first tie-break selection
+        const int last_conflict = n_bool_var_branch - 1;
         for (int vara = 0; vara < n_bool_var_branch; vara++) {
-            for (int varb = 1; varb < n_bool_var_branch; varb++) {
+            for (int varb = 1; varb < last_conflict; varb++) {
                 for (int val = 0; val < n_bool_val_branch; val++) {
 
                     Rnd r(1);
@@ -682,6 +748,9 @@ namespace Test::Branch {
                         break;
                     case 3:
                         bvb = BOOL_VAL(&bool_val);
+                        break;
+                    case 4:
+                        bvb = BOOL_VAL_SOLUTION(sv, BOOL_VAL_RND(r));
                         break;
                     }
 
@@ -736,6 +805,9 @@ namespace Test::Branch {
                         case 12:
                             bvba = BOOL_VAR_CHB_MAX(bca);
                             break;
+                        case 13:
+                            bvba = BOOL_VAR_LAST_CONFLICT(2, BOOL_VAR_DEGREE_MAX());
+                            break;
                         }
 
                         Rnd rb(2);
@@ -784,7 +856,10 @@ namespace Test::Branch {
                             break;
                         }
 
-                        switch (_rand(9U)) {
+                        // Cases with bvba as the first selection
+                        const unsigned int first[3] = {0U, 2U, 5U};
+                        const unsigned int tb = (vara == last_conflict) ? first[_rand(3U)] : _rand(9U);
+                        switch (tb) {
                         case 0U:
                             branch(*c, c->x, bvba, bvb);
                             break;
@@ -860,8 +935,25 @@ namespace Test::Branch {
         root->status();
         results.clear();
 
+        // Sets of one solution for solution-guided value selection
+        SetSolutionValues sv(arity);
+        {
+            SetTestSpace* s = root->clone();
+            branch(*s, s->x, SET_VAR_NONE(), SET_VAL_MAX_EXC());
+            DFS<SetTestSpace> e(s);
+            delete s;
+            // Without a solution, the stored values stay empty
+            if (SetTestSpace* solution = e.next()) {
+                sv.update(solution->x);
+                delete solution;
+            }
+        }
+
+        // Last-conflict selection comes last and is only supported as the
+        // first tie-break selection
+        const int last_conflict = n_set_var_branch - 1;
         for (int vara = 0; vara < n_set_var_branch; vara++) {
-            for (int varb = 1; varb < n_set_var_branch; varb++) {
+            for (int varb = 1; varb < last_conflict; varb++) {
                 for (int val = 0; val < n_set_val_branch; val++) {
                     Rnd r(1);
 
@@ -894,11 +986,14 @@ namespace Test::Branch {
                     case 8:
                         svb = SET_VAL(&set_val);
                         break;
+                    case 9:
+                        svb = SET_VAL_SOLUTION(sv, SET_VAL_RND_EXC(r));
+                        break;
                     }
 
                     SetTestSpace* c = root->clone();
 
-                    if (vara == 0) {
+                    if ((vara == 0) && (val < 9)) {
                         for (int i = 0; i < c->x.size(); i++)
                             branch(*c, c->x[i], svb);
                     } else {
@@ -986,6 +1081,9 @@ namespace Test::Branch {
                             break;
                         case 26:
                             svba = SET_VAR_CHB_SIZE_MAX(sca);
+                            break;
+                        case 27:
+                            svba = SET_VAR_LAST_CONFLICT(2, SET_VAR_SIZE_MIN());
                             break;
                         }
 
@@ -1076,7 +1174,10 @@ namespace Test::Branch {
                             break;
                         }
 
-                        switch (_rand(9U)) {
+                        // Cases with svba as the first selection
+                        const unsigned int first[3] = {0U, 2U, 5U};
+                        const unsigned int tb = (vara == last_conflict) ? first[_rand(3U)] : _rand(9U);
+                        switch (tb) {
                         case 0U:
                             branch(*c, c->x, svba, svb);
                             break;
@@ -1151,8 +1252,25 @@ namespace Test::Branch {
         root->status();
         results.clear();
 
+        // Values of one solution for solution-guided value selection
+        FloatSolutionValues sv(arity);
+        {
+            FloatTestSpace* s = root->clone();
+            branch(*s, s->x, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MAX());
+            DFS<FloatTestSpace> e(s);
+            delete s;
+            // Without a solution, the stored values stay empty
+            if (FloatTestSpace* solution = e.next()) {
+                sv.update(solution->x);
+                delete solution;
+            }
+        }
+
+        // Last-conflict selection comes last and is only supported as the
+        // first tie-break selection
+        const int last_conflict = n_float_var_branch - 1;
         for (int vara = 0; vara < n_float_var_branch; vara++) {
-            for (int varb = 1; varb < n_float_var_branch; varb++) {
+            for (int varb = 1; varb < last_conflict; varb++) {
                 for (int val = 0; val < n_float_val_branch; val++) {
                     Rnd r(1);
 
@@ -1170,10 +1288,13 @@ namespace Test::Branch {
                     case 3:
                         fvb = FLOAT_VAL(&float_val);
                         break;
+                    case 4:
+                        fvb = FLOAT_VAL_SOLUTION(sv, FLOAT_VAL_SPLIT_RND(r));
+                        break;
                     }
 
                     FloatTestSpace* c = root->clone();
-                    if (vara == 0) {
+                    if ((vara == 0) && (val < 4)) {
                         for (int i = 0; i < c->x.size(); i++)
                             branch(*c, c->x[i], fvb);
                     } else {
@@ -1261,6 +1382,9 @@ namespace Test::Branch {
                             break;
                         case 26:
                             fvba = FLOAT_VAR_CHB_SIZE_MAX(fca);
+                            break;
+                        case 27:
+                            fvba = FLOAT_VAR_LAST_CONFLICT(2, FLOAT_VAR_SIZE_MIN());
                             break;
                         }
 
@@ -1351,7 +1475,10 @@ namespace Test::Branch {
                             break;
                         }
 
-                        switch (_rand(9U)) {
+                        // Cases with fvba as the first selection
+                        const unsigned int first[3] = {0U, 2U, 5U};
+                        const unsigned int tb = (vara == last_conflict) ? first[_rand(3U)] : _rand(9U);
+                        switch (tb) {
                         case 0U:
                             branch(*c, c->x, fvba, fvb);
                             break;

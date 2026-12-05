@@ -32,6 +32,8 @@
 
 #include "test/branch.hh"
 
+#include <gecode/search.hh>
+
 #ifdef GECODE_HAS_SET_VARS
 
 namespace Test::Branch {
@@ -59,6 +61,55 @@ namespace Test::Branch {
         Set d_3(TestTags::standard(), "Dense::3", d_dense, 3);
         Set s_3(TestTags::sweep(), "Sparse::3", d_sparse, 3);
     } // namespace
+
+    /// Space with two unconstrained set variables over 0..3
+    class SetSolutionSpace : public Gecode::Space {
+    public:
+        /// Variables
+        Gecode::SetVarArray x;
+        /// Initialize
+        SetSolutionSpace() : x(*this, 2, Gecode::IntSet::empty, 0, 3) {}
+        /// Constructor for cloning \a s
+        SetSolutionSpace(SetSolutionSpace& s) : Gecode::Space(s) {
+            x.update(*this, s.x);
+        }
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new SetSolutionSpace(*this);
+        }
+    };
+
+    /// Test that solution-guided selection finds the stored sets first
+    class SetSolutionValue : public Base {
+    public:
+        /// Create and register test
+        SetSolutionValue() : Base("Set::Branch::Solution::Value") {}
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            SetSolutionSpace stored;
+            dom(stored, stored.x[0], SRT_EQ, IntSet({1, 3}));
+            dom(stored, stored.x[1], SRT_EQ, IntSet::empty);
+            (void)stored.status();
+            SetSolutionValues sv(2);
+            sv.update(stored.x);
+
+            // The fallback alone would include every element first
+            auto* root = new SetSolutionSpace();
+            branch(*root, root->x, SET_VAR_NONE(), SET_VAL_SOLUTION(sv, SET_VAL_MIN_INC()));
+            DFS<SetSolutionSpace> e(root);
+            delete root;
+            SetSolutionSpace* s = e.next();
+            const bool ok = (s != nullptr) && s->x[0].assigned() && s->x[1].assigned() && (s->x[0].glb_size() == 2) &&
+                            s->x[0].contains(1) && s->x[0].contains(3) && (s->x[1].glb_size() == 0);
+            delete s;
+            return ok;
+        }
+    };
+
+    SetSolutionValue set_solution_value;
 
 } // namespace Test::Branch
 

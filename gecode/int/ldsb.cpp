@@ -291,6 +291,8 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::LDSB::branch");
         vars.expand(home, x);
         ViewArray<IntView> xv(home, x);
         ViewSel<IntView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -332,6 +334,9 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if ((vars.a.last_conflict() > 0) || (vars.b.last_conflict() > 0) || (vars.c.last_conflict() > 0) ||
+            (vars.d.last_conflict() > 0))
+            throw UnsupportedLastConflict("Int::LDSB::branch");
         vars.a.expand(home, x);
         if ((vars.a.select() == IntVarBranch::SEL_NONE) || (vars.a.select() == IntVarBranch::SEL_RND))
             vars.b = INT_VAR_NONE();
@@ -432,6 +437,8 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if (vars.last_conflict() > 0)
+            throw UnsupportedLastConflict("Int::LDSB::branch");
         vars.expand(home, x);
         ViewArray<BoolView> xv(home, x);
         ViewSel<BoolView>* vs[1] = {Branch::view_selection(home, vars)};
@@ -470,6 +477,9 @@ namespace Gecode {
         using namespace Int;
         if (home.failed())
             return;
+        if ((vars.a.last_conflict() > 0) || (vars.b.last_conflict() > 0) || (vars.c.last_conflict() > 0) ||
+            (vars.d.last_conflict() > 0))
+            throw UnsupportedLastConflict("Int::LDSB::branch");
         vars.a.expand(home, x);
         if ((vars.a.select() == BoolVarBranch::SEL_NONE) || (vars.a.select() == BoolVarBranch::SEL_RND))
             vars.b = BOOL_VAR_NONE();
