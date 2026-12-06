@@ -36,7 +36,9 @@
 #include <memory>
 #include <cmath>
 #include <iomanip>
+#include <initializer_list>
 #include <limits>
+#include <utility>
 
 namespace Test::FlatZinc {
 
@@ -304,6 +306,83 @@ namespace Test::FlatZinc {
         };
 
         GistStatisticsMode gist_statistics_mode;
+
+        /// Rejected input frees every value the parser holds (checked by LeakSanitizer)
+        class ParserErrorCleanup : public Base {
+        private:
+            /// Test that parsing \a source fails with an error containing \a message
+            static bool
+            fails_with(const std::string& source, const std::string& message) {
+                Gecode::FlatZinc::Printer p;
+                std::stringstream ss(source);
+                std::ostringstream err;
+                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(Gecode::FlatZinc::parse(ss, p, err));
+                if ((fg == nullptr) && err.str().contains(message))
+                    return true;
+                if (opt.log)
+                    olog << ind(2) << "Expected \"" << message << "\" for: " << source << '\n' << err.str();
+                return false;
+            }
+
+        public:
+            ParserErrorCleanup() : Base("FlatZinc::ParserErrorCleanup") {}
+
+            bool
+            run() override {
+                const std::string prefix = "var 1..2:x;var 1..2:y;array[1..2] of int:t=[1,2];";
+                // Each source stops at a string literal while the parser holds
+                // values of a different kind.
+                if (!fails_with("predicate p(int:a,string:r);solve satisfy;", "syntax error"))
+                    return false;
+                for (const char* rest : {
+                         "var 1..3 \"z\";",
+                         "var 0.0..1.0 \"z\";",
+                         "array[1..2] of set of int:s=[{1},{2,3 \"z\"];",
+                         "array[1..2] of float:f=[1.0,2.0 \"z\"];",
+                         "array[1..2] of var 1..2:a=[x,y \"z\"];",
+                         "array[1..2] of var set of 1..2:a=[{1},{2} \"z\"];",
+                         "constraint int_lin_le([1,2 \"z\"],[x,y],1);",
+                         "constraint int_lin_le(t,[x,y] \"z\";",
+                         "constraint int_le(x,y[1 \"z\"]);",
+                         "constraint int_le(x,y[t \"z\"]);",
+                         "var 1..3:z::a(1,[2] \"z\";",
+                         "var int:z=x \"z\";",
+                         "var bool:z=true \"z\";",
+                         "var float:z=1.0 \"z\";",
+                         "var set of int:z={1} \"z\";",
+                     })
+                    if (!fails_with(prefix + rest + "solve satisfy;", "syntax error"))
+                        return false;
+                // Semantic errors, after which array declarations must still
+                // free their initializers
+                const std::string arrays = "array[1..2] of var 1..2:ia=[x,y];array[1..2] of var bool:ba=[true,false];"
+                                           "array[1..2] of var float:fa=[1.0,2.0];"
+                                           "array[1..2] of var set of 1..2:sa=[{1},{2}];";
+                const std::string size_mismatch = "Initializer size does not match array dimension";
+                for (const auto& [rest, message] : std::initializer_list<std::pair<const char*, std::string>>{
+                         {"var 1..3:z=1.5;", "Invalid var int initializer"},
+                         {"var 0.0..1.0:z=1;", "Invalid var float initializer"},
+                         {"array[1..3] of var 1..2:a=[x,y];", size_mismatch},
+                         {"array[1..3] of var bool:a=[true,false];", size_mismatch},
+                         {"array[1..3] of var float:a=[1.0,2.0];", size_mismatch},
+                         {"array[1..3] of var set of 1..2:a=[{1},{2}];", size_mismatch},
+                         {"array[0..1] of var 1..2:a=[x,y];", "Arrays must start at 1"},
+                         {"array[0..1] of var bool:a=[true,false];", "Arrays must start at 1"},
+                         {"array[0..1] of var float:a=[1.0,2.0];", "Arrays must start at 1"},
+                         {"array[0..1] of var set of 1..2:a=[{1},{2}];", "Arrays must start at 1"},
+                     }) {
+                    std::string source = prefix;
+                    source += rest;
+                    source += arrays;
+                    source += "solve satisfy;";
+                    if (!fails_with(source, message))
+                        return false;
+                }
+                return true;
+            }
+        };
+
+        ParserErrorCleanup parser_error_cleanup;
 
 #ifndef GECODE_HAS_GIST
         /// Verify that unavailable Gist mode is rejected instead of running search.

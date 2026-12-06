@@ -130,6 +130,13 @@ static void free_token(char* s) {
   free(s); // NOLINT(cppcoreguidelines-no-malloc): strdup memory needs free
 }
 
+/// Delete the variable specifications \a specs and the vector itself
+static void delete_var_specs(std::vector<VarSpec*>* specs) {
+  for (VarSpec* spec : *specs)
+    delete spec;
+  delete specs;
+}
+
 /*
  * The symbol tables
  *
@@ -237,20 +244,30 @@ static AST::Node* get_var_ref_arg(ParserState* pp, const string& id, bool annota
   return new AST::IntVar(0); // keep things consistent
 }
 
+/// Post \a id on \a var and \a dom unless parsing failed; owns both
 static void add_domain_constraint(ParserState* pp, const std::string& id, AST::Node* var,
                          Option<AST::SetLit* >& dom) {
-  if (!dom())
+  if (pp->had_error || !dom()) {
+    delete var;
+    if (dom())
+      delete dom.some();
     return;
+  }
   AST::Array* args = new AST::Array(2);
   args->a[0] = var;
   args->a[1] = dom.some();
   pp->domain_constraints.push_back(new ConExpr(id, args, nullptr));
 }
 
+/// Post the bounds \a dom on \a var unless parsing failed; owns both
 static void add_domain_constraint(ParserState* pp, AST::Node* var,
                          Option<std::pair<double,double>* > dom) {
-  if (!dom())
+  if (pp->had_error || !dom()) {
+    delete var;
+    if (dom())
+      delete dom.some();
     return;
+  }
   {
     AST::Array* args = new AST::Array(2);
     args->a[0] = new AST::FloatLit(dom.some()->first);
@@ -720,7 +737,7 @@ namespace Gecode::FlatZinc {
 } // namespace Gecode::FlatZinc
 
 
-#line 724 "gecode/flatzinc/parser.tab.cpp"
+#line 741 "gecode/flatzinc/parser.tab.cpp"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -1264,23 +1281,23 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   791,   791,   793,   795,   798,   799,   801,   803,   806,
-     807,   809,   811,   814,   815,   822,   825,   827,   830,   831,
-     834,   838,   839,   840,   841,   844,   846,   848,   849,   852,
-     853,   856,   857,   863,   863,   866,   898,   930,   969,  1002,
-    1011,  1021,  1030,  1042,  1113,  1180,  1252,  1321,  1342,  1362,
-    1382,  1405,  1409,  1424,  1448,  1449,  1453,  1455,  1458,  1458,
-    1460,  1464,  1466,  1481,  1504,  1505,  1509,  1511,  1515,  1519,
-    1521,  1536,  1559,  1560,  1564,  1566,  1569,  1572,  1574,  1589,
-    1612,  1613,  1617,  1619,  1622,  1627,  1628,  1633,  1634,  1639,
-    1640,  1645,  1646,  1650,  1825,  1839,  1864,  1866,  1868,  1874,
-    1876,  1889,  1891,  1900,  1902,  1909,  1910,  1914,  1916,  1921,
-    1922,  1926,  1928,  1933,  1934,  1938,  1940,  1945,  1946,  1950,
-    1952,  1960,  1962,  1966,  1968,  1973,  1974,  1978,  1980,  1982,
-    1984,  1986,  2054,  2069,  2070,  2074,  2076,  2084,  2118,  2125,
-    2132,  2158,  2159,  2167,  2168,  2172,  2174,  2178,  2182,  2186,
-    2188,  2192,  2194,  2196,  2199,  2199,  2202,  2204,  2206,  2208,
-    2210,  2288,  2300
+       0,   817,   817,   819,   821,   824,   825,   827,   829,   832,
+     833,   835,   837,   840,   841,   848,   851,   853,   856,   857,
+     860,   864,   865,   866,   867,   870,   872,   874,   875,   878,
+     879,   882,   883,   889,   889,   892,   923,   954,   990,  1022,
+    1031,  1041,  1050,  1062,  1137,  1208,  1284,  1357,  1378,  1398,
+    1418,  1441,  1445,  1460,  1484,  1485,  1489,  1491,  1494,  1494,
+    1496,  1500,  1502,  1517,  1540,  1541,  1545,  1547,  1551,  1555,
+    1557,  1572,  1595,  1596,  1600,  1602,  1605,  1608,  1610,  1625,
+    1648,  1649,  1653,  1655,  1658,  1663,  1664,  1669,  1670,  1675,
+    1676,  1681,  1682,  1686,  1861,  1875,  1900,  1902,  1904,  1910,
+    1912,  1925,  1927,  1936,  1938,  1945,  1946,  1950,  1952,  1957,
+    1958,  1962,  1964,  1969,  1970,  1974,  1976,  1981,  1982,  1986,
+    1988,  1996,  1998,  2002,  2004,  2009,  2010,  2014,  2016,  2018,
+    2020,  2022,  2090,  2105,  2106,  2110,  2112,  2120,  2154,  2161,
+    2168,  2194,  2195,  2203,  2204,  2208,  2210,  2214,  2218,  2222,
+    2224,  2228,  2230,  2232,  2235,  2235,  2238,  2240,  2242,  2244,
+    2246,  2324,  2336
 };
 #endif
 
@@ -2090,7 +2107,299 @@ yydestruct (const char *yymsg,
   YY_SYMBOL_PRINT (yymsg, yykind, yyvaluep, yylocationp);
 
   YY_IGNORE_MAYBE_UNINITIALIZED_BEGIN
-  YY_USE (yykind);
+  switch (yykind)
+    {
+    case YYSYMBOL_FZ_ID: /* FZ_ID  */
+#line 803 "./gecode/flatzinc/parser.yxx"
+            { free_token(((*yyvaluep).string_value)); }
+#line 2116 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_FZ_U_ID: /* FZ_U_ID  */
+#line 803 "./gecode/flatzinc/parser.yxx"
+            { free_token(((*yyvaluep).string_value)); }
+#line 2122 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_FZ_STRING_LIT: /* FZ_STRING_LIT  */
+#line 803 "./gecode/flatzinc/parser.yxx"
+            { free_token(((*yyvaluep).string_value)); }
+#line 2128 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_var_par_id: /* var_par_id  */
+#line 803 "./gecode/flatzinc/parser.yxx"
+            { free_token(((*yyvaluep).string_value)); }
+#line 2134 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_init: /* int_init  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).var_spec); }
+#line 2140 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_init_list: /* int_init_list  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2146 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_init_list_head: /* int_init_list_head  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2152 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_var_array_literal: /* int_var_array_literal  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2158 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_init: /* float_init  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).var_spec); }
+#line 2164 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_init_list: /* float_init_list  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2170 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_init_list_head: /* float_init_list_head  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2176 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_var_array_literal: /* float_var_array_literal  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2182 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_init: /* bool_init  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).var_spec); }
+#line 2188 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_init_list: /* bool_init_list  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2194 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_init_list_head: /* bool_init_list_head  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2200 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_var_array_literal: /* bool_var_array_literal  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2206 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_init: /* set_init  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).var_spec); }
+#line 2212 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_init_list: /* set_init_list  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2218 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_init_list_head: /* set_init_list_head  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2224 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_var_array_literal: /* set_var_array_literal  */
+#line 808 "./gecode/flatzinc/parser.yxx"
+            { delete_var_specs(((*yyvaluep).var_specs)); }
+#line 2230 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_vardecl_int_var_array_init: /* vardecl_int_var_array_init  */
+#line 809 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_var_specs)()) delete_var_specs(((*yyvaluep).optional_var_specs).some()); }
+#line 2236 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_vardecl_bool_var_array_init: /* vardecl_bool_var_array_init  */
+#line 809 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_var_specs)()) delete_var_specs(((*yyvaluep).optional_var_specs).some()); }
+#line 2242 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_vardecl_float_var_array_init: /* vardecl_float_var_array_init  */
+#line 809 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_var_specs)()) delete_var_specs(((*yyvaluep).optional_var_specs).some()); }
+#line 2248 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_vardecl_set_var_array_init: /* vardecl_set_var_array_init  */
+#line 809 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_var_specs)()) delete_var_specs(((*yyvaluep).optional_var_specs).some()); }
+#line 2254 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_ti_expr_tail: /* int_ti_expr_tail  */
+#line 805 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_set)()) delete ((*yyvaluep).optional_set).some(); }
+#line 2260 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_ti_expr_tail: /* bool_ti_expr_tail  */
+#line 805 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_set)()) delete ((*yyvaluep).optional_set).some(); }
+#line 2266 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_ti_expr_tail: /* float_ti_expr_tail  */
+#line 805 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_float_bounds)()) delete ((*yyvaluep).optional_float_bounds).some(); }
+#line 2272 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_literal: /* set_literal  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_literal); }
+#line 2278 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_list: /* int_list  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_values); }
+#line 2284 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_int_list_head: /* int_list_head  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_values); }
+#line 2290 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_list: /* bool_list  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_values); }
+#line 2296 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_bool_list_head: /* bool_list_head  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_values); }
+#line 2302 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_list: /* float_list  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).float_values); }
+#line 2308 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_float_list_head: /* float_list_head  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).float_values); }
+#line 2314 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_literal_list: /* set_literal_list  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_value_list); }
+#line 2320 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_set_literal_list_head: /* set_literal_list_head  */
+#line 804 "./gecode/flatzinc/parser.yxx"
+            { delete ((*yyvaluep).set_value_list); }
+#line 2326 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_flat_expr_list: /* flat_expr_list  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg_nodes)); }
+#line 2332 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_flat_expr: /* flat_expr  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2338 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_non_array_expr_opt: /* non_array_expr_opt  */
+#line 807 "./gecode/flatzinc/parser.yxx"
+            { if (((*yyvaluep).optional_arg)()) AST::release_node(((*yyvaluep).optional_arg).some()); }
+#line 2344 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_non_array_expr: /* non_array_expr  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2350 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_non_array_expr_list: /* non_array_expr_list  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg_nodes)); }
+#line 2356 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_non_array_expr_list_head: /* non_array_expr_list_head  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg_nodes)); }
+#line 2362 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_annotations: /* annotations  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg_nodes)); }
+#line 2368 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_annotations_head: /* annotations_head  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg_nodes)); }
+#line 2374 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_annotation: /* annotation  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2380 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_annotation_list: /* annotation_list  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2386 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_annotation_expr: /* annotation_expr  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2392 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+    case YYSYMBOL_ann_non_array_expr: /* ann_non_array_expr  */
+#line 806 "./gecode/flatzinc/parser.yxx"
+            { AST::release_node(((*yyvaluep).arg)); }
+#line 2398 "gecode/flatzinc/parser.tab.cpp"
+        break;
+
+      default:
+        break;
+    }
   YY_IGNORE_MAYBE_UNINITIALIZED_END
 }
 
@@ -2362,31 +2671,31 @@ yyreduce:
   switch (yyn)
     {
   case 15: /* preddecl_item: FZ_PREDICATE FZ_ID '(' pred_arg_list ')'  */
-#line 823 "./gecode/flatzinc/parser.yxx"
+#line 849 "./gecode/flatzinc/parser.yxx"
       { free_token((yyvsp[-3].string_value)); }
-#line 2368 "gecode/flatzinc/parser.tab.cpp"
+#line 2677 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 20: /* pred_arg: pred_arg_type ':' FZ_ID  */
-#line 835 "./gecode/flatzinc/parser.yxx"
+#line 861 "./gecode/flatzinc/parser.yxx"
       { free_token((yyvsp[0].string_value)); }
-#line 2374 "gecode/flatzinc/parser.tab.cpp"
+#line 2683 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 25: /* pred_arg_simple_type: int_ti_expr_tail  */
-#line 845 "./gecode/flatzinc/parser.yxx"
+#line 871 "./gecode/flatzinc/parser.yxx"
       { if ((yyvsp[0].optional_set)()) delete (yyvsp[0].optional_set).some(); }
-#line 2380 "gecode/flatzinc/parser.tab.cpp"
+#line 2689 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 26: /* pred_arg_simple_type: FZ_SET FZ_OF int_ti_expr_tail  */
-#line 847 "./gecode/flatzinc/parser.yxx"
+#line 873 "./gecode/flatzinc/parser.yxx"
       { if ((yyvsp[0].optional_set)()) delete (yyvsp[0].optional_set).some(); }
-#line 2386 "gecode/flatzinc/parser.tab.cpp"
+#line 2695 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 35: /* vardecl_item: FZ_VAR int_ti_expr_tail ':' var_par_id annotations non_array_expr_opt  */
-#line 867 "./gecode/flatzinc/parser.yxx"
+#line 893 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_atom("output_var");
@@ -2408,8 +2717,7 @@ yyreduce:
           } else {
             yyassert(pp, false, "Invalid var int initializer");
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "int_in",
+          add_domain_constraint(pp, "int_in",
                                 new AST::IntVar(pp->int_vars.size()-1), (yyvsp[-4].optional_set));
           AST::release_node(arg);
         } else {
@@ -2418,11 +2726,11 @@ yyreduce:
         }
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2422 "gecode/flatzinc/parser.tab.cpp"
+#line 2730 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 36: /* vardecl_item: FZ_VAR bool_ti_expr_tail ':' var_par_id annotations non_array_expr_opt  */
-#line 899 "./gecode/flatzinc/parser.yxx"
+#line 924 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_atom("output_var");
@@ -2444,8 +2752,7 @@ yyreduce:
           } else {
             yyassert(pp, false, "Invalid var bool initializer");
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "int_in",
+          add_domain_constraint(pp, "int_in",
                                 new AST::BoolVar(pp->bool_vars.size()-1), (yyvsp[-4].optional_set));
           AST::release_node(arg);
         } else {
@@ -2454,11 +2761,11 @@ yyreduce:
         }
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2458 "gecode/flatzinc/parser.tab.cpp"
+#line 2765 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 37: /* vardecl_item: FZ_VAR float_ti_expr_tail ':' var_par_id annotations non_array_expr_opt  */
-#line 931 "./gecode/flatzinc/parser.yxx"
+#line 955 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_atom("output_var");
@@ -2482,10 +2789,7 @@ yyreduce:
           } else {
             yyassert(pp, false, "Invalid var float initializer");
           }
-          if (!pp->had_error && (yyvsp[-4].optional_float_bounds)()) {
-            AST::FloatVar* fv = new AST::FloatVar(pp->float_vars.size()-1);
-            add_domain_constraint(pp, fv, (yyvsp[-4].optional_float_bounds));
-          }
+          add_domain_constraint(pp, new AST::FloatVar(pp->float_vars.size()-1), (yyvsp[-4].optional_float_bounds));
           AST::release_node(arg);
         } else {
           Option<std::pair<double,double> > dom =
@@ -2497,11 +2801,11 @@ yyreduce:
         }
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2501 "gecode/flatzinc/parser.tab.cpp"
+#line 2805 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 38: /* vardecl_item: FZ_VAR FZ_SET FZ_OF int_ti_expr_tail ':' var_par_id annotations non_array_expr_opt  */
-#line 970 "./gecode/flatzinc/parser.yxx"
+#line 991 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_atom("output_var");
@@ -2525,8 +2829,7 @@ yyreduce:
             yyassert(pp, false, "Invalid var set initializer");
             AST::release_node(arg);
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "set_subset",
+          add_domain_constraint(pp, "set_subset",
                                 new AST::SetVar(pp->set_vars.size()-1), (yyvsp[-4].optional_set));
         } else {
           pp->set_vars.push_back(NamedVarSpec((yyvsp[-2].string_value),
@@ -2534,11 +2837,11 @@ yyreduce:
         }
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2538 "gecode/flatzinc/parser.tab.cpp"
+#line 2841 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 39: /* vardecl_item: FZ_INT ':' var_par_id annotations '=' non_array_expr  */
-#line 1003 "./gecode/flatzinc/parser.yxx"
+#line 1023 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[0].arg)->is_int(), "Invalid int initializer");
@@ -2547,11 +2850,11 @@ yyreduce:
           "Duplicate symbol");
         AST::release_node((yyvsp[0].arg)); delete (yyvsp[-2].arg_nodes); free_token((yyvsp[-3].string_value));
       }
-#line 2551 "gecode/flatzinc/parser.tab.cpp"
+#line 2854 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 40: /* vardecl_item: FZ_FLOAT ':' var_par_id annotations '=' non_array_expr  */
-#line 1012 "./gecode/flatzinc/parser.yxx"
+#line 1032 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[0].arg)->is_float(), "Invalid float initializer");
@@ -2561,11 +2864,11 @@ yyreduce:
           "Duplicate symbol");
         AST::release_node((yyvsp[0].arg)); delete (yyvsp[-2].arg_nodes); free_token((yyvsp[-3].string_value));
       }
-#line 2565 "gecode/flatzinc/parser.tab.cpp"
+#line 2868 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 41: /* vardecl_item: FZ_BOOL ':' var_par_id annotations '=' non_array_expr  */
-#line 1022 "./gecode/flatzinc/parser.yxx"
+#line 1042 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[0].arg)->is_bool(), "Invalid bool initializer");
@@ -2574,11 +2877,11 @@ yyreduce:
           "Duplicate symbol");
         AST::release_node((yyvsp[0].arg)); delete (yyvsp[-2].arg_nodes); free_token((yyvsp[-3].string_value));
       }
-#line 2578 "gecode/flatzinc/parser.tab.cpp"
+#line 2881 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 42: /* vardecl_item: FZ_SET FZ_OF FZ_INT ':' var_par_id annotations '=' non_array_expr  */
-#line 1031 "./gecode/flatzinc/parser.yxx"
+#line 1051 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[0].arg)->is_set(), "Invalid set initializer");
@@ -2590,11 +2893,11 @@ yyreduce:
         delete set;
         delete (yyvsp[-2].arg_nodes); free_token((yyvsp[-3].string_value));
       }
-#line 2594 "gecode/flatzinc/parser.tab.cpp"
+#line 2897 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 43: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_VAR int_ti_expr_tail ':' var_par_id annotations vardecl_int_var_array_init  */
-#line 1044 "./gecode/flatzinc/parser.yxx"
+#line 1064 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-10].int_value)==1, "Arrays must start at 1");
@@ -2628,8 +2931,10 @@ yyreduce:
                                         opt);
                   }
                 }
+                delete vsv;
+              } else {
+                delete_var_specs(vsv);
               }
-              delete vsv;
             } else {
               if ((yyvsp[-8].int_value)>0) {
                 for (int i=0; i<(yyvsp[-8].int_value); i++) {
@@ -2660,15 +2965,17 @@ yyreduce:
           yyassert(pp,
             pp->symbols.put((yyvsp[-2].string_value), se_iva(iva)),
             "Duplicate symbol");
+        } else if ((yyvsp[0].optional_var_specs)()) {
+          delete_var_specs((yyvsp[0].optional_var_specs).some());
         }
         if ((yyvsp[-4].optional_set)()) delete (yyvsp[-4].optional_set).some();
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2668 "gecode/flatzinc/parser.tab.cpp"
+#line 2975 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 44: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_VAR bool_ti_expr_tail ':' var_par_id annotations vardecl_bool_var_array_init  */
-#line 1115 "./gecode/flatzinc/parser.yxx"
+#line 1139 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_call("output_array");
@@ -2701,8 +3008,10 @@ yyreduce:
                                       opt);
                 }
               }
+              delete vsv;
+            } else {
+              delete_var_specs(vsv);
             }
-            delete vsv;
           } else {
             for (int i=0; i<(yyvsp[-8].int_value); i++) {
               Option<AST::SetLit*> dom =
@@ -2730,15 +3039,17 @@ yyreduce:
           yyassert(pp,
             pp->symbols.put((yyvsp[-2].string_value), se_bva(bva)),
             "Duplicate symbol");
+        } else if ((yyvsp[0].optional_var_specs)()) {
+          delete_var_specs((yyvsp[0].optional_var_specs).some());
         }
         if ((yyvsp[-4].optional_set)()) delete (yyvsp[-4].optional_set).some();
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2738 "gecode/flatzinc/parser.tab.cpp"
+#line 3049 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 45: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_VAR float_ti_expr_tail ':' var_par_id annotations vardecl_float_var_array_init  */
-#line 1183 "./gecode/flatzinc/parser.yxx"
+#line 1211 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-10].int_value)==1, "Arrays must start at 1");
@@ -2772,8 +3083,10 @@ yyreduce:
                                         opt);
                   }
                 }
+                delete vsv;
+              } else {
+                delete_var_specs(vsv);
               }
-              delete vsv;
             } else {
               if ((yyvsp[-8].int_value)>0) {
                 Option<std::pair<double,double> > dom =
@@ -2804,15 +3117,17 @@ yyreduce:
           yyassert(pp,
             pp->symbols.put((yyvsp[-2].string_value), se_fva(fva)),
             "Duplicate symbol");
+        } else if ((yyvsp[0].optional_var_specs)()) {
+          delete_var_specs((yyvsp[0].optional_var_specs).some());
         }
         if ((yyvsp[-4].optional_float_bounds)()) delete (yyvsp[-4].optional_float_bounds).some();
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2812 "gecode/flatzinc/parser.tab.cpp"
+#line 3127 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 46: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_VAR FZ_SET FZ_OF int_ti_expr_tail ':' var_par_id annotations vardecl_set_var_array_init  */
-#line 1254 "./gecode/flatzinc/parser.yxx"
+#line 1286 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         bool print = (yyvsp[-1].arg_nodes) != nullptr && (yyvsp[-1].arg_nodes)->has_call("output_array");
@@ -2845,8 +3160,10 @@ yyreduce:
                                       opt);
                 }
               }
+              delete vsv;
+            } else {
+              delete_var_specs(vsv);
             }
-            delete vsv;
           } else {
             if ((yyvsp[-10].int_value)>0) {
               for (int i=0; i<(yyvsp[-10].int_value); i++) {
@@ -2876,15 +3193,17 @@ yyreduce:
           yyassert(pp,
             pp->symbols.put((yyvsp[-2].string_value), se_sva(sva)),
             "Duplicate symbol");
+        } else if ((yyvsp[0].optional_var_specs)()) {
+          delete_var_specs((yyvsp[0].optional_var_specs).some());
         }
         if ((yyvsp[-4].optional_set)()) delete (yyvsp[-4].optional_set).some();
         delete (yyvsp[-1].arg_nodes); free_token((yyvsp[-2].string_value));
       }
-#line 2884 "gecode/flatzinc/parser.tab.cpp"
+#line 3203 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 47: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_INT ':' var_par_id annotations '=' '[' int_list ']'  */
-#line 1323 "./gecode/flatzinc/parser.yxx"
+#line 1359 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-12].int_value)==1, "Arrays must start at 1");
@@ -2904,11 +3223,11 @@ yyreduce:
         free_token((yyvsp[-5].string_value));
         delete (yyvsp[-4].arg_nodes);
       }
-#line 2908 "gecode/flatzinc/parser.tab.cpp"
+#line 3227 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 48: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_BOOL ':' var_par_id annotations '=' '[' bool_list ']'  */
-#line 1344 "./gecode/flatzinc/parser.yxx"
+#line 1380 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-12].int_value)==1, "Arrays must start at 1");
@@ -2927,11 +3246,11 @@ yyreduce:
         free_token((yyvsp[-5].string_value));
         delete (yyvsp[-4].arg_nodes);
       }
-#line 2931 "gecode/flatzinc/parser.tab.cpp"
+#line 3250 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 49: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_FLOAT ':' var_par_id annotations '=' '[' float_list ']'  */
-#line 1364 "./gecode/flatzinc/parser.yxx"
+#line 1400 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-12].int_value)==1, "Arrays must start at 1");
@@ -2950,11 +3269,11 @@ yyreduce:
         delete (yyvsp[-1].float_values);
         delete (yyvsp[-4].arg_nodes); free_token((yyvsp[-5].string_value));
       }
-#line 2954 "gecode/flatzinc/parser.tab.cpp"
+#line 3273 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 50: /* vardecl_item: FZ_ARRAY '[' FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT ']' FZ_OF FZ_SET FZ_OF FZ_INT ':' var_par_id annotations '=' '[' set_literal_list ']'  */
-#line 1384 "./gecode/flatzinc/parser.yxx"
+#line 1420 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         yyassert(pp, (yyvsp[-14].int_value)==1, "Arrays must start at 1");
@@ -2974,19 +3293,19 @@ yyreduce:
         delete (yyvsp[-1].set_value_list);
         delete (yyvsp[-4].arg_nodes); free_token((yyvsp[-5].string_value));
       }
-#line 2978 "gecode/flatzinc/parser.tab.cpp"
+#line 3297 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 51: /* int_init: FZ_INT_LIT  */
-#line 1406 "./gecode/flatzinc/parser.yxx"
+#line 1442 "./gecode/flatzinc/parser.yxx"
       {
         (yyval.var_spec) = new IntVarSpec((yyvsp[0].int_value),false,false);
       }
-#line 2986 "gecode/flatzinc/parser.tab.cpp"
+#line 3305 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 52: /* int_init: var_par_id  */
-#line 1410 "./gecode/flatzinc/parser.yxx"
+#line 1446 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3001,11 +3320,11 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3005 "gecode/flatzinc/parser.tab.cpp"
+#line 3324 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 53: /* int_init: var_par_id '[' FZ_INT_LIT ']'  */
-#line 1425 "./gecode/flatzinc/parser.yxx"
+#line 1461 "./gecode/flatzinc/parser.yxx"
       {
         vector<int> v;
         SymbolEntry e;
@@ -3026,47 +3345,47 @@ yyreduce:
         }
         free_token((yyvsp[-3].string_value));
       }
-#line 3030 "gecode/flatzinc/parser.tab.cpp"
+#line 3349 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 54: /* int_init_list: %empty  */
-#line 1448 "./gecode/flatzinc/parser.yxx"
+#line 1484 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(0); }
-#line 3036 "gecode/flatzinc/parser.tab.cpp"
+#line 3355 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 55: /* int_init_list: int_init_list_head list_tail  */
-#line 1450 "./gecode/flatzinc/parser.yxx"
+#line 1486 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3042 "gecode/flatzinc/parser.tab.cpp"
+#line 3361 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 56: /* int_init_list_head: int_init  */
-#line 1454 "./gecode/flatzinc/parser.yxx"
+#line 1490 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(1); (*(yyval.var_specs))[0] = (yyvsp[0].var_spec); }
-#line 3048 "gecode/flatzinc/parser.tab.cpp"
+#line 3367 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 57: /* int_init_list_head: int_init_list_head ',' int_init  */
-#line 1456 "./gecode/flatzinc/parser.yxx"
+#line 1492 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-2].var_specs); (yyval.var_specs)->push_back((yyvsp[0].var_spec)); }
-#line 3054 "gecode/flatzinc/parser.tab.cpp"
+#line 3373 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 60: /* int_var_array_literal: '[' int_init_list ']'  */
-#line 1461 "./gecode/flatzinc/parser.yxx"
+#line 1497 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3060 "gecode/flatzinc/parser.tab.cpp"
+#line 3379 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 61: /* float_init: FZ_FLOAT_LIT  */
-#line 1465 "./gecode/flatzinc/parser.yxx"
+#line 1501 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_spec) = new FloatVarSpec((yyvsp[0].float_value),false,false); }
-#line 3066 "gecode/flatzinc/parser.tab.cpp"
+#line 3385 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 62: /* float_init: var_par_id  */
-#line 1467 "./gecode/flatzinc/parser.yxx"
+#line 1503 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3081,11 +3400,11 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3085 "gecode/flatzinc/parser.tab.cpp"
+#line 3404 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 63: /* float_init: var_par_id '[' FZ_INT_LIT ']'  */
-#line 1482 "./gecode/flatzinc/parser.yxx"
+#line 1518 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3105,47 +3424,47 @@ yyreduce:
         }
         free_token((yyvsp[-3].string_value));
       }
-#line 3109 "gecode/flatzinc/parser.tab.cpp"
+#line 3428 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 64: /* float_init_list: %empty  */
-#line 1504 "./gecode/flatzinc/parser.yxx"
+#line 1540 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(0); }
-#line 3115 "gecode/flatzinc/parser.tab.cpp"
+#line 3434 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 65: /* float_init_list: float_init_list_head list_tail  */
-#line 1506 "./gecode/flatzinc/parser.yxx"
+#line 1542 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3121 "gecode/flatzinc/parser.tab.cpp"
+#line 3440 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 66: /* float_init_list_head: float_init  */
-#line 1510 "./gecode/flatzinc/parser.yxx"
+#line 1546 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(1); (*(yyval.var_specs))[0] = (yyvsp[0].var_spec); }
-#line 3127 "gecode/flatzinc/parser.tab.cpp"
+#line 3446 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 67: /* float_init_list_head: float_init_list_head ',' float_init  */
-#line 1512 "./gecode/flatzinc/parser.yxx"
+#line 1548 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-2].var_specs); (yyval.var_specs)->push_back((yyvsp[0].var_spec)); }
-#line 3133 "gecode/flatzinc/parser.tab.cpp"
+#line 3452 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 68: /* float_var_array_literal: '[' float_init_list ']'  */
-#line 1516 "./gecode/flatzinc/parser.yxx"
+#line 1552 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3139 "gecode/flatzinc/parser.tab.cpp"
+#line 3458 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 69: /* bool_init: FZ_BOOL_LIT  */
-#line 1520 "./gecode/flatzinc/parser.yxx"
+#line 1556 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_spec) = new BoolVarSpec((yyvsp[0].int_value),false,false); }
-#line 3145 "gecode/flatzinc/parser.tab.cpp"
+#line 3464 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 70: /* bool_init: var_par_id  */
-#line 1522 "./gecode/flatzinc/parser.yxx"
+#line 1558 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3160,11 +3479,11 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3164 "gecode/flatzinc/parser.tab.cpp"
+#line 3483 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 71: /* bool_init: var_par_id '[' FZ_INT_LIT ']'  */
-#line 1537 "./gecode/flatzinc/parser.yxx"
+#line 1573 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3184,47 +3503,47 @@ yyreduce:
         }
         free_token((yyvsp[-3].string_value));
       }
-#line 3188 "gecode/flatzinc/parser.tab.cpp"
+#line 3507 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 72: /* bool_init_list: %empty  */
-#line 1559 "./gecode/flatzinc/parser.yxx"
+#line 1595 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(0); }
-#line 3194 "gecode/flatzinc/parser.tab.cpp"
+#line 3513 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 73: /* bool_init_list: bool_init_list_head list_tail  */
-#line 1561 "./gecode/flatzinc/parser.yxx"
+#line 1597 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3200 "gecode/flatzinc/parser.tab.cpp"
+#line 3519 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 74: /* bool_init_list_head: bool_init  */
-#line 1565 "./gecode/flatzinc/parser.yxx"
+#line 1601 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(1); (*(yyval.var_specs))[0] = (yyvsp[0].var_spec); }
-#line 3206 "gecode/flatzinc/parser.tab.cpp"
+#line 3525 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 75: /* bool_init_list_head: bool_init_list_head ',' bool_init  */
-#line 1567 "./gecode/flatzinc/parser.yxx"
+#line 1603 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-2].var_specs); (yyval.var_specs)->push_back((yyvsp[0].var_spec)); }
-#line 3212 "gecode/flatzinc/parser.tab.cpp"
+#line 3531 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 76: /* bool_var_array_literal: '[' bool_init_list ']'  */
-#line 1569 "./gecode/flatzinc/parser.yxx"
+#line 1605 "./gecode/flatzinc/parser.yxx"
                                                 { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3218 "gecode/flatzinc/parser.tab.cpp"
+#line 3537 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 77: /* set_init: set_literal  */
-#line 1573 "./gecode/flatzinc/parser.yxx"
+#line 1609 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_spec) = new SetVarSpec((yyvsp[0].set_literal),false,false); }
-#line 3224 "gecode/flatzinc/parser.tab.cpp"
+#line 3543 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 78: /* set_init: var_par_id  */
-#line 1575 "./gecode/flatzinc/parser.yxx"
+#line 1611 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         SymbolEntry e;
@@ -3239,11 +3558,11 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3243 "gecode/flatzinc/parser.tab.cpp"
+#line 3562 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 79: /* set_init: var_par_id '[' FZ_INT_LIT ']'  */
-#line 1590 "./gecode/flatzinc/parser.yxx"
+#line 1626 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState* pp = static_cast<ParserState*>(parm);
@@ -3263,89 +3582,89 @@ yyreduce:
         }
         free_token((yyvsp[-3].string_value));
       }
-#line 3267 "gecode/flatzinc/parser.tab.cpp"
+#line 3586 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 80: /* set_init_list: %empty  */
-#line 1612 "./gecode/flatzinc/parser.yxx"
+#line 1648 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(0); }
-#line 3273 "gecode/flatzinc/parser.tab.cpp"
+#line 3592 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 81: /* set_init_list: set_init_list_head list_tail  */
-#line 1614 "./gecode/flatzinc/parser.yxx"
+#line 1650 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3279 "gecode/flatzinc/parser.tab.cpp"
+#line 3598 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 82: /* set_init_list_head: set_init  */
-#line 1618 "./gecode/flatzinc/parser.yxx"
+#line 1654 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = new vector<VarSpec*>(1); (*(yyval.var_specs))[0] = (yyvsp[0].var_spec); }
-#line 3285 "gecode/flatzinc/parser.tab.cpp"
+#line 3604 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 83: /* set_init_list_head: set_init_list_head ',' set_init  */
-#line 1620 "./gecode/flatzinc/parser.yxx"
+#line 1656 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-2].var_specs); (yyval.var_specs)->push_back((yyvsp[0].var_spec)); }
-#line 3291 "gecode/flatzinc/parser.tab.cpp"
+#line 3610 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 84: /* set_var_array_literal: '[' set_init_list ']'  */
-#line 1623 "./gecode/flatzinc/parser.yxx"
+#line 1659 "./gecode/flatzinc/parser.yxx"
       { (yyval.var_specs) = (yyvsp[-1].var_specs); }
-#line 3297 "gecode/flatzinc/parser.tab.cpp"
+#line 3616 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 85: /* vardecl_int_var_array_init: %empty  */
-#line 1627 "./gecode/flatzinc/parser.yxx"
+#line 1663 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::none(); }
-#line 3303 "gecode/flatzinc/parser.tab.cpp"
+#line 3622 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 86: /* vardecl_int_var_array_init: '=' int_var_array_literal  */
-#line 1629 "./gecode/flatzinc/parser.yxx"
+#line 1665 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::some((yyvsp[0].var_specs)); }
-#line 3309 "gecode/flatzinc/parser.tab.cpp"
+#line 3628 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 87: /* vardecl_bool_var_array_init: %empty  */
-#line 1633 "./gecode/flatzinc/parser.yxx"
+#line 1669 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::none(); }
-#line 3315 "gecode/flatzinc/parser.tab.cpp"
+#line 3634 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 88: /* vardecl_bool_var_array_init: '=' bool_var_array_literal  */
-#line 1635 "./gecode/flatzinc/parser.yxx"
+#line 1671 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::some((yyvsp[0].var_specs)); }
-#line 3321 "gecode/flatzinc/parser.tab.cpp"
+#line 3640 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 89: /* vardecl_float_var_array_init: %empty  */
-#line 1639 "./gecode/flatzinc/parser.yxx"
+#line 1675 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::none(); }
-#line 3327 "gecode/flatzinc/parser.tab.cpp"
+#line 3646 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 90: /* vardecl_float_var_array_init: '=' float_var_array_literal  */
-#line 1641 "./gecode/flatzinc/parser.yxx"
+#line 1677 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::some((yyvsp[0].var_specs)); }
-#line 3333 "gecode/flatzinc/parser.tab.cpp"
+#line 3652 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 91: /* vardecl_set_var_array_init: %empty  */
-#line 1645 "./gecode/flatzinc/parser.yxx"
+#line 1681 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::none(); }
-#line 3339 "gecode/flatzinc/parser.tab.cpp"
+#line 3658 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 92: /* vardecl_set_var_array_init: '=' set_var_array_literal  */
-#line 1647 "./gecode/flatzinc/parser.yxx"
+#line 1683 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_var_specs) = Option<vector<VarSpec*>* >::some((yyvsp[0].var_specs)); }
-#line 3345 "gecode/flatzinc/parser.tab.cpp"
+#line 3664 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 93: /* constraint_item: FZ_CONSTRAINT FZ_ID '(' flat_expr_list ')' annotations  */
-#line 1651 "./gecode/flatzinc/parser.yxx"
+#line 1687 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         std::unique_ptr<ConExpr> ce(new ConExpr((yyvsp[-4].string_value), (yyvsp[-2].arg_nodes), (yyvsp[0].arg_nodes)));
@@ -3519,11 +3838,11 @@ yyreduce:
           }
         }
       }
-#line 3523 "gecode/flatzinc/parser.tab.cpp"
+#line 3842 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 94: /* solve_item: FZ_SOLVE annotations FZ_SATISFY  */
-#line 1826 "./gecode/flatzinc/parser.yxx"
+#line 1862 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         std::unique_ptr<AST::Array> ann((yyvsp[-1].arg_nodes));
@@ -3537,11 +3856,11 @@ yyreduce:
           }
         }
       }
-#line 3541 "gecode/flatzinc/parser.tab.cpp"
+#line 3860 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 95: /* solve_item: FZ_SOLVE annotations minmax solve_expr  */
-#line 1840 "./gecode/flatzinc/parser.yxx"
+#line 1876 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         std::unique_ptr<AST::Array> ann((yyvsp[-2].arg_nodes));
@@ -3560,37 +3879,37 @@ yyreduce:
           }
         }
       }
-#line 3564 "gecode/flatzinc/parser.tab.cpp"
+#line 3883 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 96: /* int_ti_expr_tail: FZ_INT  */
-#line 1865 "./gecode/flatzinc/parser.yxx"
+#line 1901 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_set) = Option<AST::SetLit* >::none(); }
-#line 3570 "gecode/flatzinc/parser.tab.cpp"
+#line 3889 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 97: /* int_ti_expr_tail: '{' int_list '}'  */
-#line 1867 "./gecode/flatzinc/parser.yxx"
+#line 1903 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_set) = Option<AST::SetLit* >::some(new AST::SetLit(*(yyvsp[-1].set_values))); delete (yyvsp[-1].set_values); }
-#line 3576 "gecode/flatzinc/parser.tab.cpp"
+#line 3895 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 98: /* int_ti_expr_tail: FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT  */
-#line 1869 "./gecode/flatzinc/parser.yxx"
+#line 1905 "./gecode/flatzinc/parser.yxx"
       {
         (yyval.optional_set) = Option<AST::SetLit* >::some(new AST::SetLit((yyvsp[-2].int_value), (yyvsp[0].int_value)));
       }
-#line 3584 "gecode/flatzinc/parser.tab.cpp"
+#line 3903 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 99: /* bool_ti_expr_tail: FZ_BOOL  */
-#line 1875 "./gecode/flatzinc/parser.yxx"
+#line 1911 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_set) = Option<AST::SetLit* >::none(); }
-#line 3590 "gecode/flatzinc/parser.tab.cpp"
+#line 3909 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 100: /* bool_ti_expr_tail: '{' bool_list_head list_tail '}'  */
-#line 1877 "./gecode/flatzinc/parser.yxx"
+#line 1913 "./gecode/flatzinc/parser.yxx"
       { bool have_true = false;
         bool have_false = false;
         for (int i=(yyvsp[-2].set_values)->size(); i--;) {
@@ -3601,192 +3920,192 @@ yyreduce:
         (yyval.optional_set) = Option<AST::SetLit* >::some(
           new AST::SetLit(!have_false,have_true));
       }
-#line 3605 "gecode/flatzinc/parser.tab.cpp"
+#line 3924 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 101: /* float_ti_expr_tail: FZ_FLOAT  */
-#line 1890 "./gecode/flatzinc/parser.yxx"
+#line 1926 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_float_bounds) = Option<std::pair<double,double>* >::none(); }
-#line 3611 "gecode/flatzinc/parser.tab.cpp"
+#line 3930 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 102: /* float_ti_expr_tail: FZ_FLOAT_LIT FZ_DOTDOT FZ_FLOAT_LIT  */
-#line 1892 "./gecode/flatzinc/parser.yxx"
+#line 1928 "./gecode/flatzinc/parser.yxx"
       { std::pair<double,double>* dom = new std::pair<double,double>((yyvsp[-2].float_value),(yyvsp[0].float_value));
         (yyval.optional_float_bounds) = Option<std::pair<double,double>* >::some(dom); }
-#line 3618 "gecode/flatzinc/parser.tab.cpp"
+#line 3937 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 103: /* set_literal: '{' int_list '}'  */
-#line 1901 "./gecode/flatzinc/parser.yxx"
+#line 1937 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_literal) = new AST::SetLit(*(yyvsp[-1].set_values)); delete (yyvsp[-1].set_values); }
-#line 3624 "gecode/flatzinc/parser.tab.cpp"
+#line 3943 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 104: /* set_literal: FZ_INT_LIT FZ_DOTDOT FZ_INT_LIT  */
-#line 1903 "./gecode/flatzinc/parser.yxx"
+#line 1939 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_literal) = new AST::SetLit((yyvsp[-2].int_value), (yyvsp[0].int_value)); }
-#line 3630 "gecode/flatzinc/parser.tab.cpp"
+#line 3949 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 105: /* int_list: %empty  */
-#line 1909 "./gecode/flatzinc/parser.yxx"
+#line 1945 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = new vector<int>(0); }
-#line 3636 "gecode/flatzinc/parser.tab.cpp"
+#line 3955 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 106: /* int_list: int_list_head list_tail  */
-#line 1911 "./gecode/flatzinc/parser.yxx"
+#line 1947 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = (yyvsp[-1].set_values); }
-#line 3642 "gecode/flatzinc/parser.tab.cpp"
+#line 3961 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 107: /* int_list_head: FZ_INT_LIT  */
-#line 1915 "./gecode/flatzinc/parser.yxx"
+#line 1951 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = new vector<int>(1); (*(yyval.set_values))[0] = (yyvsp[0].int_value); }
-#line 3648 "gecode/flatzinc/parser.tab.cpp"
+#line 3967 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 108: /* int_list_head: int_list_head ',' FZ_INT_LIT  */
-#line 1917 "./gecode/flatzinc/parser.yxx"
+#line 1953 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = (yyvsp[-2].set_values); (yyval.set_values)->push_back((yyvsp[0].int_value)); }
-#line 3654 "gecode/flatzinc/parser.tab.cpp"
+#line 3973 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 109: /* bool_list: %empty  */
-#line 1921 "./gecode/flatzinc/parser.yxx"
+#line 1957 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = new vector<int>(0); }
-#line 3660 "gecode/flatzinc/parser.tab.cpp"
+#line 3979 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 110: /* bool_list: bool_list_head list_tail  */
-#line 1923 "./gecode/flatzinc/parser.yxx"
+#line 1959 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = (yyvsp[-1].set_values); }
-#line 3666 "gecode/flatzinc/parser.tab.cpp"
+#line 3985 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 111: /* bool_list_head: FZ_BOOL_LIT  */
-#line 1927 "./gecode/flatzinc/parser.yxx"
+#line 1963 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = new vector<int>(1); (*(yyval.set_values))[0] = (yyvsp[0].int_value); }
-#line 3672 "gecode/flatzinc/parser.tab.cpp"
+#line 3991 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 112: /* bool_list_head: bool_list_head ',' FZ_BOOL_LIT  */
-#line 1929 "./gecode/flatzinc/parser.yxx"
+#line 1965 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_values) = (yyvsp[-2].set_values); (yyval.set_values)->push_back((yyvsp[0].int_value)); }
-#line 3678 "gecode/flatzinc/parser.tab.cpp"
+#line 3997 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 113: /* float_list: %empty  */
-#line 1933 "./gecode/flatzinc/parser.yxx"
+#line 1969 "./gecode/flatzinc/parser.yxx"
       { (yyval.float_values) = new vector<double>(0); }
-#line 3684 "gecode/flatzinc/parser.tab.cpp"
+#line 4003 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 114: /* float_list: float_list_head list_tail  */
-#line 1935 "./gecode/flatzinc/parser.yxx"
+#line 1971 "./gecode/flatzinc/parser.yxx"
       { (yyval.float_values) = (yyvsp[-1].float_values); }
-#line 3690 "gecode/flatzinc/parser.tab.cpp"
+#line 4009 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 115: /* float_list_head: FZ_FLOAT_LIT  */
-#line 1939 "./gecode/flatzinc/parser.yxx"
+#line 1975 "./gecode/flatzinc/parser.yxx"
       { (yyval.float_values) = new vector<double>(1); (*(yyval.float_values))[0] = (yyvsp[0].float_value); }
-#line 3696 "gecode/flatzinc/parser.tab.cpp"
+#line 4015 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 116: /* float_list_head: float_list_head ',' FZ_FLOAT_LIT  */
-#line 1941 "./gecode/flatzinc/parser.yxx"
+#line 1977 "./gecode/flatzinc/parser.yxx"
       { (yyval.float_values) = (yyvsp[-2].float_values); (yyval.float_values)->push_back((yyvsp[0].float_value)); }
-#line 3702 "gecode/flatzinc/parser.tab.cpp"
+#line 4021 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 117: /* set_literal_list: %empty  */
-#line 1945 "./gecode/flatzinc/parser.yxx"
+#line 1981 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_value_list) = new vector<AST::SetLit>(0); }
-#line 3708 "gecode/flatzinc/parser.tab.cpp"
+#line 4027 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 118: /* set_literal_list: set_literal_list_head list_tail  */
-#line 1947 "./gecode/flatzinc/parser.yxx"
+#line 1983 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_value_list) = (yyvsp[-1].set_value_list); }
-#line 3714 "gecode/flatzinc/parser.tab.cpp"
+#line 4033 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 119: /* set_literal_list_head: set_literal  */
-#line 1951 "./gecode/flatzinc/parser.yxx"
+#line 1987 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_value_list) = new vector<AST::SetLit>(1); (*(yyval.set_value_list))[0] = *(yyvsp[0].set_literal); delete (yyvsp[0].set_literal); }
-#line 3720 "gecode/flatzinc/parser.tab.cpp"
+#line 4039 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 120: /* set_literal_list_head: set_literal_list_head ',' set_literal  */
-#line 1953 "./gecode/flatzinc/parser.yxx"
+#line 1989 "./gecode/flatzinc/parser.yxx"
       { (yyval.set_value_list) = (yyvsp[-2].set_value_list); (yyval.set_value_list)->push_back(*(yyvsp[0].set_literal)); delete (yyvsp[0].set_literal); }
-#line 3726 "gecode/flatzinc/parser.tab.cpp"
+#line 4045 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 121: /* flat_expr_list: flat_expr  */
-#line 1961 "./gecode/flatzinc/parser.yxx"
+#line 1997 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = new AST::Array((yyvsp[0].arg)); }
-#line 3732 "gecode/flatzinc/parser.tab.cpp"
+#line 4051 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 122: /* flat_expr_list: flat_expr_list ',' flat_expr  */
-#line 1963 "./gecode/flatzinc/parser.yxx"
+#line 1999 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = (yyvsp[-2].arg_nodes); (yyval.arg_nodes)->append((yyvsp[0].arg)); }
-#line 3738 "gecode/flatzinc/parser.tab.cpp"
+#line 4057 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 123: /* flat_expr: non_array_expr  */
-#line 1967 "./gecode/flatzinc/parser.yxx"
+#line 2003 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[0].arg); }
-#line 3744 "gecode/flatzinc/parser.tab.cpp"
+#line 4063 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 124: /* flat_expr: '[' non_array_expr_list ']'  */
-#line 1969 "./gecode/flatzinc/parser.yxx"
+#line 2005 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[-1].arg_nodes); }
-#line 3750 "gecode/flatzinc/parser.tab.cpp"
+#line 4069 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 125: /* non_array_expr_opt: %empty  */
-#line 1973 "./gecode/flatzinc/parser.yxx"
+#line 2009 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_arg) = Option<AST::Node*>::none(); }
-#line 3756 "gecode/flatzinc/parser.tab.cpp"
+#line 4075 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 126: /* non_array_expr_opt: '=' non_array_expr  */
-#line 1975 "./gecode/flatzinc/parser.yxx"
+#line 2011 "./gecode/flatzinc/parser.yxx"
       { (yyval.optional_arg) = Option<AST::Node*>::some((yyvsp[0].arg)); }
-#line 3762 "gecode/flatzinc/parser.tab.cpp"
+#line 4081 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 127: /* non_array_expr: FZ_BOOL_LIT  */
-#line 1979 "./gecode/flatzinc/parser.yxx"
+#line 2015 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::BoolLit((yyvsp[0].int_value)); }
-#line 3768 "gecode/flatzinc/parser.tab.cpp"
+#line 4087 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 128: /* non_array_expr: FZ_INT_LIT  */
-#line 1981 "./gecode/flatzinc/parser.yxx"
+#line 2017 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::IntLit((yyvsp[0].int_value)); }
-#line 3774 "gecode/flatzinc/parser.tab.cpp"
+#line 4093 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 129: /* non_array_expr: FZ_FLOAT_LIT  */
-#line 1983 "./gecode/flatzinc/parser.yxx"
+#line 2019 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::FloatLit((yyvsp[0].float_value)); }
-#line 3780 "gecode/flatzinc/parser.tab.cpp"
+#line 4099 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 130: /* non_array_expr: set_literal  */
-#line 1985 "./gecode/flatzinc/parser.yxx"
+#line 2021 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[0].set_literal); }
-#line 3786 "gecode/flatzinc/parser.tab.cpp"
+#line 4105 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 131: /* non_array_expr: var_par_id  */
-#line 1987 "./gecode/flatzinc/parser.yxx"
+#line 2023 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         SymbolEntry e;
@@ -3854,11 +4173,11 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3858 "gecode/flatzinc/parser.tab.cpp"
+#line 4177 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 132: /* non_array_expr: var_par_id '[' non_array_expr ']'  */
-#line 2055 "./gecode/flatzinc/parser.yxx"
+#line 2091 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         int i = -1;
@@ -3870,35 +4189,35 @@ yyreduce:
         AST::release_node((yyvsp[-1].arg));
         free_token((yyvsp[-3].string_value));
       }
-#line 3874 "gecode/flatzinc/parser.tab.cpp"
+#line 4193 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 133: /* non_array_expr_list: %empty  */
-#line 2069 "./gecode/flatzinc/parser.yxx"
+#line 2105 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = new AST::Array(0); }
-#line 3880 "gecode/flatzinc/parser.tab.cpp"
+#line 4199 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 134: /* non_array_expr_list: non_array_expr_list_head list_tail  */
-#line 2071 "./gecode/flatzinc/parser.yxx"
+#line 2107 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = (yyvsp[-1].arg_nodes); }
-#line 3886 "gecode/flatzinc/parser.tab.cpp"
+#line 4205 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 135: /* non_array_expr_list_head: non_array_expr  */
-#line 2075 "./gecode/flatzinc/parser.yxx"
+#line 2111 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = new AST::Array((yyvsp[0].arg)); }
-#line 3892 "gecode/flatzinc/parser.tab.cpp"
+#line 4211 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 136: /* non_array_expr_list_head: non_array_expr_list_head ',' non_array_expr  */
-#line 2077 "./gecode/flatzinc/parser.yxx"
+#line 2113 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = (yyvsp[-2].arg_nodes); (yyval.arg_nodes)->append((yyvsp[0].arg)); }
-#line 3898 "gecode/flatzinc/parser.tab.cpp"
+#line 4217 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 137: /* solve_expr: var_par_id  */
-#line 2085 "./gecode/flatzinc/parser.yxx"
+#line 2121 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         SymbolEntry e;
@@ -3932,33 +4251,33 @@ yyreduce:
         }
         free_token((yyvsp[0].string_value));
       }
-#line 3936 "gecode/flatzinc/parser.tab.cpp"
+#line 4255 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 138: /* solve_expr: FZ_INT_LIT  */
-#line 2119 "./gecode/flatzinc/parser.yxx"
+#line 2155 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         pp->int_vars.push_back(NamedVarSpec("OBJ_CONST_INTRODUCED",
           new IntVarSpec(0,true,false)));
         (yyval.int_value) = pp->int_vars.size()-1;
       }
-#line 3947 "gecode/flatzinc/parser.tab.cpp"
+#line 4266 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 139: /* solve_expr: FZ_FLOAT_LIT  */
-#line 2126 "./gecode/flatzinc/parser.yxx"
+#line 2162 "./gecode/flatzinc/parser.yxx"
       {
         ParserState *pp = static_cast<ParserState*>(parm);
         pp->int_vars.push_back(NamedVarSpec("OBJ_CONST_INTRODUCED",
           new IntVarSpec(0,true,false)));
         (yyval.int_value) = pp->int_vars.size()-1;
       }
-#line 3958 "gecode/flatzinc/parser.tab.cpp"
+#line 4277 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 140: /* solve_expr: var_par_id '[' FZ_INT_LIT ']'  */
-#line 2133 "./gecode/flatzinc/parser.yxx"
+#line 2169 "./gecode/flatzinc/parser.yxx"
       {
         SymbolEntry e;
         ParserState *pp = static_cast<ParserState*>(parm);
@@ -3982,103 +4301,103 @@ yyreduce:
         }
         free_token((yyvsp[-3].string_value));
       }
-#line 3986 "gecode/flatzinc/parser.tab.cpp"
+#line 4305 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 143: /* annotations: %empty  */
-#line 2167 "./gecode/flatzinc/parser.yxx"
+#line 2203 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = nullptr; }
-#line 3992 "gecode/flatzinc/parser.tab.cpp"
+#line 4311 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 144: /* annotations: annotations_head  */
-#line 2169 "./gecode/flatzinc/parser.yxx"
+#line 2205 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = (yyvsp[0].arg_nodes); }
-#line 3998 "gecode/flatzinc/parser.tab.cpp"
+#line 4317 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 145: /* annotations_head: FZ_COLONCOLON annotation  */
-#line 2173 "./gecode/flatzinc/parser.yxx"
+#line 2209 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = new AST::Array((yyvsp[0].arg)); }
-#line 4004 "gecode/flatzinc/parser.tab.cpp"
+#line 4323 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 146: /* annotations_head: annotations_head FZ_COLONCOLON annotation  */
-#line 2175 "./gecode/flatzinc/parser.yxx"
+#line 2211 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg_nodes) = (yyvsp[-2].arg_nodes); (yyval.arg_nodes)->append((yyvsp[0].arg)); }
-#line 4010 "gecode/flatzinc/parser.tab.cpp"
+#line 4329 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 147: /* annotation: FZ_ID '(' annotation_list ')'  */
-#line 2179 "./gecode/flatzinc/parser.yxx"
+#line 2215 "./gecode/flatzinc/parser.yxx"
       {
         (yyval.arg) = new AST::Call((yyvsp[-3].string_value), AST::extract_singleton((yyvsp[-1].arg))); free_token((yyvsp[-3].string_value));
       }
-#line 4018 "gecode/flatzinc/parser.tab.cpp"
+#line 4337 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 148: /* annotation: annotation_expr  */
-#line 2183 "./gecode/flatzinc/parser.yxx"
+#line 2219 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[0].arg); }
-#line 4024 "gecode/flatzinc/parser.tab.cpp"
+#line 4343 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 149: /* annotation_list: annotation  */
-#line 2187 "./gecode/flatzinc/parser.yxx"
+#line 2223 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::Array((yyvsp[0].arg)); }
-#line 4030 "gecode/flatzinc/parser.tab.cpp"
+#line 4349 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 150: /* annotation_list: annotation_list ',' annotation  */
-#line 2189 "./gecode/flatzinc/parser.yxx"
+#line 2225 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[-2].arg); (yyval.arg)->append((yyvsp[0].arg)); }
-#line 4036 "gecode/flatzinc/parser.tab.cpp"
+#line 4355 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 151: /* annotation_expr: ann_non_array_expr  */
-#line 2193 "./gecode/flatzinc/parser.yxx"
+#line 2229 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[0].arg); }
-#line 4042 "gecode/flatzinc/parser.tab.cpp"
+#line 4361 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 152: /* annotation_expr: '[' ']'  */
-#line 2195 "./gecode/flatzinc/parser.yxx"
+#line 2231 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::Array(); }
-#line 4048 "gecode/flatzinc/parser.tab.cpp"
+#line 4367 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 153: /* annotation_expr: '[' annotation_list annotation_list_tail ']'  */
-#line 2197 "./gecode/flatzinc/parser.yxx"
+#line 2233 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[-2].arg); }
-#line 4054 "gecode/flatzinc/parser.tab.cpp"
+#line 4373 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 156: /* ann_non_array_expr: FZ_BOOL_LIT  */
-#line 2203 "./gecode/flatzinc/parser.yxx"
+#line 2239 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::BoolLit((yyvsp[0].int_value)); }
-#line 4060 "gecode/flatzinc/parser.tab.cpp"
+#line 4379 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 157: /* ann_non_array_expr: FZ_INT_LIT  */
-#line 2205 "./gecode/flatzinc/parser.yxx"
+#line 2241 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::IntLit((yyvsp[0].int_value)); }
-#line 4066 "gecode/flatzinc/parser.tab.cpp"
+#line 4385 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 158: /* ann_non_array_expr: FZ_FLOAT_LIT  */
-#line 2207 "./gecode/flatzinc/parser.yxx"
+#line 2243 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = new AST::FloatLit((yyvsp[0].float_value)); }
-#line 4072 "gecode/flatzinc/parser.tab.cpp"
+#line 4391 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 159: /* ann_non_array_expr: set_literal  */
-#line 2209 "./gecode/flatzinc/parser.yxx"
+#line 2245 "./gecode/flatzinc/parser.yxx"
       { (yyval.arg) = (yyvsp[0].set_literal); }
-#line 4078 "gecode/flatzinc/parser.tab.cpp"
+#line 4397 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 160: /* ann_non_array_expr: var_par_id  */
-#line 2211 "./gecode/flatzinc/parser.yxx"
+#line 2247 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         SymbolEntry e;
@@ -4156,11 +4475,11 @@ yyreduce:
           (yyval.arg) = get_var_ref_arg(pp,(yyvsp[0].string_value),true);
         free_token((yyvsp[0].string_value));
       }
-#line 4160 "gecode/flatzinc/parser.tab.cpp"
+#line 4479 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 161: /* ann_non_array_expr: var_par_id '[' ann_non_array_expr ']'  */
-#line 2289 "./gecode/flatzinc/parser.yxx"
+#line 2325 "./gecode/flatzinc/parser.yxx"
       {
         ParserState* pp = static_cast<ParserState*>(parm);
         int i = -1;
@@ -4172,20 +4491,20 @@ yyreduce:
         AST::release_node((yyvsp[-1].arg));
         free_token((yyvsp[-3].string_value));
       }
-#line 4176 "gecode/flatzinc/parser.tab.cpp"
+#line 4495 "gecode/flatzinc/parser.tab.cpp"
     break;
 
   case 162: /* ann_non_array_expr: FZ_STRING_LIT  */
-#line 2301 "./gecode/flatzinc/parser.yxx"
+#line 2337 "./gecode/flatzinc/parser.yxx"
       {
         (yyval.arg) = new AST::String((yyvsp[0].string_value));
         free_token((yyvsp[0].string_value));
       }
-#line 4185 "gecode/flatzinc/parser.tab.cpp"
+#line 4504 "gecode/flatzinc/parser.tab.cpp"
     break;
 
 
-#line 4189 "gecode/flatzinc/parser.tab.cpp"
+#line 4508 "gecode/flatzinc/parser.tab.cpp"
 
       default: break;
     }
