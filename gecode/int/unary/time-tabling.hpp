@@ -71,8 +71,9 @@ namespace Gecode::Int::Unary {
                     if (!free)
                         return ES_FAILED;
 
-                // Norun start time
-                int nrstime = time;
+                // Norun start time for zero-length tasks, which only meet
+                // the required parts that start before time
+                int zltime = time;
                 // Process events for start of required part
                 for (; (e->type() == Event::ERT) && (e->time() == time); e++)
                     if (t[e->idx()].mandatory()) {
@@ -80,7 +81,7 @@ namespace Gecode::Int::Unary {
                         if (!free)
                             return ES_FAILED;
                         free = false;
-                        nrstime = time + 1;
+                        zltime = time + 1;
                     } else if (t[e->idx()].optional() && !free) {
                         GECODE_ME_CHECK(t[e->idx()].excluded(home));
                     }
@@ -89,7 +90,8 @@ namespace Gecode::Int::Unary {
                     for (Iter::Values::BitSet<Support::BitSet<Region>> j(tasks); j(); ++j)
                         // Task j cannot run from time to next time - 1
                         if (t[j.val()].mandatory())
-                            GECODE_ME_CHECK(t[j.val()].norun(home, nrstime, e->time() - 1));
+                            GECODE_ME_CHECK(
+                                t[j.val()].norun(home, (t[j.val()].pmin() > 0) ? time : zltime, e->time() - 1));
 
             } while (e->type() != Event::END);
         }
