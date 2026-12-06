@@ -797,6 +797,14 @@ Avoid zero-byte heap allocations for empty variable domains (var {}, var set
 of {}) and empty final-state intervals in regular.
 
 [ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The FlatZinc parser no longer leaks memory for variables declared with an
+initializer but no domain, or for input it rejects with an error.
+
+[ENTRY]
 Module: example
 What:   bug
 Rank:   minor

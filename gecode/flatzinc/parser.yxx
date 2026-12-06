@@ -95,6 +95,13 @@ static void free_token(char* s) {
   free(s); // NOLINT(cppcoreguidelines-no-malloc): strdup memory needs free
 }
 
+/// Delete the variable specifications \a specs and the vector itself
+static void delete_var_specs(std::vector<VarSpec*>* specs) {
+  for (VarSpec* spec : *specs)
+    delete spec;
+  delete specs;
+}
+
 /*
  * The symbol tables
  *
@@ -202,20 +209,30 @@ static AST::Node* get_var_ref_arg(ParserState* pp, const string& id, bool annota
   return new AST::IntVar(0); // keep things consistent
 }
 
+/// Post \a id on \a var and \a dom unless parsing failed; owns both
 static void add_domain_constraint(ParserState* pp, const std::string& id, AST::Node* var,
                          Option<AST::SetLit* >& dom) {
-  if (!dom())
+  if (pp->had_error || !dom()) {
+    delete var;
+    if (dom())
+      delete dom.some();
     return;
+  }
   AST::Array* args = new AST::Array(2);
   args->a[0] = var;
   args->a[1] = dom.some();
   pp->domain_constraints.push_back(new ConExpr(id, args, nullptr));
 }
 
+/// Post the bounds \a dom on \a var unless parsing failed; owns both
 static void add_domain_constraint(ParserState* pp, AST::Node* var,
                          Option<std::pair<double,double>* > dom) {
-  if (!dom())
+  if (pp->had_error || !dom()) {
+    delete var;
+    if (dom())
+      delete dom.some();
     return;
+  }
   {
     AST::Array* args = new AST::Array(2);
     args->a[0] = new AST::FloatLit(dom.some()->first);
@@ -782,6 +799,15 @@ namespace Gecode::FlatZinc {
 %type <arg_nodes> annotations annotations_head
 %type <arg> annotation annotation_list
 
+// Free the values that error recovery discards
+%destructor { free_token($$); } <string_value>
+%destructor { delete $$; } <set_values> <set_literal> <float_values> <set_value_list> <var_spec>
+%destructor { if ($$()) delete $$.some(); } <optional_set> <optional_float_bounds>
+%destructor { AST::release_node($$); } <arg> <arg_nodes>
+%destructor { if ($$()) AST::release_node($$.some()); } <optional_arg>
+%destructor { delete_var_specs($$); } <var_specs>
+%destructor { if ($$()) delete_var_specs($$.some()); } <optional_var_specs>
+
 %%
 
 /********************************/
@@ -885,8 +911,7 @@ vardecl_item:
           } else {
             yyassert(pp, false, "Invalid var int initializer");
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "int_in",
+          add_domain_constraint(pp, "int_in",
                                 new AST::IntVar(pp->int_vars.size()-1), $2);
           AST::release_node(arg);
         } else {
@@ -917,8 +942,7 @@ vardecl_item:
           } else {
             yyassert(pp, false, "Invalid var bool initializer");
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "int_in",
+          add_domain_constraint(pp, "int_in",
                                 new AST::BoolVar(pp->bool_vars.size()-1), $2);
           AST::release_node(arg);
         } else {
@@ -951,10 +975,7 @@ vardecl_item:
           } else {
             yyassert(pp, false, "Invalid var float initializer");
           }
-          if (!pp->had_error && $2()) {
-            AST::FloatVar* fv = new AST::FloatVar(pp->float_vars.size()-1);
-            add_domain_constraint(pp, fv, $2);
-          }
+          add_domain_constraint(pp, new AST::FloatVar(pp->float_vars.size()-1), $2);
           AST::release_node(arg);
         } else {
           Option<std::pair<double,double> > dom =
@@ -990,8 +1011,7 @@ vardecl_item:
             yyassert(pp, false, "Invalid var set initializer");
             AST::release_node(arg);
           }
-          if (!pp->had_error)
-            add_domain_constraint(pp, "set_subset",
+          add_domain_constraint(pp, "set_subset",
                                 new AST::SetVar(pp->set_vars.size()-1), $4);
         } else {
           pp->set_vars.push_back(NamedVarSpec($6,
@@ -1074,8 +1094,10 @@ vardecl_item:
                                         opt);
                   }
                 }
+                delete vsv;
+              } else {
+                delete_var_specs(vsv);
               }
-              delete vsv;
             } else {
               if ($5>0) {
                 for (int i=0; i<$5; i++) {
@@ -1106,6 +1128,8 @@ vardecl_item:
           yyassert(pp,
             pp->symbols.put($11, se_iva(iva)),
             "Duplicate symbol");
+        } else if ($13()) {
+          delete_var_specs($13.some());
         }
         if ($9()) delete $9.some();
         delete $12; free_token($11);
@@ -1144,8 +1168,10 @@ vardecl_item:
                                       opt);
                 }
               }
+              delete vsv;
+            } else {
+              delete_var_specs(vsv);
             }
-            delete vsv;
           } else {
             for (int i=0; i<$5; i++) {
               Option<AST::SetLit*> dom =
@@ -1173,6 +1199,8 @@ vardecl_item:
           yyassert(pp,
             pp->symbols.put($11, se_bva(bva)),
             "Duplicate symbol");
+        } else if ($13()) {
+          delete_var_specs($13.some());
         }
         if ($9()) delete $9.some();
         delete $12; free_token($11);
@@ -1213,8 +1241,10 @@ vardecl_item:
                                         opt);
                   }
                 }
+                delete vsv;
+              } else {
+                delete_var_specs(vsv);
               }
-              delete vsv;
             } else {
               if ($5>0) {
                 Option<std::pair<double,double> > dom =
@@ -1245,6 +1275,8 @@ vardecl_item:
           yyassert(pp,
             pp->symbols.put($11, se_fva(fva)),
             "Duplicate symbol");
+        } else if ($13()) {
+          delete_var_specs($13.some());
         }
         if ($9()) delete $9.some();
         delete $12; free_token($11);
@@ -1283,8 +1315,10 @@ vardecl_item:
                                       opt);
                 }
               }
+              delete vsv;
+            } else {
+              delete_var_specs(vsv);
             }
-            delete vsv;
           } else {
             if ($5>0) {
               for (int i=0; i<$5; i++) {
@@ -1314,6 +1348,8 @@ vardecl_item:
           yyassert(pp,
             pp->symbols.put($13, se_sva(sva)),
             "Duplicate symbol");
+        } else if ($15()) {
+          delete_var_specs($15.some());
         }
         if ($11()) delete $11.some();
         delete $14; free_token($13);
