@@ -327,7 +327,8 @@ namespace Gecode::Int::Unary {
                 return _s.minus_r(home, r, false);
             }
             case TT_FIXED_END:
-                if (e <= _p)
+                // The task runs during [_s, _p), so it ends before e when e >= _p
+                if (e < _p)
                     return _s.gr(home, l);
                 break;
             case TT_FIXED_START:

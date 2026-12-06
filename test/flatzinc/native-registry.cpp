@@ -57,7 +57,7 @@ namespace Test::FlatZinc { namespace {
         }
     } algorithm_annotations;
 
-    /// Advanced cumulative propagation detects an overload before search
+    /// Every cumulative propagation level detects an overload before search
     class CumulativeAlgorithmAnnotations : public Base {
     public:
         CumulativeAlgorithmAnnotations()
@@ -66,19 +66,18 @@ namespace Test::FlatZinc { namespace {
         run() override {
             const char* levels[] = {"gecode_basic_propagation", "gecode_advanced_propagation",
                                     "gecode_full_propagation"};
-            for (int i = 0; i < 3; i++) {
+            for (const char* level : levels) {
                 std::stringstream source;
                 source << "var 1..4:a; var 0..6:b; var 2..6:c; var 0..1:e; "
                           "constraint gecode_cumulatives([a,b,c,0,e],"
                           "[3,1,1,2,4],[3,3,1,2,1],3) :: "
-                       << levels[i] << "; solve satisfy;";
+                       << level << "; solve satisfy;";
                 Gecode::FlatZinc::Printer printer;
                 std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> space(Gecode::FlatZinc::parse(source, printer, olog));
                 if (!space)
                     return false;
-                const bool failed = space->status() == Gecode::SS_FAILED;
-                if (failed != (i != 0)) {
-                    olog << "Unexpected root propagation for " << levels[i] << '\n';
+                if (space->status() != Gecode::SS_FAILED) {
+                    olog << "Unexpected root propagation for " << level << '\n';
                     return false;
                 }
             }

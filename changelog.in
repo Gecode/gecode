@@ -591,6 +591,20 @@ Avoid zero-byte heap allocations for arity-zero TupleSets, and allow
 constructing an empty IntSet from an empty initializer list.
 
 [ENTRY]
+Module: int
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Basic propagation (IPL_BASIC, timetabling) for cumulative and unary
+scheduling constraints now also prunes a task's start times at the time
+where another task's required part starts, not only from the following time
+point. This restores pruning that a 2015 optimization removed in
+%Gecode 4.4.0. Some resource overloads that previously needed search are
+now detected at the root, and search trees of scheduling models can change
+(usually becoming smaller), with some extra propagation per node. Tasks of
+zero minimum duration are unaffected.
+
+[ENTRY]
 Module: set
 What:   bug
 Rank:   minor

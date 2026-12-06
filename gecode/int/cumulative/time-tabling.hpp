@@ -95,15 +95,16 @@ namespace Gecode::Int::Cumulative {
                     ccur += t[e->idx()].c();
                 }
 
-                // norun start time
-                int nrstime = time;
+                // Norun start time for zero-length tasks, which only meet
+                // the required parts that start before time
+                int zltime = time;
                 // Process events for start of required part
                 for (; (e->type() == Event::ERT) && (e->time() == time); e++)
                     if (t[e->idx()].mandatory()) {
                         tasks.clear(static_cast<unsigned int>(e->idx()));
                         ccur -= t[e->idx()].c();
                         cmin = std::min(ccur, cmin);
-                        nrstime = time + 1;
+                        zltime = time + 1;
                         if (ccur < 0)
                             return ES_FAILED;
                     } else if (t[e->idx()].optional() && (t[e->idx()].c() > ccur)) {
@@ -112,9 +113,9 @@ namespace Gecode::Int::Cumulative {
 
                 // Exploit that tasks are sorted according to capacity
                 for (Iter::Values::BitSet<Support::BitSet<Region>> j(tasks); j() && (t[j.val()].c() > ccur); ++j)
-                    // Task j cannot run from zltime to next time - 1
+                    // Task j cannot run from time to next time - 1
                     if (t[j.val()].mandatory())
-                        GECODE_ME_CHECK(t[j.val()].norun(home, nrstime, e->time() - 1));
+                        GECODE_ME_CHECK(t[j.val()].norun(home, (t[j.val()].pmin() > 0) ? time : zltime, e->time() - 1));
             } while (e->type() != Event::END);
 
             GECODE_ME_CHECK(c.gq(home, cmax - cmin));

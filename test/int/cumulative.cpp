@@ -467,11 +467,13 @@ namespace Test::Int::Cumulative {
         }
     };
 
-    /// Fixed-end tasks must accept exactly the capacity-feasible schedules
+    /// Fixed-end tasks must accept exactly the capacity-feasible schedules,
+    /// including a task starting where a fixed-end task ends
     class ManFixECumulative : public Test {
     public:
-        ManFixECumulative()
-            : Test("Cumulative::Man::FixE", 4, Gecode::IntSet({0, 9, 19, 29, 39}), false, Gecode::IPL_ADVANCED) {
+        ManFixECumulative(Gecode::IntPropLevel ipl0)
+            : Test(std::string("Cumulative::Man::FixE::") + str(ipl0), 4,
+                   Gecode::IntSet({0, 9, 10, 19, 20, 29, 30, 39}), false, ipl0) {
             test_fixpoint = false;
             consistency_test_level = CTL_NONE;
         }
@@ -501,7 +503,8 @@ namespace Test::Int::Cumulative {
             Gecode::cumulative(home, 4, types, x, ends, Gecode::IntArgs({2, 2, 2, 2}), ipl);
         }
     };
-    ManFixECumulative man_fix_e_cumulative;
+    ManFixECumulative man_fix_e_cumulative_basic(Gecode::IPL_BASIC);
+    ManFixECumulative man_fix_e_cumulative_advanced(Gecode::IPL_ADVANCED);
 
     /// A single task with usage at most half the capacity always fits
     class SingleTaskCumulative : public Test {
@@ -532,8 +535,14 @@ namespace Test::Int::Cumulative {
     SingleTaskCumulative single_task_cumulative(false);
     SingleTaskCumulative single_task_cumulative_typed(true);
 
-    /// Check overload detection before search, including capacity wakeups
-    // Complete assignments cannot distinguish basic from advanced propagation.
+    /**
+     * \brief Check overload detection before search, including capacity
+     * wakeups
+     *
+     * Timetabling at basic propagation detects the overload, as it prunes
+     * tasks at the times where required parts start. Advanced propagation
+     * runs no timetabling; the knapsack-augmented check detects it.
+     */
     class KnapsackAugmentedOverload : public Test::Base {
     private:
         class Fixture : public Gecode::Space {
@@ -627,7 +636,7 @@ namespace Test::Int::Cumulative {
 
             OptionalSubsetFixture basic(Gecode::IPL_BASIC);
             OptionalSubsetFixture advanced(Gecode::IPL_ADVANCED);
-            return (basic.status() != Gecode::SS_FAILED) && (advanced.status() == Gecode::SS_FAILED);
+            return (basic.status() == Gecode::SS_FAILED) && (advanced.status() == Gecode::SS_FAILED);
         }
 
     public:
@@ -637,7 +646,7 @@ namespace Test::Int::Cumulative {
         run() override {
             Fixture basic(Gecode::IPL_BASIC);
             Fixture advanced(Gecode::IPL_ADVANCED);
-            return (basic.status() != Gecode::SS_FAILED) && (advanced.status() == Gecode::SS_FAILED) &&
+            return (basic.status() == Gecode::SS_FAILED) && (advanced.status() == Gecode::SS_FAILED) &&
                    variable_capacity_rechecks() && optional_subset();
         }
     };

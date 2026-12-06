@@ -365,6 +365,81 @@ namespace Test::Int::Unary {
 
     TiedNotLast tied_not_last;
 
+    /// Space with a task fixed at [2,4) and a unit task with start in [0,5]
+    class RequiredPartStart : public Gecode::Space {
+    public:
+        /// Start times
+        Gecode::IntVarArray s;
+        /// Post unary under basic propagation
+        RequiredPartStart() : s(*this, 2, 0, 5) {
+            Gecode::rel(*this, s[0], Gecode::IRT_EQ, 2);
+            Gecode::unary(*this, s, Gecode::IntArgs({2, 1}), Gecode::IPL_BASIC);
+        }
+        /// Constructor for cloning \a home
+        RequiredPartStart(RequiredPartStart& home) : Gecode::Space(home) {
+            s.update(*this, home.s);
+        }
+        /// Copy during cloning
+        Gecode::Space*
+        copy() override {
+            return new RequiredPartStart(*this);
+        }
+    };
+
+    /// %Test that timetabling prunes a task where a required part starts
+    class TimetablingRequiredPartStart : public Base {
+    public:
+        /// Create and register test
+        TimetablingRequiredPartStart() : Base("Int::Unary::TimetablingRequiredPartStart") {}
+        /// Run test
+        bool
+        run() override {
+            RequiredPartStart home;
+            return (home.status() != Gecode::SS_FAILED) && !home.s[1].in(2) && !home.s[1].in(3);
+        }
+    };
+
+    TimetablingRequiredPartStart timetabling_required_part_start;
+
+    /// Fixed-end tasks must accept exactly the non-overlapping schedules,
+    /// including a task starting where a fixed-end task ends
+    class ManFixEUnary : public Test {
+    public:
+        /// Create and register test
+        ManFixEUnary(Gecode::IntPropLevel ipl0)
+            : Test(std::string("Unary::Man::FixE::") + str(ipl0), 3, Gecode::IntSet({0, 9, 10, 19, 20, 29}), false,
+                   ipl0) {
+            test_fixpoint = false;
+            consistency_test_level = CTL_NONE;
+        }
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            for (int i = 0; i < 3; i++)
+                if (x[i] >= 10 * (i + 1))
+                    return false;
+            for (int i = 0; i < 3; i++)
+                for (int j = i + 1; j < 3; j++)
+                    if ((x[i] < 10 * (j + 1)) && (x[j] < 10 * (i + 1)))
+                        return false;
+            return true;
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            Gecode::IntArgs ends({10, 20, 30});
+            Gecode::TaskTypeArgs types(3);
+            for (int i = 0; i < 3; i++) {
+                Gecode::dom(home, x[i], 0, ends[i] - 1);
+                types[i] = Gecode::TT_FIXED_END;
+            }
+            Gecode::unary(home, types, x, ends, ipl);
+        }
+    };
+
+    ManFixEUnary man_fix_e_unary_basic(Gecode::IPL_BASIC);
+    ManFixEUnary man_fix_e_unary_advanced(Gecode::IPL_ADVANCED);
+
     /// Help class to create and register tests
     class Create {
     public:
