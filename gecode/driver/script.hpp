@@ -220,9 +220,23 @@ namespace Gecode::Driver {
 
 #ifdef GECODE_HAS_CPPROFILER
 
+    /// Class to send printable space information to CPProfiler
+    template <class S>
+    class SpaceGetInfo : public CPProfilerSearchTracer::GetInfo {
+    public:
+        /// Return what \a home prints if it is an \a S, otherwise an empty string
+        std::string
+        get_info(const Space& home) const override {
+            std::stringstream ss;
+            if (const S* space = dynamic_cast<const S*>(&home))
+                space->print(ss);
+            return ss.str();
+        }
+    };
+
     /// Class to send solution information to CPProfiler for a script
     template <class BaseSpace>
-    class ScriptGetInfo : public CPProfilerSearchTracer::GetInfo {
+    class ScriptGetInfo : public SpaceGetInfo<ScriptBase<BaseSpace>> {
     public:
         /// Initialize
         ScriptGetInfo() = default;
@@ -271,10 +285,7 @@ namespace Gecode::Driver {
     template <class BaseSpace>
     std::string
     ScriptGetInfo<BaseSpace>::get_info(const Space& home) const {
-        std::stringstream ss;
-        if (const ScriptBase<BaseSpace>* sb = dynamic_cast<const ScriptBase<BaseSpace>*>(&home))
-            sb->print(ss);
-        return ss.str();
+        return SpaceGetInfo<ScriptBase<BaseSpace>>::get_info(home);
     }
 
 #endif
