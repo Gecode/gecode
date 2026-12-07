@@ -61,11 +61,20 @@ namespace Gecode {
     forceinline
     TupleSet::Data::Data(int a)
         : arity(a), n_words(0U), // To be initialized in finalize
-          n_tuples(0), n_free(n_initial_free), min(Int::Limits::max), max(Int::Limits::min), key(0),
-          td((a > 0) ? heap.alloc<int>(n_initial_free * a) : nullptr), vd((a > 0) ? heap.alloc<ValueData>(a) : nullptr),
-          range(nullptr), range_base(nullptr), support(nullptr), state(TS_BUILDING), sparse_n_vals(0U),
+          n_tuples(0), n_free(n_initial_free), min(Int::Limits::max), max(Int::Limits::min), key(0), td(nullptr),
+          vd(nullptr), range(nullptr), range_base(nullptr), support(nullptr), state(TS_BUILDING), sparse_n_vals(0U),
           sparse_offsets(nullptr), sparse_tuples(nullptr), sparse_tv(nullptr), compressed_offsets(nullptr),
-          compressed_words(nullptr), compressed_n_entries(0U) {}
+          compressed_words(nullptr), compressed_n_entries(0U) {
+        if (a <= 0)
+            return;
+        td = heap.alloc<int>(n_initial_free * a);
+        try {
+            vd = heap.alloc<ValueData>(a);
+        } catch (...) {
+            heap.rfree(td);
+            throw;
+        }
+    }
 
     forceinline bool
     TupleSet::Data::finalized() const {

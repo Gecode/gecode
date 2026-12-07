@@ -78,7 +78,7 @@ namespace Gecode {
 
     forceinline
     DFA::DFAI::DFAI(int nt)
-        : trans(nt == 0 ? nullptr : heap.alloc<Transition>(nt)) {}
+        : n_trans(nt), trans(nt == 0 ? nullptr : heap.alloc<Transition>(nt)), table(nullptr) {}
 
     forceinline DFA::DFAI::~DFAI() {
         if (n_trans > 0)

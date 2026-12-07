@@ -36,6 +36,8 @@
 
 #include "test/test.hh"
 
+#include <memory>
+
 namespace Test::Fault {
 
     using namespace Gecode;
@@ -423,6 +425,22 @@ namespace Test::Fault {
         }
     };
 
+    /// Branches deeper than the initial capacity of the search path stack.
+    class DeepBranchSpace : public Space {
+    public:
+        BoolVarArray x;
+        DeepBranchSpace() : x(*this, 100, 0, 1) {
+            branch(*this, x, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+        }
+        DeepBranchSpace(DeepBranchSpace& s) : Space(s) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new DeepBranchSpace(*this);
+        }
+    };
+
     static bool
     clone_after_failed_copy(Phase p, unsigned long long n) {
         FaultScope scope;
@@ -708,6 +726,66 @@ namespace Test::Fault {
                 delete sol;
                 if (!ok)
                     return false;
+            } catch (...) {
+                Support::FailPoint::reset();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    static bool
+    deep_search_heap_failures_release_path() {
+        FaultScope scope;
+        bool saw_failure = false;
+        for (unsigned long long budget = 0; budget < 4096; budget++) {
+            DeepBranchSpace s;
+            Support::FailPoint::reset();
+            Support::FailPoint::fail_after(Phase::Heap, budget);
+            try {
+                DFS<DeepBranchSpace> e(&s);
+                std::unique_ptr<DeepBranchSpace> sol(e.next());
+                Support::FailPoint::reset();
+                return saw_failure && (sol != nullptr);
+            } catch (const MemoryExhausted&) {
+                Support::FailPoint::reset();
+                saw_failure = true;
+            } catch (...) {
+                Support::FailPoint::reset();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    static void
+    build_dfa() {
+        DFA::Transition t[] = {{0, 0, 1}, {0, 1, 0}, {1, 0, 0}, {1, 1, 1}, {-1, 0, 0}};
+        int f[] = {0, -1};
+        DFA d(0, t, f);
+    }
+
+    static void
+    build_tuple_set() {
+        TupleSet t(2);
+        t.add(IntArgs({0, 1})).add(IntArgs({1, 0})).finalize();
+    }
+
+    /// Check that every heap failure while running \a build throws MemoryExhausted.
+    static bool
+    construction_heap_failures_are_recoverable(void (*build)()) {
+        FaultScope scope;
+        bool saw_failure = false;
+        for (unsigned long long budget = 0; budget < 64; budget++) {
+            Support::FailPoint::reset();
+            Support::FailPoint::fail_after(Phase::Heap, budget);
+            try {
+                build();
+                Support::FailPoint::reset();
+                return saw_failure;
+            } catch (const MemoryExhausted&) {
+                Support::FailPoint::reset();
+                saw_failure = true;
             } catch (...) {
                 Support::FailPoint::reset();
                 return false;
@@ -1147,6 +1225,33 @@ namespace Test::Fault {
         }
     };
 
+    class DeepSearchHeapFailures : public Base {
+    public:
+        DeepSearchHeapFailures() : Base("Fault::Search::DeepHeapFailures") {}
+        bool
+        run() override {
+            return deep_search_heap_failures_release_path();
+        }
+    };
+
+    class DfaHeapFailures : public Base {
+    public:
+        DfaHeapFailures() : Base("Fault::DFA::HeapFailures") {}
+        bool
+        run() override {
+            return construction_heap_failures_are_recoverable(build_dfa);
+        }
+    };
+
+    class TupleSetHeapFailures : public Base {
+    public:
+        TupleSetHeapFailures() : Base("Fault::TupleSet::HeapFailures") {}
+        bool
+        run() override {
+            return construction_heap_failures_are_recoverable(build_tuple_set);
+        }
+    };
+
     class IntSetHeapFailures : public Base {
     public:
         IntSetHeapFailures() : Base("Fault::IntSet::HeapFailures") {}
@@ -1371,11 +1476,14 @@ namespace Test::Fault {
     CloneDisposalArray clone_disposal_array;
     CloneDerivedSpaceUpdate clone_derived_space_update;
     CloneHeapFailures clone_heap_failures;
+    DeepSearchHeapFailures deep_search_heap_failures;
+    DfaHeapFailures dfa_heap_failures;
     DisposeNoticeArray dispose_notice_array;
     DisposeNoticeArrayResize dispose_notice_array_resize;
     HeapAllocation heap_allocation;
     HeapReallocation heap_reallocation;
     IntSetHeapFailures int_set_heap_failures;
+    TupleSetHeapFailures tuple_set_heap_failures;
     MiniModelDefaultNodes minimodel_default_nodes;
     MiniModelBoolMiscHeapFailure minimodel_bool_misc_heap_failure;
     MiniModelHeapFailures minimodel_heap_failures;
