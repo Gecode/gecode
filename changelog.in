@@ -605,6 +605,16 @@ now detected at the root, and search trees of scheduling models can change
 zero minimum duration are unaffected.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The cumulatives propagator uses wider integers to avoid signed integer
+overflow when task starts, ends, durations, usages or summed usages approach
+or exceed the integer limits. Previously, wrapped pruning bounds or usage
+sums could make it fail on valid solutions or accept an overloaded resource.
+
+[ENTRY]
 Module: set
 What:   bug
 Rank:   minor
