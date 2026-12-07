@@ -736,6 +736,14 @@ scripts can offer enum class choices without casting to int; used by the mode
 and restart options in Options and FlatZincOptions.
 
 [ENTRY]
+Module: driver
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add Driver::SpaceGetInfo, a class template that sends what a space of a
+given type prints to CPProfiler. Driver::ScriptGetInfo now derives from it.
+
+[ENTRY]
 Module: flatzinc
 What:   new
 Rank:   minor
