@@ -150,7 +150,15 @@ namespace Gecode::Search::Par {
             // Topmost stack entry was LAO -> reuse
             ds.pop().dispose();
         }
-        Edge sn(s, c, nid);
+        // The path owns c, also when creating the edge throws. Once pushed, the
+        // edge belongs to the stack, even when growing the stack throws.
+        Edge sn;
+        try {
+            sn = Edge(s, c, nid);
+        } catch (...) {
+            delete c;
+            throw;
+        }
         if (sn.work())
             n_work++;
         ds.push(sn);

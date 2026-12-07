@@ -33,6 +33,7 @@
 #include <gecode/int.hh>
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 namespace Gecode::Int::Extensional {
@@ -446,8 +447,8 @@ namespace Gecode {
             if ((re[trans[i].i_state] >= 0) && (re[trans[i].o_state] >= 0))
                 m_trans++;
 
-        // All done... Construct the automaton
-        DFAI* d = new DFAI(m_trans);
+        // All done... Construct the automaton, freed if an allocation below fails
+        auto d = std::make_unique<DFAI>(m_trans);
         d->n_states = m_states;
         d->n_trans = m_trans;
         d->final_fst = final_fst;
@@ -511,7 +512,7 @@ namespace Gecode {
         }
 
         d->fill();
-        object(d);
+        object(d.release());
     }
 
     DFA::DFA(int start, Transition t_spec[], int f_spec[], bool minimize) {

@@ -277,6 +277,21 @@ Avoid zero-byte heap allocations and null memcpy calls for empty Action, CHB,
 Archive, and Space::realloc from an empty block.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Creating a TupleSet or a DFA no longer leaks memory when an allocation fails.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The DFS and BAB engines no longer leak a clone when an allocation fails while
+they record a choice.
+
+[ENTRY]
 Module: support
 What:   new
 Rank:   minor
