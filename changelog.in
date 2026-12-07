@@ -254,6 +254,15 @@ DerivedView, and TupleSet keep operator!= to avoid ambiguity.
 
 [ENTRY]
 Module: kernel
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Accept only iterators in the iterator-pair constructors of argument arrays,
+such as IntArgs and IntVarArgs. Two other values, such as two integers, no
+longer match these constructors.
+
+[ENTRY]
+Module: kernel
 What:   bug
 Rank:   minor
 [DESCRIPTION]

@@ -287,6 +287,36 @@ namespace Test {
             }
         } empty_vector_test;
 
+        /// %Class for testing that only iterators match iterator-pair constructors
+        class IteratorPair : public Test::Base {
+        public:
+            /// Initialize test
+            IteratorPair() : Test::Base("Array::Args::IteratorPair") {}
+            /// Perform actual tests
+            bool
+            run() override {
+                using std::is_constructible_v;
+                using Ints = std::vector<int>;
+                if (!is_constructible_v<Gecode::IntArgs, const int*, const int*> ||
+                    !is_constructible_v<Gecode::IntArgs, Ints::iterator, Ints::iterator>)
+                    return false;
+                if (is_constructible_v<Gecode::IntArgs, int, int> || is_constructible_v<Gecode::IntVarArgs, int, int> ||
+                    is_constructible_v<Gecode::BoolVarArgs, int, int> ||
+                    is_constructible_v<Gecode::ArgArray<int>, int, int>)
+                    return false;
+#ifdef GECODE_HAS_SET_VARS
+                if (is_constructible_v<Gecode::SetVarArgs, int, int>)
+                    return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (is_constructible_v<Gecode::FloatValArgs, int, int> ||
+                    is_constructible_v<Gecode::FloatVarArgs, int, int>)
+                    return false;
+#endif
+                return true;
+            }
+        } iterator_pair_test;
+
         /// %Class for testing the VarArray iterator
         class VarArrayIterator : public Iterator {
         protected:

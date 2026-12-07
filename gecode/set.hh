@@ -494,7 +494,7 @@ namespace Gecode {
         /// Initialize from list \a a
         SetVarArgs(std::initializer_list<SetVar> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         SetVarArgs(InputIterator first, InputIterator last);
         /**
          * \brief Create an array of size \a n.

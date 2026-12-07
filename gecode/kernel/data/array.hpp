@@ -71,6 +71,19 @@ namespace Gecode::Kernel {
     GECODE_KERNEL_EXPORT
     bool duplicates(void** p, int n, void** q, int m);
 
+    /**
+     * \brief Iterators that argument arrays can be initialized from
+     *
+     * Without this constraint, the iterator-pair constructors accept any two
+     * arguments of the same type, such as two integers, so overload resolution
+     * and \c std::is_constructible take such a pair for an iterator range.
+     */
+    template <class I>
+    concept ArgIterator = requires(I i) {
+        *i;
+        ++i;
+    };
+
 } // namespace Gecode::Kernel
 
 namespace Gecode {
@@ -604,7 +617,7 @@ namespace Gecode {
         /// Initialize from initializer list \a a
         ArgArrayBase(std::initializer_list<T> a);
         /// Initialize from InputIterator \a begin and \a end
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         ArgArrayBase(InputIterator first, InputIterator last);
         //@}
 
@@ -703,7 +716,7 @@ namespace Gecode {
         /// Initialize from initializer list \a a
         ArgArray(std::initializer_list<T> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         ArgArray(InputIterator first, InputIterator last);
         //@}
         /// \name Array elements
@@ -791,7 +804,7 @@ namespace Gecode {
         /// Initialize from initializer list \a a
         VarArgArray(std::initializer_list<Var> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         VarArgArray(InputIterator first, InputIterator last);
         //@}
         /// \name Array elements
@@ -1645,7 +1658,7 @@ namespace Gecode {
     }
 
     template <class T>
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     inline ArgArrayBase<T>::ArgArrayBase(InputIterator first, InputIterator last)
         : n(0), capacity(onstack_size), a(allocate(0)) {
         while (first != last) {
@@ -1719,7 +1732,7 @@ namespace Gecode {
         : ArgArrayBase<T>(aa) {}
 
     template <class T>
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     ArgArray<T>::ArgArray(InputIterator first, InputIterator last)
         : ArgArrayBase<T>(first, last) {}
@@ -1788,7 +1801,7 @@ namespace Gecode {
         : ArgArrayBase<Var>(aa) {}
 
     template <class Var>
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     VarArgArray<Var>::VarArgArray(InputIterator first, InputIterator last)
         : ArgArrayBase<Var>(first, last) {}
