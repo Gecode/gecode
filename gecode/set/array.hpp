@@ -59,7 +59,7 @@ namespace Gecode {
     SetVarArgs::SetVarArgs(std::initializer_list<SetVar> a)
         : VarArgArray<SetVar>(a) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     SetVarArgs::SetVarArgs(InputIterator first, InputIterator last)
         : VarArgArray<SetVar>(first, last) {}

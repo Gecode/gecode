@@ -656,7 +656,7 @@ namespace Gecode {
         /// Allocate array and copy elements from \a x
         IntArgs(std::initializer_list<int> x);
         /// Allocate array and copy elements from \a first to \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         IntArgs(InputIterator first, InputIterator last);
         /// Allocate array with \a n elements and initialize with elements from array \a e
         IntArgs(int n, const int* e);
@@ -686,7 +686,7 @@ namespace Gecode {
         /// Initialize from \a a
         IntVarArgs(std::initializer_list<IntVar> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         IntVarArgs(InputIterator first, InputIterator last);
         /**
          * \brief Initialize array with \a n new variables
@@ -744,7 +744,7 @@ namespace Gecode {
         /// Initialize from \a a
         BoolVarArgs(std::initializer_list<BoolVar> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         BoolVarArgs(InputIterator first, InputIterator last);
         /**
          * \brief Initialize array with \a n new variables

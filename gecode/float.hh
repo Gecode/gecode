@@ -1021,7 +1021,7 @@ namespace Gecode {
         /// Allocate array and copy elements from \a x
         FloatValArgs(std::initializer_list<FloatVal> x);
         /// Allocate array and copy elements from \a first to \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         FloatValArgs(InputIterator first, InputIterator last);
         /// Allocate array with \a n elements and initialize with elements from array \a e
         FloatValArgs(int n, const FloatVal* e);
@@ -1052,7 +1052,7 @@ namespace Gecode {
         /// Initialize from list \a a
         FloatVarArgs(std::initializer_list<FloatVar> a);
         /// Initialize from InputIterator \a first and \a last
-        template <class InputIterator>
+        template <Kernel::ArgIterator InputIterator>
         FloatVarArgs(InputIterator first, InputIterator last);
         /**
          * \brief Initialize array with \a n new variables

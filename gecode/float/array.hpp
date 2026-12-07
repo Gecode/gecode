@@ -61,7 +61,7 @@ namespace Gecode {
     FloatValArgs::FloatValArgs(std::initializer_list<FloatVal> x)
         : ArgArray<FloatVal>(x) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     FloatValArgs::FloatValArgs(InputIterator first, InputIterator last)
         : ArgArray<FloatVal>(first, last) {}
@@ -90,7 +90,7 @@ namespace Gecode {
     FloatVarArgs::FloatVarArgs(std::initializer_list<FloatVar> a)
         : VarArgArray<FloatVar>(a) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     FloatVarArgs::FloatVarArgs(InputIterator first, InputIterator last)
         : VarArgArray<FloatVar>(first, last) {}

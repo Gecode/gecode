@@ -60,7 +60,7 @@ namespace Gecode {
     IntArgs::IntArgs(std::initializer_list<int> x)
         : ArgArray<int>(x) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     IntArgs::IntArgs(InputIterator first, InputIterator last)
         : ArgArray<int>(first, last) {}
@@ -97,7 +97,7 @@ namespace Gecode {
     IntVarArgs::IntVarArgs(std::initializer_list<IntVar> a)
         : VarArgArray<IntVar>(a) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     IntVarArgs::IntVarArgs(InputIterator first, InputIterator last)
         : VarArgArray<IntVar>(first, last) {}
@@ -118,7 +118,7 @@ namespace Gecode {
     BoolVarArgs::BoolVarArgs(std::initializer_list<BoolVar> a)
         : VarArgArray<BoolVar>(a) {}
 
-    template <class InputIterator>
+    template <Kernel::ArgIterator InputIterator>
     forceinline
     BoolVarArgs::BoolVarArgs(InputIterator first, InputIterator last)
         : VarArgArray<BoolVar>(first, last) {}
