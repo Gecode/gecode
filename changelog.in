@@ -460,6 +460,17 @@ work stealing, instead of possibly a later one.
 [ENTRY]
 Module: search
 What:   bug
+Rank:   major
+[DESCRIPTION]
+Restart-based search over parallel branch-and-bound with no-goods no longer
+misses the optimal solution while reporting the search as exhausted. When a
+restart followed a solution after a better one had already been found in
+parallel, no-goods valid only under the tighter bound were kept; parallel BAB
+now omits no-goods in that case.
+
+[ENTRY]
+Module: search
+What:   bug
 Rank:   minor
 [DESCRIPTION]
 End a portfolio as soon as a non-partial asset exhausts its search space
