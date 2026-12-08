@@ -34,35 +34,28 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <cstdlib>
+#include <vector>
 
 using namespace Gecode;
 
-/**
- * \brief Options taking two additional parameters
- *
- * \relates LangfordNumber
- */
-class LangfordNumberOptions : public Options {
+class LangfordNumberOptions : public ModelDriverOptions<Options> {
 public:
-    int k, n; /// Parameters to be given on the command line
-    /// Initialize options for example with name \a s
-    LangfordNumberOptions(const char* s, int k0, int n0) : Options(s), k(k0), n(n0) {}
-    /// Parse options from arguments \a argv (number is \a argc)
+    int k, n;
+    LangfordNumberOptions(const char* s, int k0, int n0) : ModelDriverOptions<Options>(s), k(k0), n(n0) {}
     void
     parse(int& argc, char* argv[]) {
-        Options::parse(argc, argv);
+        ModelDriverOptions<Options>::parse(argc, argv);
         if (argc < 3)
             return;
         n = atoi(argv[1]);
         k = atoi(argv[2]);
     }
-    /// Print help message
     void
     help() override {
-        Options::help();
+        ModelDriverOptions<Options>::help();
         std::cerr << "\t(unsigned int) default: " << n << '\n'
                   << "\t\tparameter n" << '\n'
                   << "\t(unsigned int) default: " << k << '\n'
@@ -70,120 +63,85 @@ public:
     }
 };
 
+enum { PROP_REIFIED, PROP_EXTENSIONAL, PROP_EXTENSIONAL_CHANNEL };
+
 /**
+ * \file
  * \brief %Example: Langford's number problem
  *
  * See problem 24 at http://www.csplib.org/.
  *
  * \ingroup Example
  */
-class LangfordNumber : public Script {
-protected:
-    int k, n;      ///< Problem parameters
-    IntVarArray y; ///< Sequence variables
+static Model
+langford_number_model(const LangfordNumberOptions& opt) {
 
-public:
-    /// Propagation to use for model
-    enum {
-        PROP_REIFIED,            ///< Use reified constraints
-        PROP_EXTENSIONAL,        ///< Use extensional constraints
-        PROP_EXTENSIONAL_CHANNEL ///< Use extensional and channel constraints
-    };
-    /// Construct model
-    LangfordNumber(const LangfordNumberOptions& opt) : Script(opt), k(opt.k), n(opt.n), y(*this, k * n, 1, n) {
-
-        switch (opt.propagation()) {
-        case PROP_REIFIED: {
-            // Position of values in sequence
-            IntVarArgs pv(*this, k * n, 0, k * n - 1);
-            Matrix<IntVarArgs> p(pv, n, k);
-
-            /*
-             * The occurrences of v in the Langford sequence are v numbers apart.
-             *
-             * Let \#(i, v) denote the position of the i-th occurrence of
-             * value v in the Langford Sequence. Then
-             *
-             * \f$ \forall i, j \in \{1, \dots, k\}, i \neq j:
-             *     \forall v \in \{1, \dots, n\}: \#(i, v) + (v + 1) = \#(j, v)\f$
-             *
-             */
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < k - 1; j++)
-                    rel(*this, p(i, j) + i + 2 == p(i, j + 1));
-
-            distinct(*this, pv, opt.ipl());
-
-            // Channel positions <-> values
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < k; j++)
-                    element(*this, y, p(i, j), i + 1);
-        } break;
-        case PROP_EXTENSIONAL: {
-            IntArgs a(n - 1);
-            for (int v = 2; v <= n; v++)
-                a[v - 2] = v;
-            for (int v = 1; v <= n; v++) {
-                // Construct regular expression for all symbols but v
-                if (v > 1)
-                    a[v - 2] = v - 1;
-                REG ra(a), rv(v);
-                extensional(*this, y, *ra + rv + (ra(v, v) + rv)(k - 1, k - 1) + *ra);
-            }
-        } break;
-        case PROP_EXTENSIONAL_CHANNEL: {
-            // Boolean variables for channeling
-            BoolVarArgs bv(*this, k * n * n, 0, 1);
-            Matrix<BoolVarArgs> b(bv, k * n, n);
-
-            // Post channel constraints
-            for (int i = 0; i < n * k; i++)
-                channel(*this, b.col(i), y[i], 1);
-
-            // For placing two numbers three steps apart, we construct the
-            // regular expression 0*100010*, and apply it to the projection of
-            // the sequence on the value.
-            REG r0(0), r1(1);
-            for (int v = 1; v <= n; v++)
-                extensional(*this, b.row(v - 1), *r0 + r1 + (r0(v, v) + r1)(k - 1, k - 1) + *r0);
-        } break;
+    const int k = opt.k, n = opt.n;
+    Model model;
+    auto y = model.int_vars(k * n, 1, n);
+    switch (opt.propagation()) {
+    case PROP_REIFIED: {
+        auto pv = model.int_auxs(k * n, 0, k * n - 1);
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < k - 1; j++)
+                rel(model, pv[j * n + i] + i + 2 == pv[(j + 1) * n + i]);
+        distinct(model, pv, opt.ipl());
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < k; j++)
+                element(model, y, pv[j * n + i], i + 1);
+        break;
+    }
+    case PROP_EXTENSIONAL: {
+        IntArgs a(n - 1);
+        for (int v = 2; v <= n; v++)
+            a[v - 2] = v;
+        for (int v = 1; v <= n; v++) {
+            if (v > 1)
+                a[v - 2] = v - 1;
+            REG ra(a), rv(v);
+            extensional(model, y, *ra + rv + (ra(v, v) + rv)(k - 1, k - 1) + *ra);
         }
-
-        // Symmetry breaking
-        rel(*this, y[0], IRT_LT, y[n * k - 1]);
-
-        // Branching
-        branch(*this, y, INT_VAR_SIZE_MIN(), INT_VAL_MAX());
+        break;
     }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t" << y << '\n';
+    case PROP_EXTENSIONAL_CHANNEL: {
+        auto bv = model.bool_auxs(k * n * n);
+        for (int i = 0; i < n * k; i++) {
+            std::vector<Model::BoolExpr> column;
+            column.reserve(n);
+            for (int v = 0; v < n; v++)
+                column.emplace_back(bv[i + n * k * v]);
+            channel(model, column, y[i], 1);
+        }
+        REG r0(0), r1(1);
+        for (int v = 1; v <= n; v++) {
+            std::vector<Model::BoolExpr> row;
+            row.reserve(k * n);
+            for (int i = 0; i < k * n; i++)
+                row.emplace_back(bv[(v - 1) * n * k + i]);
+            DFA automaton(*r0 + r1 + (r0(v, v) + r1)(k - 1, k - 1) + *r0);
+            extensional(model, row, automaton);
+        }
+        break;
     }
-
-    /// Constructor for cloning \a l
-    LangfordNumber(LangfordNumber& l) : Script(l), k(l.k), n(l.n) {
-        y.update(*this, l.y);
     }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new LangfordNumber(*this);
-    }
-};
+    rel(model, y[0] < y[n * k - 1]);
+    branch(model, y, INT_VAR_SIZE_MIN(), INT_VAL_MAX());
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output_text(model, "\t{");
+    output(model, y, format);
+    output_text(model, "}\n");
+    return model;
+}
 
-/** \brief Main-function
- *  \relates LangfordNumber
- */
 int
 main(int argc, char* argv[]) {
     LangfordNumberOptions opt("Langford Numbers", 3, 9);
     opt.ipl(IPL_DOM);
-    opt.propagation(LangfordNumber::PROP_EXTENSIONAL_CHANNEL);
-    opt.propagation(LangfordNumber::PROP_REIFIED, "reified");
-    opt.propagation(LangfordNumber::PROP_EXTENSIONAL, "extensional");
-    opt.propagation(LangfordNumber::PROP_EXTENSIONAL_CHANNEL, "extensional-channel");
+    opt.propagation(PROP_EXTENSIONAL_CHANNEL);
+    opt.propagation(PROP_REIFIED, "reified");
+    opt.propagation(PROP_EXTENSIONAL, "extensional");
+    opt.propagation(PROP_EXTENSIONAL_CHANNEL, "extensional-channel");
     opt.parse(argc, argv);
     if (opt.k < 1) {
         std::cerr << "k must be at least 1!" << '\n';
@@ -193,7 +151,9 @@ main(int argc, char* argv[]) {
         std::cerr << "n must be at least k!" << '\n';
         return 1;
     }
-    Script::run<LangfordNumber, DFS, LangfordNumberOptions>(opt);
+
+    Model model = langford_number_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

@@ -30,112 +30,90 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
+namespace {
+
+    void
+    print_group(ModelOutputContext& context, Model::IntRefArray group) {
+        int sum = 0, square_sum = 0;
+        for (IntRef variable : group) {
+            const int value = context.value(variable);
+            sum += value;
+            square_sum += value * value;
+            context.stream() << value << ", ";
+        }
+        context.stream() << " = " << sum << ", " << square_sum;
+    }
+
+} // namespace
+
 /**
+ * \file
  * \brief %Example: partition numbers into two groups
  *
  * \ingroup Example
  */
-class Partition : public Script {
-protected:
-    /// First group of numbers
-    IntVarArray x;
-    /// Second group of numbers
-    IntVarArray y;
+static Model
+partition_model(const ModelSizeOptions& opt) {
+    const int n = opt.size();
+    Model model;
+    auto x = model.int_vars(n, 1, 2 * n);
+    auto y = model.int_vars(n, 1, 2 * n);
+    rel(model, x, IRT_LT);
+    rel(model, y, IRT_LT);
+    rel(model, x[0] < y[0]);
 
-public:
-    /// Actual model
-    Partition(const SizeOptions& opt)
-        : Script(opt), x(*this, opt.size(), 1, 2 * opt.size()), y(*this, opt.size(), 1, 2 * opt.size()) {
-        const int n = opt.size();
+    std::vector<IntRef> xy(x.begin(), x.end());
+    xy.insert(xy.end(), y.begin(), y.end());
+    distinct(model, xy, opt.ipl());
 
-        // Break symmetries by ordering numbers in each group
-        rel(*this, x, IRT_LT);
-        rel(*this, y, IRT_LT);
-
-        rel(*this, x[0], IRT_LT, y[0]);
-
-        IntVarArgs xy(2 * n);
-        for (int i = n; i--;) {
-            xy[i] = x[i];
-            xy[n + i] = y[i];
-        }
-        distinct(*this, xy, opt.ipl());
-
-        IntArgs c(2 * n);
-        for (int i = n; i--;) {
-            c[i] = 1;
-            c[n + i] = -1;
-        }
-        linear(*this, c, xy, IRT_EQ, 0);
-
-        // Array of products
-        IntVarArgs sxy(2 * n), sx(n), sy(n);
-
-        for (int i = n; i--;) {
-            sx[i] = sxy[i] = expr(*this, sqr(x[i]));
-            sy[i] = sxy[n + i] = expr(*this, sqr(y[i]));
-        }
-        linear(*this, c, sxy, IRT_EQ, 0);
-
-        // Redundant constraints
-        linear(*this, x, IRT_EQ, 2 * n * (2 * n + 1) / 4);
-        linear(*this, y, IRT_EQ, 2 * n * (2 * n + 1) / 4);
-        linear(*this, sx, IRT_EQ, 2 * n * (2 * n + 1) * (4 * n + 1) / 12);
-        linear(*this, sy, IRT_EQ, 2 * n * (2 * n + 1) * (4 * n + 1) / 12);
-
-        branch(*this, xy, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+    IntArgs coefficients(2 * n);
+    for (int i = 0; i < n; i++) {
+        coefficients[i] = 1;
+        coefficients[n + i] = -1;
     }
+    linear(model, coefficients, xy, IRT_EQ, 0);
 
-    /// Constructor used during cloning \a s
-    Partition(Partition& s) : Script(s) {
-        x.update(*this, s.x);
-        y.update(*this, s.y);
-    }
-    /// Copying during cloning
-    Space*
-    copy() override {
-        return new Partition(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t";
-        int a, b;
-        a = b = 0;
-        for (auto xi : x) {
-            a += xi.val();
-            b += xi.val() * xi.val();
-            os << xi << ", ";
-        }
-        os << " = " << a << ", " << b << '\n' << "\t";
-        a = b = 0;
-        for (auto yi : y) {
-            a += yi.val();
-            b += yi.val() * yi.val();
-            os << yi << ", ";
-        }
-        os << " = " << a << ", " << b << '\n';
-    }
-};
+    Model::IntExprArgs sx, sy;
+    for (int i = 0; i < n; i++)
+        sx << expr(model, sqr(x[i]));
+    for (int i = 0; i < n; i++)
+        sy << expr(model, sqr(y[i]));
 
-/**
- * \brief Main-functiona
- * \relates Partition
- */
+    linear(model, coefficients, Model::IntExprArgs(sx) << sy, IRT_EQ, 0);
+
+    const int group_sum = 2 * n * (2 * n + 1) / 4;
+    const int square_sum = 2 * n * (2 * n + 1) * (4 * n + 1) / 12;
+    rel(model, sum(x) == group_sum);
+    rel(model, sum(y) == group_sum);
+    rel(model, sum(sx) == square_sum);
+    rel(model, sum(sy) == square_sum);
+    branch(model, xy, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+
+    output_callback(model, "partition", {xy}, [x, y](ModelOutputContext& context) {
+        context.stream() << "\t";
+        print_group(context, x);
+        context.stream() << '\n' << "\t";
+        print_group(context, y);
+        context.stream() << '\n';
+    });
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Partition");
+    ModelSizeOptions opt("Partition");
     opt.size(32);
     opt.ipl(IPL_BND);
     opt.parse(argc, argv);
-    Script::run<Partition, DFS, SizeOptions>(opt);
-    return 0;
+
+    Model model = partition_model(opt);
+    run_model(opt, std::move(model));
 }
 
 // STATISTICS: example-any

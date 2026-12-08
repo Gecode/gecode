@@ -30,34 +30,28 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
+#include <gecode/model/driver.hh>
 
-#include <vector>
 #include <algorithm>
+#include <iomanip>
+#include <memory>
 #include <sstream>
+#include <vector>
 
 using namespace Gecode;
 
 namespace {
-
     using std::vector;
+    struct Deal {
+        vector<vector<int>> layout;
+        vector<int> layer, pile;
+    };
 
-    /// Layout of the cards
-    vector<vector<int>> layout;
-    /// information for locating particular cards in the layout
-    vector<int> layer, pile;
-
-    /** \brief Generates\ref layout.
-     *
-     * This function generates the layout and initializes \ref layer and
-     * \ref pile from it. The layout is randomly generated from the
-     * supplied seed.
-     */
-    void
+    Deal
     generate(int seed) {
+        Deal deal;
         // The layout consists of 17 piles of 3 cards each
-        layout = vector<vector<int>>(17, vector<int>(3));
+        deal.layout = vector<vector<int>>(17, vector<int>(3));
         // Deck without the Ace of Spades
         vector<int> deck(51);
         for (int i = 51; i--;)
@@ -69,21 +63,34 @@ namespace {
         int pos = 0;
         for (int i = 17; i--;)
             for (int j = 3; j--;)
-                layout[i][j] = deck[pos++];
+                deal.layout[i][j] = deck[pos++];
 
         // Location-information for each card
-        layer = vector<int>(52);
-        pile = vector<int>(52);
+        deal.layer = vector<int>(52);
+        deal.pile = vector<int>(52);
         for (int i = 17; i--;) {
             for (int j = 3; j--;) {
-                layer[layout[i][j]] = j;
-                pile[layout[i][j]] = i;
+                deal.layer[deal.layout[i][j]] = j;
+                deal.pile[deal.layout[i][j]] = i;
             }
         }
+        return deal;
+    }
+
+    std::string
+    card(int val) {
+        const char* suit = "SCHD";
+        std::ostringstream o;
+        o << std::setw(2) << (1 + (val % 13)) << suit[val / 13];
+        return o.str();
     }
 } // namespace
 
+enum { SYMMETRY_NONE, SYMMETRY_CONDITIONAL };
+enum { PROPAGATION_REIFIED, PROPAGATION_DFA, PROPAGATION_TUPLE_SET };
+
 /**
+ * \file
  * \brief %Example: Black hole patience
  *
  * This example solves instances of the black-hole patience game.
@@ -97,218 +104,152 @@ namespace {
  * eliminated (enabled by default).
  *
  * \ingroup Example
- *
  */
-class BlackHole : public Script {
-protected:
-    IntVarArray x, ///< Card at position
-        y;         ///< Position of card
+static Model
+black_hole_model(const ModelSizeOptions& opt) {
 
-    /// Return a string representing the card of value val
-    std::string
-    card(int val) const {
-        const char* suit = "SCHD";
-        std::ostringstream o;
-        o << std::setw(2) << (1 + (val % 13)) << suit[val / 13];
-        return o.str();
-    }
+    const auto deal = std::make_shared<const Deal>(generate(opt.size()));
+    Model model;
+    auto x = model.int_vars(52, 0, 51);
+    auto y = model.int_vars(52, 0, 51);
+    rel(model, x[0] == 0);
+    channel(model, x, 0, y, 0, opt.ipl());
 
-public:
-    /// Symmetry variants
-    enum {
-        SYMMETRY_NONE,       ///< No symmetry breaking
-        SYMMETRY_CONDITIONAL ///< Breaking conditional symmetries
-    };
-    /// Propagation of placement-rules
-    enum {
-        PROPAGATION_REIFIED,  ///< Reified propagation
-        PROPAGATION_DFA,      ///< Extensional propagation using automatons
-        PROPAGATION_TUPLE_SET ///< Extensional propagation using tables
-    };
-    /// Actual model
-    BlackHole(const SizeOptions& opt) : Script(opt), x(*this, 52, 0, 51), y(*this, 52, 0, 51) {
-        // Black ace at bottom
-        rel(*this, x[0], IRT_EQ, 0);
-
-        // x is order and y is placement
-        channel(*this, x, y, opt.ipl());
-
-        // The placement rules: the absolute value of the difference
-        // between two consecutive cards is 1 or 12.
-        if (opt.propagation() == PROPAGATION_REIFIED) {
-            // Build table for accessing the rank of a card
-            IntArgs modulo_table(52);
-            for (int i = 0; i < 52; ++i) {
-                modulo_table[i] = i % 13;
-            }
-            for (int i = 0; i < 51; ++i) {
-                IntVar x1(*this, 0, 12), x2(*this, 0, 12);
-                element(*this, modulo_table, x[i], x1);
-                element(*this, modulo_table, x[i + 1], x2);
-                const int dr[2] = {1, 12};
-                IntVar diff(*this, IntSet(dr, 2));
-                rel(*this, abs(x1 - x2) == diff, IPL_DOM);
-            }
-        } else if (opt.propagation() == PROPAGATION_DFA) {
-            // Build table for allowed tuples
-            REG expression;
-            for (int r = 13; r--;) {
-                for (int s1 = 4; s1--;) {
-                    for (int s2 = 4; s2--;) {
-                        for (int i = -1; i <= 1; i += 2) {
-                            REG r1 = REG(r + 13 * s1);
-                            REG r2 = REG((r + i + 52 + 13 * s2) % 52);
-                            REG r = r1 + r2;
-                            expression |= r;
-                        }
+    if (opt.propagation() == PROPAGATION_REIFIED) {
+        IntArgs modulo_table(52);
+        for (int i = 0; i < 52; ++i)
+            modulo_table[i] = i % 13;
+        for (int i = 0; i < 51; ++i) {
+            IntRef first = x[i];
+            IntRef second = x[i + 1];
+            auto first_rank = element(modulo_table, first);
+            auto second_rank = element(modulo_table, second);
+            auto distance = ite(first_rank >= second_rank, first_rank - second_rank, second_rank - first_rank);
+            rel(model, (distance == 1) || (distance == 12));
+        }
+    } else if (opt.propagation() == PROPAGATION_DFA) {
+        REG expression;
+        for (int r = 13; r--;)
+            for (int s1 = 4; s1--;)
+                for (int s2 = 4; s2--;)
+                    for (int i = -1; i <= 1; i += 2) {
+                        REG r1 = REG(r + 13 * s1);
+                        REG r2 = REG((r + i + 52 + 13 * s2) % 52);
+                        REG pair = r1 + r2;
+                        expression |= pair;
                     }
-                }
-            }
-            DFA table(expression);
-
-            for (int i = 51; i--;)
-                extensional(*this, IntVarArgs({x[i], x[i + 1]}), table);
-
-        } else { // opt.propagation() == PROPAGATION_TUPLE_SET)
-            // Build table for allowed tuples
-            TupleSet ts(2);
-            for (int r = 13; r--;)
-                for (int s1 = 4; s1--;)
-                    for (int s2 = 4; s2--;)
-                        for (int i = -1; i <= 1; i += 2)
-                            ts.add({r + 13 * s1, (r + i + 52 + 13 * s2) % 52});
-            ts.finalize(EPK_AUTO);
-
-            for (int i = 51; i--;)
-                extensional(*this, IntVarArgs({x[i], x[i + 1]}), ts);
+        DFA table(expression);
+        for (int i = 51; i--;)
+            extensional(model, {x[i], x[i + 1]}, table);
+    } else {
+        TupleSet ts(2);
+        for (int r = 13; r--;)
+            for (int s1 = 4; s1--;)
+                for (int s2 = 4; s2--;)
+                    for (int i = -1; i <= 1; i += 2)
+                        ts.add({r + 13 * s1, (r + i + 52 + 13 * s2) % 52});
+        ts.finalize(EPK_AUTO);
+        for (int i = 51; i--;) {
+            IntRef first = x[i];
+            IntRef second = x[i + 1];
+            extensional(model, {first, second}, ts);
         }
-
-        // A card must be played before the one under it.
-        for (int i = 17; i--;)
-            for (int j = 2; j--;)
-                rel(*this, y[layout[i][j]] < y[layout[i][j + 1]]);
-
-        // Compute and break the conditional symmetries that are dependent
-        // on the current layout.
-        // Two cards with the same rank but different suits are symmetric
-        // with respect to their placement in the black hole if changing
-        // their order does not affect any other card.
-        if (opt.symmetry() == SYMMETRY_CONDITIONAL) {
-            // For all ranks
-            for (int r = 13; r--;) {
-                // For all pairs of suits
-                for (int s1 = 4; s1--;) {
-                    for (int s2 = s1; s2--;) {
-                        int c1 = 13 * s1 + r, c2 = 13 * s2 + r;
-                        // The ace of spades is already placed
-                        if (c1 == 0 || c2 == 0)
-                            continue;
-                        // Piles are handled by the rules of the game
-                        if (pile[c1] == pile[c2])
-                            continue;
-                        // Fix the right order of the cards
-                        int o1 = c1, o2 = c2;
-                        if (pile[c1] > pile[c2] && layer[c2] >= layer[c1])
-                            std::swap(o1, o2);
-                        // cond is the condition for the symmetry
-                        BoolVarArgs ba;
-                        // Both cards played after the ones on top of them
-                        for (int i = 0; i < layer[o1]; ++i)
-                            ba << expr(*this, (y[layout[pile[o1]][i]] < y[o2]));
-                        for (int i = 0; i < layer[o2]; ++i)
-                            ba << expr(*this, (y[layout[pile[o2]][i]] < y[o1]));
-                        // Both cards played before the ones under them
-                        for (int i = layer[o1] + 1; i < 3; ++i)
-                            ba << expr(*this, (y[o2] < y[layout[pile[o1]][i]]));
-                        for (int i = layer[o2] + 1; i < 3; ++i)
-                            ba << expr(*this, (y[o1] < y[layout[pile[o2]][i]]));
-                        // Cond holds when all the above holds
-                        BoolVar cond(*this, 0, 1);
-                        rel(*this, BOT_AND, ba, cond);
-
-                        // If cond is fulfilled, then we can order the cards
-                        // cond -> (y[o1] < y[o2])
-                        rel(*this, !cond || (y[o1] < y[o2]));
-                    }
-                }
-            }
-        }
-
-        // Install custom brancher
-        branch(*this, x, INT_VAR_NONE(), INT_VAL(&val));
     }
-    /// Value selection function for branching
-    static int
-    val(const Space&, IntVar x, int) {
-        int v = -1;
-        int w = 4;
-        for (IntVarValues vals(x); vals(); ++vals)
-            if (layer[vals.val()] < w) {
-                v = vals.val();
-                w = layer[vals.val()];
-                if (w == 0)
-                    break;
-            }
-        assert(v >= 1 && v < 52);
-        return v;
-    }
-    /// Print instance and solution
-    void
-    print(std::ostream& os) const override {
-        os << "Layout:" << '\n';
-        for (int i = 0; i < 17; i++) {
-            for (int j = 0; j < 3; j++)
-                os << card(layout[i][j]) << " ";
-            if ((i + 1) % 3 == 0)
-                os << '\n';
-            else
-                os << "  \t";
-        }
-        os << '\n' << '\n';
 
-        os << "Solution:" << '\n';
-        for (int i = 0; i < 52; ++i) {
-            if (x[i].assigned())
-                os << card(x[i].val()) << " ";
+    for (int i = 17; i--;)
+        for (int j = 2; j--;) {
+            IntRef above = y[deal->layout[i][j]];
+            IntRef below = y[deal->layout[i][j + 1]];
+            rel(model, above < below);
+        }
+
+    if (opt.symmetry() == SYMMETRY_CONDITIONAL) {
+        // Position of the card at the given layer of the pile holding card.
+        auto pile_position = [&y, &deal](int card, int layer) { return y[deal->layout[deal->pile[card]][layer]]; };
+        for (int r = 13; r--;)
+            for (int s1 = 4; s1--;)
+                for (int s2 = s1; s2--;) {
+                    int c1 = 13 * s1 + r, c2 = 13 * s2 + r;
+                    if (c1 == 0 || c2 == 0)
+                        continue;
+                    if (deal->pile[c1] == deal->pile[c2])
+                        continue;
+                    int o1 = c1, o2 = c2;
+                    if (deal->pile[c1] > deal->pile[c2] && deal->layer[c2] >= deal->layer[c1])
+                        std::swap(o1, o2);
+                    const IntRef y1 = y[o1];
+                    const IntRef y2 = y[o2];
+                    std::vector<BoolAux> conditions;
+                    conditions.reserve(deal->layer[o1]);
+                    for (int i = 0; i < deal->layer[o1]; ++i)
+                        conditions.push_back(expr(model, pile_position(o1, i) < y2));
+                    for (int i = 0; i < deal->layer[o2]; ++i)
+                        conditions.push_back(expr(model, pile_position(o2, i) < y1));
+                    for (int i = deal->layer[o1] + 1; i < 3; ++i)
+                        conditions.push_back(expr(model, y2 < pile_position(o1, i)));
+                    for (int i = deal->layer[o2] + 1; i < 3; ++i)
+                        conditions.push_back(expr(model, y1 < pile_position(o2, i)));
+                    BoolAux symmetric = model.bool_aux();
+                    rel(model, BOT_AND, conditions, symmetric);
+                    rel(model, !symmetric || (y1 < y2));
+                }
+    }
+
+    branch(model, x, INT_VAR_NONE(), INT_VAL([deal](const Space&, IntVar x, int) {
+               int v = -1;
+               int w = 4;
+               for (IntVarValues vals(x); vals(); ++vals)
+                   if (deal->layer[vals.val()] < w) {
+                       v = vals.val();
+                       w = deal->layer[vals.val()];
+                       if (w == 0)
+                           break;
+                   }
+               assert(v >= 1 && v < 52);
+               return v;
+           }));
+
+    std::ostringstream layout;
+    layout << "Layout:" << '\n';
+    for (int i = 0; i < 17; i++) {
+        for (int j = 0; j < 3; j++)
+            layout << card(deal->layout[i][j]) << " ";
+        if ((i + 1) % 3 == 0)
+            layout << '\n';
+        else
+            layout << "  \t";
+    }
+    layout << '\n' << '\n' << "Solution:" << '\n';
+    output_text(model, layout.str());
+    output_callback(model, "black-hole", {x}, [x](ModelOutputContext& context) {
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const IntVar position = context.var(x[i]);
+            if (position.assigned())
+                context.stream() << card(position.val()) << " ";
             else
-                os << "   ";
+                context.stream() << "   ";
             if ((i + 1) % 13 == 0)
-                os << '\n';
+                context.stream() << '\n';
         }
-        os << '\n';
-        os << '\n';
-    }
+        context.stream() << '\n' << '\n';
+    });
+    return model;
+}
 
-    /// Constructor for cloning \a s
-    BlackHole(BlackHole& s) : Script(s) {
-        x.update(*this, s.x);
-        y.update(*this, s.y);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new BlackHole(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates BlackHole
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Black Hole patience");
-    opt.symmetry(BlackHole::SYMMETRY_CONDITIONAL);
-    opt.symmetry(BlackHole::SYMMETRY_NONE, "none", "no symmetry breaking");
-    opt.symmetry(BlackHole::SYMMETRY_CONDITIONAL, "conditional", "break conditional symmetries");
-    opt.propagation(BlackHole::PROPAGATION_TUPLE_SET);
-    opt.propagation(BlackHole::PROPAGATION_REIFIED, "reified", "use reified propagation");
-    opt.propagation(BlackHole::PROPAGATION_DFA, "dfa", "use DFA-based extensional propagation");
-    opt.propagation(BlackHole::PROPAGATION_TUPLE_SET, "tuple-set", "use TupleSet-based extensional propagation");
+    ModelSizeOptions opt("Black Hole patience");
+    opt.symmetry(SYMMETRY_CONDITIONAL);
+    opt.symmetry(SYMMETRY_NONE, "none", "no symmetry breaking");
+    opt.symmetry(SYMMETRY_CONDITIONAL, "conditional", "break conditional symmetries");
+    opt.propagation(PROPAGATION_TUPLE_SET);
+    opt.propagation(PROPAGATION_REIFIED, "reified", "use reified propagation");
+    opt.propagation(PROPAGATION_DFA, "dfa", "use DFA-based extensional propagation");
+    opt.propagation(PROPAGATION_TUPLE_SET, "tuple-set", "use TupleSet-based extensional propagation");
     opt.ipl(IPL_DOM);
     opt.parse(argc, argv);
-    // Generates the new board
-    generate(opt.size());
-    Script::run<BlackHole, DFS, SizeOptions>(opt);
+    Model model = black_hole_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

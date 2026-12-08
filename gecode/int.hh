@@ -904,11 +904,11 @@ namespace Gecode {
      * };
      * \endcode
      *
-     * The \ref OpenRoute "open-route example" introduces construction,
-     * search, and printing. The \ref CommonPattern "common-pattern example"
-     * uses an open list for a pattern of unknown length. It avoids allocating
-     * variables for the longest possible pattern and marking an unused suffix
-     * with a termination symbol.
+     * The open-route example (examples/open-route.cpp) introduces
+     * construction, search, and printing. The common-pattern example
+     * (examples/common-pattern.cpp) uses an open list for a pattern of
+     * unknown length. It avoids allocating variables for the longest possible
+     * pattern and marking an unused suffix with a termination symbol.
      *
      * \ingroup TaskModelInt
      */

@@ -34,8 +34,9 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
@@ -220,156 +221,104 @@ const int g2_c[] = {
 const GraphColorSpec g2(200, g2_e, g2_c);
 //@}
 
+enum { MODEL_NONE, MODEL_CLIQUE };
+
+enum { BRANCH_DEGREE, BRANCH_SIZE, BRANCH_DEGREE_SIZE, BRANCH_AFC_SIZE, BRANCH_ACTION_SIZE };
+
+enum { SYMMETRY_NONE, SYMMETRY_LDSB };
+
 /**
+ * \file
  * \brief %Example: Clique-based graph coloring
  *
  * \ingroup Example
- *
  */
-class GraphColor : public IntMinimizeScript {
-private:
-    const GraphColorSpec& g;
-    /// Color of nodes
-    IntVarArray v;
-    /// Number of colors
-    IntVar m;
+static Model
+graph_color_model(const ModelSizeOptions& opt) {
 
-public:
-    /// Model variants
-    enum {
-        MODEL_NONE,  ///< No lower bound
-        MODEL_CLIQUE ///< Use maximal clique size as lower bound
-    };
-    /// Branching to use for model
-    enum {
-        BRANCH_DEGREE,      ///< Choose variable with largest degree
-        BRANCH_SIZE,        ///< Choose variablee with smallest size
-        BRANCH_DEGREE_SIZE, ///< Choose variable with largest degree/size
-        BRANCH_AFC_SIZE,    ///< Choose variable with largest afc/size
-        BRANCH_ACTION_SIZE  ///< Choose variable with smallest size/action
-    };
-    /// Symmetry variants
-    enum {
-        SYMMETRY_NONE, ///< Simple symmetry
-        SYMMETRY_LDSB  ///< Use LDSB for value symmetry breaking
-    };
-    /// The actual model
-    GraphColor(const SizeOptions& opt)
-        : IntMinimizeScript(opt), g(opt.size() == 1 ? g2 : g1), v(*this, g.n_v, 0, g.n_v - 1), m(*this, 0, g.n_v - 1) {
-        rel(*this, v, IRT_LQ, m);
-        for (int i = 0; g.e[i] != -1; i += 2)
-            rel(*this, v[g.e[i]], IRT_NQ, v[g.e[i + 1]]);
+    const GraphColorSpec& g = opt.size() == 1 ? g2 : g1;
+    Model model;
+    auto v = model.int_vars(g.n_v, 0, g.n_v - 1);
+    auto m = model.int_var(0, g.n_v - 1);
+    for (IntRef color : v)
+        rel(model, color <= m);
+    for (int i = 0; g.e[i] != -1; i += 2)
+        rel(model, v[g.e[i]] != v[g.e[i + 1]]);
 
-        const int* c = g.c;
-        for (int i = *c++; i--; c++)
-            rel(*this, v[*c], IRT_EQ, i);
-        while (*c != -1) {
-            int n = *c;
-            IntVarArgs x(n);
-            c++;
-            for (int i = n; i--; c++)
-                x[i] = v[*c];
-            distinct(*this, x, opt.ipl());
-            if (opt.model() == MODEL_CLIQUE)
-                rel(*this, m, IRT_GQ, n - 1);
-        }
-        // Branching on the number of colors
-        branch(*this, m, INT_VAL_MIN());
-        if (opt.symmetry() == SYMMETRY_NONE) {
-            // Branching without symmetry breaking
-            switch (opt.branching()) {
-            case BRANCH_SIZE:
-                branch(*this, v, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
-                break;
-            case BRANCH_DEGREE:
-                branch(*this, v, tiebreak(INT_VAR_DEGREE_MAX(), INT_VAR_SIZE_MIN()), INT_VAL_MIN());
-                break;
-            case BRANCH_DEGREE_SIZE:
-                branch(*this, v, INT_VAR_DEGREE_SIZE_MAX(), INT_VAL_MIN());
-                break;
-            case BRANCH_AFC_SIZE:
-                branch(*this, v, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
-                break;
-            case BRANCH_ACTION_SIZE:
-                branch(*this, v, INT_VAR_ACTION_SIZE_MAX(opt.decay()), INT_VAL_MIN());
-                break;
-            }
-        } else { // opt.symmetry() == SYMMETRY_LDSB
-            // Branching while considering value symmetry breaking
-            // (every permutation of color values gives equivalent solutions)
-            Symmetries syms;
-            syms << value_symmetry(IntArgs::create(g.n_v, 0));
-            switch (opt.branching()) {
-            case BRANCH_SIZE:
-                branch(*this, v, INT_VAR_SIZE_MIN(), INT_VAL_MIN(), syms);
-                break;
-            case BRANCH_DEGREE:
-                branch(*this, v, tiebreak(INT_VAR_DEGREE_MAX(), INT_VAR_SIZE_MIN()), INT_VAL_MIN(), syms);
-                break;
-            case BRANCH_DEGREE_SIZE:
-                branch(*this, v, INT_VAR_DEGREE_SIZE_MAX(), INT_VAL_MIN(), syms);
-                break;
-            case BRANCH_AFC_SIZE:
-                branch(*this, v, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN(), syms);
-                break;
-            case BRANCH_ACTION_SIZE:
-                branch(*this, v, INT_VAR_ACTION_SIZE_MAX(opt.decay()), INT_VAL_MIN(), syms);
-                break;
-            }
-        }
+    const int* c = g.c;
+    for (int i = *c++; i--; c++)
+        rel(model, v[*c] == i);
+    while (*c != -1) {
+        const int n = *c++;
+        std::vector<Model::IntExpr> clique;
+        clique.reserve(static_cast<std::size_t>(n));
+        for (int i = n; i--; c++)
+            clique.emplace_back(v[*c]);
+        distinct(model, clique, opt.ipl());
+        if (opt.model() == MODEL_CLIQUE)
+            rel(model, m >= n - 1);
     }
-    /// Cost function
-    IntVar
-    cost() const override {
-        return m;
-    }
-    /// Constructor for cloning \a s
-    GraphColor(GraphColor& s) : IntMinimizeScript(s), g(s.g) {
-        v.update(*this, s.v);
-        m.update(*this, s.m);
-    }
-    /// Copying during cloning
-    Space*
-    copy() override {
-        return new GraphColor(*this);
-    }
-    /// Print the solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tm = " << m << '\n' << "\tv[] = {";
-        for (int i = 0; i < v.size(); i++) {
-            os << v[i] << ", ";
-            if ((i + 1) % 15 == 0)
-                os << '\n' << "\t       ";
-        }
-        os << "};" << '\n';
-    }
-};
 
-/** \brief Main-function */
+    branch(model, {m}, INT_VAR_NONE(), INT_VAL_MIN());
+    TieBreak<IntVarBranch> variables = INT_VAR_SIZE_MIN();
+    switch (opt.branching()) {
+    case BRANCH_SIZE:
+        break;
+    case BRANCH_DEGREE:
+        variables = tiebreak(INT_VAR_DEGREE_MAX(), INT_VAR_SIZE_MIN());
+        break;
+    case BRANCH_DEGREE_SIZE:
+        variables = INT_VAR_DEGREE_SIZE_MAX();
+        break;
+    case BRANCH_AFC_SIZE:
+        variables = INT_VAR_AFC_SIZE_MAX(opt.decay());
+        break;
+    case BRANCH_ACTION_SIZE:
+        variables = INT_VAR_ACTION_SIZE_MAX(opt.decay());
+        break;
+    }
+    if (opt.symmetry() == SYMMETRY_NONE)
+        branch(model, v, variables, INT_VAL_MIN());
+    else
+        branch(model, v, variables, INT_VAL_MIN(), {value_symmetry(IntArgs::create(g.n_v, 0))});
+
+    minimize(model, m);
+    output_text(model, "\tm = ");
+    output(model, m);
+    output_text(model, "\n\tv[] = {");
+    for (std::size_t i = 0; i < v.size(); i++) {
+        output(model, v[i]);
+        output_text(model, (i + 1) % 15 == 0 ? ", \n\t       " : ", ");
+    }
+    output_text(model, "};\n");
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("GraphColor");
+    ModelSizeOptions opt("GraphColor");
     opt.ipl(IPL_DOM);
     opt.solutions(0);
 
-    opt.model(GraphColor::MODEL_NONE);
-    opt.model(GraphColor::MODEL_NONE, "none", "no lower bound");
-    opt.model(GraphColor::MODEL_CLIQUE, "clique", "use maximal clique size as lower bound");
+    opt.model(MODEL_NONE);
+    opt.model(MODEL_NONE, "none", "no lower bound");
+    opt.model(MODEL_CLIQUE, "clique", "use maximal clique size as lower bound");
 
-    opt.branching(GraphColor::BRANCH_DEGREE);
-    opt.branching(GraphColor::BRANCH_DEGREE, "degree");
-    opt.branching(GraphColor::BRANCH_SIZE, "size");
-    opt.branching(GraphColor::BRANCH_DEGREE_SIZE, "degree-size");
-    opt.branching(GraphColor::BRANCH_AFC_SIZE, "afc-size");
-    opt.branching(GraphColor::BRANCH_ACTION_SIZE, "action-size");
+    opt.branching(BRANCH_DEGREE);
+    opt.branching(BRANCH_DEGREE, "degree");
+    opt.branching(BRANCH_SIZE, "size");
+    opt.branching(BRANCH_DEGREE_SIZE, "degree-size");
+    opt.branching(BRANCH_AFC_SIZE, "afc-size");
+    opt.branching(BRANCH_ACTION_SIZE, "action-size");
 
-    opt.symmetry(GraphColor::SYMMETRY_NONE);
-    opt.symmetry(GraphColor::SYMMETRY_NONE, "none");
-    opt.symmetry(GraphColor::SYMMETRY_LDSB, "ldsb", "use value symmetry breaking");
+    opt.symmetry(SYMMETRY_NONE);
+    opt.symmetry(SYMMETRY_NONE, "none");
+    opt.symmetry(SYMMETRY_LDSB, "ldsb", "use value symmetry breaking");
 
     opt.parse(argc, argv);
-    Script::run<GraphColor, BAB, SizeOptions>(opt);
+
+    Model model = graph_color_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
