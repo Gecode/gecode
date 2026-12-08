@@ -112,9 +112,11 @@ namespace Gecode::Search::Par {
     template <class Tracer>
     forceinline void
     BAB<Tracer>::Worker::better(Space* b) {
+        // Clone first, so that best stays valid and m unlocked if cloning throws
+        Space* c = b->clone();
         m.acquire();
         delete best;
-        best = b->clone();
+        best = c;
         mark = path.entries();
         if (cur != nullptr)
             cur->constrain(*best);
@@ -146,12 +148,10 @@ namespace Gecode::Search::Par {
                 e_search.signal();
             return;
         }
-        if (best != nullptr) {
-            delete best;
-            best = s->clone();
-        } else {
-            best = s->clone();
-        }
+        // Clone first, so that best stays valid if cloning throws
+        Space* c = s->clone();
+        delete best;
+        best = c;
         // Announce better solutions
         for (unsigned int i = 0U; i < workers(); i++)
             worker(i)->better(best);
@@ -261,8 +261,10 @@ namespace Gecode::Search::Par {
             delete solutions.pop();
         if ((best != nullptr) && !Search::better(b, *best, "BAB::constrain"))
             return;
+        // Clone first, so that best stays valid if cloning throws
+        Space* c = b.clone();
         delete best;
-        best = b.clone();
+        best = c;
         // Announce better solutions
         for (unsigned int i = 0U; i < workers(); i++)
             worker(i)->better(best);

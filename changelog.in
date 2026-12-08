@@ -509,6 +509,15 @@ Module: search
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Sequential BAB, parallel BAB, and sequential RBS no longer delete their
+incumbent twice when cloning a new solution fails, and parallel BAB no longer
+leaves the worker mutex locked in that case.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 End a portfolio as soon as a non-partial asset exhausts its search space
 instead of waiting for the remaining assets to stop.
 
