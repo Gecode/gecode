@@ -116,3 +116,8 @@ endfunction()
 foreach(example_source IN LISTS GECODE_EXAMPLE_SOURCES)
   gecode_add_example("${example_source}")
 endforeach()
+
+# The installed quickstarts are a standalone project of their own.
+if(NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  add_subdirectory(model)
+endif()

@@ -20,7 +20,7 @@ esac
 work="$RUNNER_TEMP/gecode-consumers"
 rm -rf "$work"
 mkdir -p "$work/a" "$work/b" "$work/c" "$work/d/cmake" "$work/e/cmake" "$work/e/stale" \
-  "$work/f" "$work/g" "$work/h" "$work/i" "$work/j" "$work/k" "$work/l" \
+  "$work/f" "$work/g" "$work/h" "$work/i" "$work/j" "$work/k" "$work/l" "$work/model" \
   "$work/mpfr-prefix/lib/cmake/MPFR"
 
 cat > "$work/a/CMakeLists.txt" <<'EOF'
@@ -340,6 +340,33 @@ cmake -S "$work/g" -B "$work/g/build" \
   -DCMAKE_PREFIX_PATH="$prefix" \
   -DCMAKE_DISABLE_FIND_PACKAGE_MPFR=TRUE \
   -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=TRUE
+
+if [ -f "$prefix/include/gecode/model.hh" ]; then
+  cmake -S "$prefix/share/doc/gecode/examples/model" -B "$work/model/build" \
+    -DCMAKE_PREFIX_PATH="$prefix"
+  cmake --build "$work/model/build" -j2 --target \
+    model-quickstart-queens model-quickstart-compilation-passes
+  "$work/model/build/model-quickstart-queens" 8 -solutions 1
+  "$work/model/build/model-quickstart-compilation-passes"
+
+  # Each installed Model header compiles on its own. The .hpp files are
+  # fragments that the .hh headers include.
+  mkdir -p "$work/model-headers/src"
+  for header in $(cd "$expected_include" && find gecode/model.hh gecode/model -name '*.hh' | sort); do
+    printf '#include <%s>\n' "$header" > "$work/model-headers/src/$(echo "$header" | tr '/.' '__').cpp"
+  done
+  cat > "$work/model-headers/CMakeLists.txt" <<'EOF'
+cmake_minimum_required(VERSION 3.21)
+project(model_headers LANGUAGES CXX)
+find_package(Gecode CONFIG REQUIRED)
+file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+add_library(model_headers OBJECT ${sources})
+target_compile_features(model_headers PRIVATE cxx_std_23)
+target_link_libraries(model_headers PRIVATE Gecode::gecode)
+EOF
+  cmake -S "$work/model-headers" -B "$work/model-headers/build" -DCMAKE_PREFIX_PATH="$prefix"
+  cmake --build "$work/model-headers/build" -j4
+fi
 
 if cmake -S "$work/h" -B "$work/h/build" -DCMAKE_PREFIX_PATH="$prefix"; then
   echo "Unknown required Gecode component unexpectedly succeeded" >&2

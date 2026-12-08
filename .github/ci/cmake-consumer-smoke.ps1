@@ -22,6 +22,7 @@ New-Item -ItemType Directory -Force -Path `
   (Join-Path $work "b"), `
   (Join-Path $work "c"), `
   (Join-Path $work "flatzinc"), `
+  (Join-Path $work "model"), `
   (Join-Path $work "manual") | Out-Null
 
 @'
@@ -162,6 +163,13 @@ Assert-NativeCommandSucceeded $LASTEXITCODE "consumer_flatzinc build"
 $env:PATH = "$(Join-Path $prefix 'bin');$env:PATH"
 & (Join-Path $work "flatzinc\build\$env:BUILD_TYPE\consumer_flatzinc.exe")
 Assert-NativeCommandSucceeded $LASTEXITCODE "consumer_flatzinc run"
+
+cmake -S (Join-Path $prefix "share\doc\gecode\examples\model") -B (Join-Path $work "model\build") -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
+Assert-NativeCommandSucceeded $LASTEXITCODE "Model consumer configure"
+cmake --build (Join-Path $work "model\build") --config $env:BUILD_TYPE --target model-quickstart-queens
+Assert-NativeCommandSucceeded $LASTEXITCODE "Model consumer build"
+& (Join-Path $work "model\build\$env:BUILD_TYPE\model-quickstart-queens.exe") 8 -solutions 1
+Assert-NativeCommandSucceeded $LASTEXITCODE "Model consumer run"
 
 # Exercise the installed headers and library without loading the CMake package
 # or inheriting compile definitions from an exported target.
