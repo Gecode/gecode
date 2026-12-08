@@ -33,6 +33,7 @@
 #ifdef GECODE_HAS_FLOAT_VARS
 
 #include <gecode/minimodel.hh>
+#include <gecode/model/flatzinc.hh>
 
 #include <algorithm>
 #include <format>
@@ -839,6 +840,19 @@ namespace Test::Model::Semantic { namespace {
                 contained([type](const Values& x, const Assignment&) { return neuron_holds(x, type); }));
     }
 
+    void
+    create_flatzinc() {
+        (void)new NativeTest(
+            "Float::FlatZinc::Plus", grid(3),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting&) {
+                flatzinc_float_plus(m, v.floats[0], v.floats[1], v.floats[2]);
+            },
+            [](Space& home, const NativeVariables& v, const Posting&) {
+                linear(home, FloatValArgs{1, 1, -1}, v.floats, FRT_EQ, 0);
+            },
+            default_level());
+    }
+
     /// Register the float semantic tests
     class Create {
     public:
@@ -851,6 +865,7 @@ namespace Test::Model::Semantic { namespace {
             create_extrema();
             create_conditionals();
             create_piecewise();
+            create_flatzinc();
         }
     };
 

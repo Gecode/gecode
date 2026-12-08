@@ -30,6 +30,8 @@
 
 #include "test/model/semantic.hh"
 
+#include <gecode/model/flatzinc.hh>
+
 namespace Test::Model::Semantic { namespace {
 
     using namespace Gecode;
@@ -343,6 +345,168 @@ namespace Test::Model::Semantic { namespace {
         }
     }
 
+    /// The FlatZinc connectives with their names
+    struct Connective {
+        FlatZincBoolConnective connective;
+        const char* name;
+    };
+    const Connective connectives[] = {
+        {FlatZincBoolConnective::And, "And"},           {FlatZincBoolConnective::Or, "Or"},
+        {FlatZincBoolConnective::Xor, "Xor"},           {FlatZincBoolConnective::LeftImp, "LeftImp"},
+        {FlatZincBoolConnective::RightImp, "RightImp"}, {FlatZincBoolConnective::AndImp, "AndImp"},
+        {FlatZincBoolConnective::OrImp, "OrImp"},       {FlatZincBoolConnective::XorImp, "XorImp"}};
+
+    /// Whether `r <-> (x connective y)` holds, or `r -> (x op y)` for an implied form
+    bool
+    connective_holds(FlatZincBoolConnective connective, int x, int y, int r) {
+        switch (connective) {
+        case FlatZincBoolConnective::And:
+            return r == (x & y);
+        case FlatZincBoolConnective::Or:
+            return r == (x | y);
+        case FlatZincBoolConnective::Xor:
+            return r == (x ^ y);
+        case FlatZincBoolConnective::LeftImp:
+            return r == (x | (1 - y));
+        case FlatZincBoolConnective::RightImp:
+            return r == ((1 - x) | y);
+        case FlatZincBoolConnective::AndImp:
+            return r == 0 || (x & y) == 1;
+        case FlatZincBoolConnective::OrImp:
+            return r == 0 || (x | y) == 1;
+        case FlatZincBoolConnective::XorImp:
+            return r == 0 || (x ^ y) == 1;
+        }
+        return false;
+    }
+
+    /// Return \a b as FlatZinc arguments
+    FlatZincBoolArgs
+    flatzinc_bools(const std::vector<BoolRef>& b, int first, int n) {
+        FlatZincBoolArgs result(n);
+        for (int i = 0; i < n; i++)
+            result[i] = b[static_cast<std::size_t>(first) + static_cast<std::size_t>(i)];
+        return result;
+    }
+
+    /// Return the FlatZinc control b[\a i] in \a mode, RM_EQV or RM_IMP
+    Gecode::Model::Reify
+    control(const ModelVariables& v, int i, ReifyMode mode) {
+        return mode == RM_EQV ? eqv(v.bools[static_cast<std::size_t>(i)]) : imp(v.bools[static_cast<std::size_t>(i)]);
+    }
+
+    /// Whether `b0 | b1 | !b2 | !b3` holds in \a a
+    bool
+    clause_holds(const Assignment& a) {
+        return a.bools[0] == 1 || a.bools[1] == 1 || a.bools[2] == 0 || a.bools[3] == 0;
+    }
+
+    /// Whether \a op over b0, b1, b2 holds in \a a
+    bool
+    array_holds(BoolOpType op, const Assignment& a) {
+        const int sum = a.bools[0] + a.bools[1] + a.bools[2];
+        switch (op) {
+        case BOT_AND:
+            return sum == 3;
+        case BOT_OR:
+            return sum > 0;
+        default:
+            return sum % 2 == 1;
+        }
+    }
+
+    void
+    create_flatzinc() {
+        for (IntRelType irt : all_relations()) {
+            const std::string r = relation_name(irt);
+            (void)new NativeTest(
+                "Bool::FlatZinc::Rel::" + r, {0, 0, 0, 2},
+                [irt](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_bool_rel(m, v.bools[0], irt, v.bools[1], p.ipl);
+                },
+                [irt](Space& home, const NativeVariables& v, const Posting& p) {
+                    rel(home, v.bools[0], irt, v.bools[1], p.ipl);
+                });
+            (void)new NativeTest(
+                "Bool::FlatZinc::Rel::Constant::" + r, {0, 0, 0, 1},
+                [irt](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_bool_rel(m, FlatZincBool::constant(true), irt, v.bools[0], p.ipl);
+                },
+                [irt](Space& home, const NativeVariables& v, const Posting& p) {
+                    rel(home, BoolVar(home, 1, 1), irt, v.bools[0], p.ipl);
+                });
+            (void)new NativeTest(
+                "Bool::FlatZinc::Rel::Reified::" + r, {0, 0, 0, 2, Reification::Modes},
+                [irt](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_bool_rel(m, v.bools[0], irt, v.bools[1], v.reify(p.mode), p.ipl);
+                },
+                [irt](Space& home, const NativeVariables& v, const Posting& p) {
+                    rel(home, v.bools[0], irt, v.bools[1], v.reify(p.mode), p.ipl);
+                });
+        }
+        (void)new NativeTest(
+            "Bool::FlatZinc::Not", {0, 0, 0, 2},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                flatzinc_bool_not(m, v.bools[0], v.bools[1], p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                rel(home, v.bools[0], IRT_NQ, v.bools[1], p.ipl);
+            });
+        for (const Connective& c : connectives) {
+            const FlatZincBoolConnective connective = c.connective;
+            (void)new PredicateTest(
+                std::string("Bool::FlatZinc::Connective::") + c.name, {0, 0, 0, 3},
+                [connective](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_bool_connective(m, v.bools[0], connective, v.bools[1], v.bools[2], p.ipl);
+                },
+                [connective](const Assignment& a) {
+                    return connective_holds(connective, a.bools[0], a.bools[1], a.bools[2]);
+                });
+        }
+        // b0, b1 positive, b2, b3 negative
+        (void)new NativeTest(
+            "Bool::FlatZinc::Clause", {0, 0, 0, 4},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                flatzinc_bool_clause(m, flatzinc_bools(v.bools, 0, 2), flatzinc_bools(v.bools, 2, 2), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                clause(home, BOT_OR, v.bool_args(0, 2), v.bool_args(2, 2), 1, p.ipl);
+            });
+        // b4 the control; RM_RIMP is rejected, so the modes are posted explicitly
+        for (ReifyMode mode : {RM_EQV, RM_IMP})
+            (void)new PredicateTest(
+                std::string("Bool::FlatZinc::Clause::Reified::") + (mode == RM_EQV ? "Eqv" : "Imp"), {0, 0, 0, 5},
+                [mode](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_bool_clause(m, flatzinc_bools(v.bools, 0, 2), flatzinc_bools(v.bools, 2, 2),
+                                         control(v, 4, mode), p.ipl);
+                },
+                [mode](const Assignment& a) {
+                    return mode == RM_EQV ? clause_holds(a) == (a.bools[4] == 1) : a.bools[4] == 0 || clause_holds(a);
+                });
+        // b3 the control
+        for (BoolOpType op : array_operations)
+            (void)new PredicateTest(
+                "Bool::FlatZinc::ArrayImp::" + operation_name(op), {0, 0, 0, 4},
+                [op](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    flatzinc_array_bool_imp(m, op, v.bool_args(0, 3), v.bools[3], p.ipl);
+                },
+                [op](const Assignment& a) { return a.bools[3] == 0 || array_holds(op, a); });
+        (void)new NativeTest(
+            "Bool::FlatZinc::Bool2Int", {1, -1, 2, 1},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                flatzinc_bool2int(m, v.bools[0], v.ints[0], p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                channel(home, v.bools[0], v.ints[0], p.ipl);
+            });
+        (void)new NativeTest(
+            "Bool::FlatZinc::Bool2Int::Constant", {0, 0, 0, 1},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                flatzinc_bool2int(m, v.bools[0], 1, p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting&) { rel(home, v.bools[0], IRT_EQ, 1); });
+    }
+
     /// Register the Boolean semantic tests
     class Create {
     public:
@@ -351,6 +515,7 @@ namespace Test::Model::Semantic { namespace {
             create_operations();
             create_expressions();
             create_linears();
+            create_flatzinc();
         }
     };
 

@@ -40,6 +40,58 @@ namespace Gecode {
 
         namespace {
 
+            void
+            append_graph_auxiliaries(ModelDetail::Store& s, std::size_t int_first, std::size_t bool_first) {
+                if (!s.custom)
+                    return;
+                const bool has_graph_auxiliaries = std::any_of(
+                    s.custom->callbacks.begin(), s.custom->callbacks.end(),
+                    [](const std::shared_ptr<const ModelDetail::CustomCallback>& callback) {
+                        return dynamic_cast<const ModelDetail::GraphAuxiliaryCallback*>(callback.get()) != nullptr;
+                    });
+                if (!has_graph_auxiliaries)
+                    return;
+                // Compilation must not alter callbacks shared with an authored model.
+                if (s.custom.use_count() != 1)
+                    s.custom = std::make_shared<ModelDetail::CustomStore>(*s.custom);
+                auto& custom = *s.custom;
+                // The callback completes the witnesses in place of the root.
+                custom.graph_witnesses = {};
+                for (std::size_t i = 0; i < custom.callbacks.size(); i++) {
+                    auto callback =
+                        std::dynamic_pointer_cast<const ModelDetail::GraphAuxiliaryCallback>(custom.callbacks[i]);
+                    if (!callback)
+                        continue;
+                    auto& record = custom.records[i];
+                    ModelDetail::Pool<std::uint32_t> integers(custom.int_dependencies.begin() + record.int_first,
+                                                              custom.int_dependencies.begin() + record.int_first +
+                                                                  record.int_count);
+                    ModelDetail::Pool<std::uint32_t> booleans(custom.bool_dependencies.begin() + record.bool_first,
+                                                              custom.bool_dependencies.begin() + record.bool_first +
+                                                                  record.bool_count);
+                    for (std::size_t j = int_first; j < s.int_domains.size(); j++)
+                        integers.push_back(static_cast<std::uint32_t>(j));
+                    for (std::size_t j = bool_first; j < s.bool_domains.size(); j++)
+                        booleans.push_back(static_cast<std::uint32_t>(j));
+                    if (integers.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+                        booleans.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+                        integers.size() > std::numeric_limits<std::uint32_t>::max() - custom.int_dependencies.size() ||
+                        booleans.size() > std::numeric_limits<std::uint32_t>::max() - custom.bool_dependencies.size())
+                        throw ModelLimitExceeded("Model::compile: graph auxiliary completion is too wide");
+                    auto expanded = std::make_shared<ModelDetail::GraphAuxiliaryCallback>(
+                        callback->name, callback->callback, integers.size(), booleans.size());
+                    const std::uint32_t integer_start = static_cast<std::uint32_t>(custom.int_dependencies.size());
+                    const std::uint32_t boolean_start = static_cast<std::uint32_t>(custom.bool_dependencies.size());
+                    custom.int_dependencies.append(integers.begin(), integers.end());
+                    custom.bool_dependencies.append(booleans.begin(), booleans.end());
+                    record.int_first = integer_start;
+                    record.bool_first = boolean_start;
+                    record.int_count = static_cast<std::uint32_t>(integers.size());
+                    record.bool_count = static_cast<std::uint32_t>(booleans.size());
+                    custom.callbacks[i] = std::move(expanded);
+                }
+            }
+
             // Need predicates: whether operation op of s still needs a legalization
             // pass. Each first tests op.kind, so at most one pass owns an operation.
 
@@ -55,6 +107,10 @@ namespace Gecode {
                 default:
                     return false;
                 }
+            }
+            bool
+            needs_static_symmetry_legalization(const Store&, const Operation& op) {
+                return op.kind == OperationKind::Symmetry;
             }
             bool
             needs_sort_by_legalization(const Store& s, const Operation& op) {
@@ -122,6 +178,12 @@ namespace Gecode {
             bool
             needs_reification_legalization(const Store& s, const Operation& op) {
                 return op.kind == OperationKind::Reified && s.core->reifications[op.index].literal != 0;
+            }
+            bool
+            needs_boolean_legalization(const Store& s, const Operation& op) {
+                return op.kind == OperationKind::RawBoolClause ||
+                       (op.kind == OperationKind::BoolConnective &&
+                        ModelDetail::bool_connective_needs_rewrite(s.core->connectives[op.index]));
             }
             bool
             needs_bool2int_to_channel(const Store&, const Operation& op) {
@@ -202,7 +264,10 @@ namespace Gecode {
 
             void
             run_graph_legalization(PipelineRun& run) {
+                const Store& s = *run.owned;
+                const auto integers = s.int_domains.size(), booleans = s.bool_domains.size();
                 ModelDetail::ModelLegalizer::graphs(run.owned);
+                append_graph_auxiliaries(*run.owned, integers, booleans);
             }
 
             // Shorthands for the registry below.
@@ -219,6 +284,8 @@ namespace Gecode {
         constexpr PassDefinition builtin_passes[] = {
             {"graph-legalization", legalization, mandatory, Level::Direct, 0, needs_graph_legalization,
              run_graph_legalization},
+            {"static-symmetry-legalization", legalization, mandatory, Level::Direct, 0,
+             needs_static_symmetry_legalization, [](PipelineRun& run) { legalize_static_symmetry(*run.owned); }},
             {"sort-by-legalization", legalization, mandatory, Level::Direct, 0, needs_sort_by_legalization,
              [](PipelineRun& run) { legalize_sort_by(*run.owned); }},
             {"alternative-span-legalization", legalization, mandatory, Level::Direct, 0,
@@ -249,6 +316,8 @@ namespace Gecode {
              [](PipelineRun& run) { legalize_expressions(run.owned); }},
             {"reification-legalization", legalization, mandatory, Level::Direct, 0, needs_reification_legalization,
              [](PipelineRun& run) { legalize_reification(*run.owned); }},
+            {"boolean-legalization", legalization, mandatory, Level::Direct, 0, needs_boolean_legalization,
+             [](PipelineRun& run) { legalize_boolean(*run.owned); }},
             {"bool2int-to-channel", legalization, mandatory, Level::Direct, 0, needs_bool2int_to_channel,
              [](PipelineRun& run) { legalize_bool2int(*run.owned, run.artifact.bool2int_views); }},
             {"integer-arithmetic-legalization", legalization, mandatory, Level::Direct, 0,

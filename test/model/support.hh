@@ -44,6 +44,12 @@
 #include <gecode/model/runtime-internal.hpp>
 #include <gecode/model/legalize-emitter.hpp>
 
+// test/flatzinc/model.cpp defines this before including support.hh to reach
+// the FlatZinc branch-plugin internals.
+#ifdef GECODE_TEST_MODEL_SUPPORT_FLATZINC
+#include <gecode/flatzinc/plugin-internal.hh>
+#endif
+
 #include "test/test.hh"
 
 #include <cstdint>

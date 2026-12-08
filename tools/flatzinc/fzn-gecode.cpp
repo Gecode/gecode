@@ -32,10 +32,31 @@
 
 #include <iostream>
 #include <fstream>
+#include <exception>
+#include <memory>
 #include <gecode/flatzinc.hh>
 
 using namespace std;
 using namespace Gecode;
+
+namespace {
+    void
+    print_nested_error(const std::exception& error) {
+        std::cerr << error.what();
+        try {
+            std::rethrow_if_nested(error);
+        } catch (const FlatZinc::Error& nested) {
+            std::cerr << ": " << nested.to_string();
+        } catch (const Gecode::Exception& nested) {
+            std::cerr << ": " << nested.what();
+        } catch (const std::exception& nested) {
+            std::cerr << ": ";
+            print_nested_error(nested);
+        } catch (...) {
+            // Ignored: a nested exception of an unknown type adds no message
+        }
+    }
+} // namespace
 
 int
 main(int argc, char** argv) {
@@ -58,15 +79,19 @@ main(int argc, char** argv) {
     FlatZinc::FlatZincSpace* fg = nullptr;
     Rnd rnd = opt.rnd();
     try {
+        fg = new FlatZinc::FlatZincSpace(rnd);
+        fg->select_model_route(opt.model_compile_options());
+        std::unique_ptr<FlatZinc::FlatZincSpace> parse_target(fg);
         if (!strcmp(filename, "-")) {
-            fg = FlatZinc::parse(cin, p, std::cerr, nullptr, rnd);
+            fg = FlatZinc::parse(cin, p, std::cerr, fg, rnd);
         } else {
-            fg = FlatZinc::parse(filename, p, std::cerr, nullptr, rnd);
+            fg = FlatZinc::parse(filename, p, std::cerr, fg, rnd);
         }
+        if ((fg != nullptr) && parse_target)
+            (void)parse_target.release();
 
         if (fg) {
             fg->create_branchers(p, fg->solve_annotations(), opt, false, std::cerr);
-            fg->shrink_arrays(p);
             if (opt.output()) {
                 std::ofstream os(opt.output());
                 if (!os.good()) {
@@ -84,6 +109,11 @@ main(int argc, char** argv) {
         delete fg;
     } catch (FlatZinc::Error& e) {
         std::cerr << "Error: " << e.to_string() << '\n' << std::flush;
+        return 1;
+    } catch (const std::exception& e) {
+        std::cerr << "Error: ";
+        print_nested_error(e);
+        std::cerr << '\n' << std::flush;
         return 1;
     }
 

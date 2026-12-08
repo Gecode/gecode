@@ -72,26 +72,43 @@ target_link_libraries(consumer_flatzinc PRIVATE Gecode::gecodeflatzinc)
 '@ | Set-Content -Encoding utf8 (Join-Path $work "flatzinc\CMakeLists.txt")
 @'
 #include <gecode/flatzinc.hh>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <string>
 
 bool check(const char* name, const char* model, bool expect_failed = false) {
   std::istringstream source(model);
   std::ostringstream errors;
+  std::ostringstream out;
   Gecode::FlatZinc::Printer printer;
-  std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> space(
-    Gecode::FlatZinc::parse(source, printer, errors));
-  if (!space || (space->status() == Gecode::SS_FAILED) != expect_failed) {
-    std::cerr << name << ": unexpected parse or propagation result\n"
-              << errors.str();
+  Gecode::FlatZinc::FlatZincOptions options("consumer");
+  Gecode::Support::Timer timer;
+  timer.start();
+  try {
+    std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> space(
+      Gecode::FlatZinc::parse(source, printer, errors));
+    if (space) {
+      space->create_branchers(printer, space->solve_annotations(), options,
+                              false, errors);
+      space->run(out, printer, options, timer);
+    }
+  } catch (const std::exception& e) {
+    errors << e.what() << "\n";
+  }
+  const char* expected =
+    expect_failed ? "=====UNSATISFIABLE=====" : "----------";
+  if (out.str().find(expected) == std::string::npos) {
+    std::cerr << name << ": unexpected parse or solve result\n"
+              << out.str() << errors.str();
     return false;
   }
   return true;
 }
 
 int main() {
-  // Each registry family lives in its own object file of the library.
+  // Each predicate-table family lives in its own object file of the library.
   bool ok = check("integer constraints",
     "var 0..0:x; constraint set_in(x,{1}); solve satisfy;", true);
   ok = check("scheduling constraints",
@@ -151,11 +168,8 @@ Assert-NativeCommandSucceeded $LASTEXITCODE "consumer_b build"
 cmake -S (Join-Path $work "c") -B (Join-Path $work "c\build") -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
 Assert-NativeCommandSucceeded $LASTEXITCODE "consumer_c configure"
 
-# Parsing must reach every enabled registry family, including from static
-# libraries, and the registry's private header must not be installed.
-if (Test-Path (Join-Path $prefix "include\gecode\flatzinc\registry-internal.hh")) {
-  throw "The private FlatZinc registry header was installed."
-}
+# Solving must reach every enabled predicate-table family, including from
+# static libraries.
 cmake -S (Join-Path $work "flatzinc") -B (Join-Path $work "flatzinc\build") -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
 Assert-NativeCommandSucceeded $LASTEXITCODE "consumer_flatzinc configure"
 cmake --build (Join-Path $work "flatzinc\build") --config $env:BUILD_TYPE
@@ -170,6 +184,10 @@ cmake --build (Join-Path $work "model\build") --config $env:BUILD_TYPE --target 
 Assert-NativeCommandSucceeded $LASTEXITCODE "Model consumer build"
 & (Join-Path $work "model\build\$env:BUILD_TYPE\model-quickstart-queens.exe") 8 -solutions 1
 Assert-NativeCommandSucceeded $LASTEXITCODE "Model consumer run"
+$fznSmoke = Join-Path $work "smoke.fzn"
+"var 1..1: x :: output_var;`nsolve satisfy;" | Set-Content -Encoding ascii $fznSmoke
+& (Join-Path $prefix "bin\fzn-gecode.exe") $fznSmoke
+Assert-NativeCommandSucceeded $LASTEXITCODE "fzn-gecode smoke"
 
 # Exercise the installed headers and library without loading the CMake package
 # or inheriting compile definitions from an exported target.

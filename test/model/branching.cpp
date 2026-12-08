@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/driver.hh>
 #include <gecode/minimodel.hh>
 #include <gecode/driver.hh>
@@ -322,6 +323,7 @@ namespace Test::Model { namespace {
                 Rnd random(seed);
                 branch(model, {variables[0], variables[1], variables[2]}, INT_VAR_RND(random), INT_VAL_MIN());
                 branch(model, {variables[3], variables[4], variables[5]}, INT_VAR_RND(random), INT_VAL_MIN());
+                seed_flatzinc_random(model, random);
                 Gecode::Model copied = model;
                 const auto compiled = model.compile(ModelCompileLevel::Direct);
                 const auto repeated = model.compile(ModelCompileLevel::Full);
@@ -382,6 +384,15 @@ namespace Test::Model { namespace {
             return true;
         }
 
+        static bool
+        rejects_unseeded_random() {
+            Gecode::Model model;
+            auto variable = model.int_var(0, 1);
+            branch(model, "unseeded-random", {{variable}},
+                   ModelBrancherCallback([](ModelBrancherContext& context) { (void)flatzinc_random(context); }));
+            return rejects<ModelInvalidState>(model, [&] { (void)model.compile(ModelCompileLevel::Direct).root(); });
+        }
+
     public:
         RandomBranchSelectors() : Test::Base("Model::Runtime::Branching::RandomSelectors") {}
         bool
@@ -398,7 +409,7 @@ namespace Test::Model { namespace {
             DirectStatelessIntBranch captured_direct(INT_VAR_RND(captured), INT_VAL_MIN());
             std::unique_ptr<ModelSpace> captured_root = captured_model.compile(ModelCompileLevel::Full).root();
             return same_signal(branch_signal(captured_direct), branch_signal(*captured_root)) &&
-                   preserves_shared_streams();
+                   preserves_shared_streams() && rejects_unseeded_random();
         }
     } random_branch_selectors;
 

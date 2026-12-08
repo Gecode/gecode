@@ -33,6 +33,7 @@
 #ifdef GECODE_HAS_SET_VARS
 
 #include <gecode/minimodel.hh>
+#include <gecode/model/flatzinc.hh>
 
 #include <algorithm>
 #include <iterator>
@@ -837,6 +838,151 @@ namespace Test::Model::Semantic { namespace {
             roots_single_holds, default_level());
     }
 
+    /// The offset of the FlatZinc set adapters
+    constexpr int set_offset = 1;
+
+    /// Whether x0..x2 and sets s0, s1 meet `x[i] == j + 1` exactly when `i + 1` is in `s[j]`
+    bool
+    offset_int_set_channel_holds(const Assignment& a) {
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 2; j++)
+                if ((a.ints[static_cast<std::size_t>(i)] == j + set_offset) !=
+                    contains(a.sets[static_cast<std::size_t>(j)], i + set_offset))
+                    return false;
+        return true;
+    }
+
+    /// Whether `j + 1` is in x[i] exactly when `i + 1` is in y[j], for x = s0, s1 and y = s2, s3
+    bool
+    offset_inverse_holds(const Assignment& a) {
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                if (contains(a.sets[static_cast<std::size_t>(i)], j + set_offset) !=
+                    contains(a.sets[2 + static_cast<std::size_t>(j)], i + set_offset))
+                    return false;
+        return true;
+    }
+
+    /// Whether b[i] holds exactly when `i + 1` is in s0
+    bool
+    offset_link_holds(const Assignment& a) {
+        for (int i = 0; i < 3; i++)
+            if ((a.bools[static_cast<std::size_t>(i)] == 1) != contains(a.sets[0], i + set_offset))
+                return false;
+        return true;
+    }
+
+    /// Whether s1 holds the values x[i - 1] for i in s0, every i naming an integer
+    bool
+    offset_range_holds(const Assignment& a) {
+        Elements values;
+        for (int i : a.sets[0]) {
+            const int index = i - set_offset;
+            if (index < 0 || std::cmp_greater_equal(index, a.ints.size()))
+                return false;
+            values.push_back(a.ints[static_cast<std::size_t>(index)]);
+        }
+        std::ranges::sort(values);
+        values.erase(std::ranges::unique(values).begin(), values.end());
+        return values == a.sets[1];
+    }
+
+    /// Whether s0 holds exactly the positions `i + 1` for which s1 holds x[i]
+    bool
+    offset_roots_holds(const Assignment& a) {
+        Elements positions;
+        for (std::size_t i = 0; i < a.ints.size(); i++)
+            if (contains(a.sets[1], a.ints[i]))
+                positions.push_back(static_cast<int>(i) + set_offset);
+        return positions == a.sets[0];
+    }
+
+    /**
+     * Whether \a result combines with \a sot the \a sets at the positions
+     * `i - 1` for i in \a selector; an empty intersection is \a universe
+     */
+    bool
+    offset_selection_holds(SetOpType sot, const std::vector<Elements>& sets, const Elements& selector,
+                           const Elements& result, const Elements& universe) {
+        Elements combined = sot == SOT_INTERSECTION ? universe : Elements{};
+        std::size_t total = 0;
+        for (int i : selector) {
+            const Elements& x = sets[static_cast<std::size_t>(i - set_offset)];
+            total += x.size();
+            Elements next;
+            if (sot == SOT_INTERSECTION)
+                std::ranges::set_intersection(combined, x, std::back_inserter(next));
+            else
+                std::ranges::set_union(combined, x, std::back_inserter(next));
+            combined = std::move(next);
+        }
+        if (sot == SOT_DISJOINT_UNION && total != combined.size())
+            return false;
+        return combined == result;
+    }
+
+    void
+    create_flatzinc_adapters() {
+        (void)new PredicateTest(
+            "Set::FlatZinc::Channel::Integer", set_shape(2, 1, 3, 3, 1, 2),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_int_set_channel(m, IntExprs(v.ints), set_offset, v.set_args(0, 2), set_offset, p.ipl);
+            },
+            offset_int_set_channel_holds, default_level());
+        (void)new PredicateTest(
+            "Set::FlatZinc::Channel::Set", set_shape(4, 1, 2),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_inverse_set(m, v.set_args(0, 2), v.set_args(2, 2), set_offset, set_offset, p.ipl);
+            },
+            offset_inverse_holds, default_level());
+        (void)new PredicateTest(
+            "Set::FlatZinc::Channel::Boolean", set_shape(1, 1, 3, 0, 0, 0, 3),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_link_set_to_booleans(m, v.sets[0], v.bool_args(0, 3), set_offset, p.ipl);
+            },
+            offset_link_holds, default_level());
+        (void)new PredicateTest(
+            "Set::FlatZinc::Range", set_shape(2, 0, 3, 3, 0, 2),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_range(m, IntExprs(v.ints), set_offset, v.sets[0], v.sets[1], p.ipl);
+            },
+            offset_range_holds, default_level());
+        // Integers above the bound of the sets are kept, unlike native roots
+        (void)new PredicateTest(
+            "Set::FlatZinc::Roots", set_shape(2, 0, 2, 3, 0, 3),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_roots(m, IntExprs(v.ints), set_offset, v.sets[0], v.sets[1], p.ipl);
+            },
+            offset_roots_holds, default_level());
+        const IntSet universe(1, 2);
+        const Elements universe_elements{1, 2};
+        const std::vector<IntSet> constants{IntSet({1}), IntSet({1, 2})};
+        const std::vector<Elements> constant_elements{{1}, {1, 2}};
+        for (SetOpType sot : {SOT_UNION, SOT_INTERSECTION, SOT_DISJOINT_UNION}) {
+            // s0, s1 the array, s2 the selector, s3 the result
+            (void)new PredicateTest(
+                "Set::FlatZinc::Element::Variable::" + set_operation_name(sot), set_shape(4, 1, 2),
+                [sot, universe](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_array_set_element(m, sot, v.set_args(0, 2), set_offset, v.sets[2], v.sets[3], universe,
+                                             p.ipl);
+                },
+                [sot, universe_elements](const Assignment& a) {
+                    return offset_selection_holds(sot, {a.sets[0], a.sets[1]}, a.sets[2], a.sets[3], universe_elements);
+                },
+                default_level());
+            // s0 the selector, s1 the result
+            (void)new PredicateTest(
+                "Set::FlatZinc::Element::Constant::" + set_operation_name(sot), set_shape(2, 1, 2),
+                [sot, constants, universe](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_array_set_element(m, sot, constants, set_offset, v.sets[0], v.sets[1], universe, p.ipl);
+                },
+                [sot, constant_elements, universe_elements](const Assignment& a) {
+                    return offset_selection_holds(sot, constant_elements, a.sets[0], a.sets[1], universe_elements);
+                },
+                default_level());
+        }
+    }
+
     /// Register the set semantic tests
     class Create {
     public:
@@ -849,6 +995,7 @@ namespace Test::Model::Semantic { namespace {
             create_members();
             create_elements();
             create_channels();
+            create_flatzinc_adapters();
         }
     };
 

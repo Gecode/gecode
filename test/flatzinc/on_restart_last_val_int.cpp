@@ -37,29 +37,6 @@
 #include "test/flatzinc.hh"
 
 namespace Test::FlatZinc { namespace {
-    /// Check that reversed uniform integer ranges fail during parsing
-    class UniformIntInvalidRange : public Base {
-    public:
-        /// Create and register test
-        UniformIntInvalidRange() : Base("FlatZinc::on_restart::uniform_int_invalid_range") {}
-        /// Perform test
-        bool
-        run() override {
-            std::stringstream source(R"FZN(
-predicate gecode_on_restart_uniform_int(int: low,int: high,var int: out);
-var 0..1: y;
-constraint gecode_on_restart_uniform_int(1,0,y);
-solve satisfy;
-)FZN");
-            Gecode::FlatZinc::Printer p;
-            std::ostringstream err;
-            Gecode::FlatZinc::FlatZincSpace* fg = Gecode::FlatZinc::parse(source, p, err);
-            const std::string message = err.str();
-            return fg == nullptr && message.contains("gecode_on_restart_uniform_int") &&
-                   message.contains("low (1) <= high (0)");
-        }
-    };
-
     /// Helper class to create and register tests
     class Create {
     public:
@@ -117,11 +94,20 @@ solve satisfy;
 ----------
 )OUT",
                                    true, {"--restart", "constant", "--restart-base", "100", "-r", "2"});
+
+            // A reversed uniform integer range is rejected
+            (void)new FlatZincErrorTest("on_restart::uniform_int_invalid_range",
+                                        R"FZN(
+predicate gecode_on_restart_uniform_int(int: low,int: high,var int: out);
+var 0..1: y;
+constraint gecode_on_restart_uniform_int(1,0,y);
+solve satisfy;
+)FZN",
+                                        {}, "gecode_on_restart_uniform_int requires low <= high");
         }
     };
 
     Create c;
-    UniformIntInvalidRange invalid_range;
 }} // namespace Test::FlatZinc
 
 // STATISTICS: test-flatzinc

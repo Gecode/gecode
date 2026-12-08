@@ -38,8 +38,6 @@
 #define YYLEX_PARAM static_cast<ParserState*>(parm)->yyscanner
 #include <gecode/flatzinc.hh>
 #include <gecode/flatzinc/parser.hh>
-#include <gecode/flatzinc/lastval.hh>
-#include <gecode/flatzinc/complete.hh>
 #include <iostream>
 #include <fstream>
 #include <memory>
@@ -382,144 +380,6 @@ static void initialize_space(ParserState* pp) {
     delete pp->float_vars[i].second;
     pp->float_vars[i].second = nullptr;
   }
-  if (!pp->had_error) {
-    int iv_size = pp->sol_int.size() * 2;
-    iv_size += pp->last_val_int.size();
-    iv_size += pp->uniform_int.size();
-    iv_size += (pp->status_idx >= 0) ? 1 : 0;
-
-    if (iv_size > 0) {
-      pp->fg->restart_data.init();
-      pp->fg->on_restart_iv = IntVarArray(*(pp->fg), iv_size);
-      int base = 0;
-
-      pp->fg->restart_data().on_restart_iv_sol = pp->sol_int.size();
-      for (size_t i = 0; i < pp->sol_int.size(); ++i) {
-        pp->fg->on_restart_iv[base + i] = pp->fg->iv[(pp->sol_int[i][0])];
-        pp->fg->on_restart_iv[base + pp->sol_int.size() + i] = pp->fg->iv[(pp->sol_int[i][1])];
-      }
-      base += pp->sol_int.size() * 2;
-
-      pp->fg->restart_data().last_val_int = std::vector<int>(pp->last_val_int.size());
-      IntVarArgs last_val_args;
-      for (size_t i = 0; i < pp->last_val_int.size(); ++i) {
-        pp->fg->on_restart_iv[base + i] = pp->fg->iv[(pp->last_val_int[i][1])];
-        last_val_args << pp->fg->iv[(pp->last_val_int[i][0])];
-      }
-      LastValInt::post(*(pp->fg), last_val_args);
-      base += pp->last_val_int.size();
-
-      pp->fg->restart_data().uniform_range_int = std::vector<std::pair<int, int>>(pp->uniform_int.size());
-      for (size_t i = 0; i < pp->uniform_int.size(); ++i) {
-        pp->fg->restart_data().uniform_range_int[i] = std::pair<int, int>(pp->uniform_int[i][0], pp->uniform_int[i][1]);
-        pp->fg->on_restart_iv[base + i] = pp->fg->iv[pp->uniform_int[i][2]];
-      }
-      base += pp->uniform_int.size();
-
-      if (pp->status_idx >= 0) {
-        pp->fg->restart_data().on_restart_status = true;
-        pp->fg->on_restart_iv[base] = pp->fg->iv[pp->status_idx];
-        base += 1;
-      }
-      assert(base == iv_size);
-    }
-  }
-  if (!pp->had_error) {
-    int bv_size = pp->sol_bool.size() * 2;
-    bv_size += pp->last_val_bool.size();
-
-    if (bv_size > 0) {
-      pp->fg->restart_data.init();
-      pp->fg->on_restart_bv = BoolVarArray(*(pp->fg), bv_size);
-      int base = 0;
-
-      pp->fg->restart_data().on_restart_bv_sol = pp->sol_bool.size();
-      for (size_t i = 0; i < pp->sol_bool.size(); ++i) {
-        pp->fg->on_restart_bv[base + i] = pp->fg->bv[(pp->sol_bool[i][0])];
-        pp->fg->on_restart_bv[base + pp->sol_bool.size() + i] = pp->fg->bv[(pp->sol_bool[i][1])];
-      }
-      base += pp->sol_bool.size() * 2;
-
-      pp->fg->restart_data().last_val_bool = std::vector<bool>(pp->last_val_bool.size());
-      BoolVarArgs last_val_args;
-      for (size_t i = 0; i < pp->last_val_bool.size(); ++i) {
-        pp->fg->on_restart_bv[base + i] = pp->fg->bv[(pp->last_val_bool[i][1])];
-        last_val_args << pp->fg->bv[(pp->last_val_bool[i][0])];
-      }
-      LastValBool::post(*(pp->fg), last_val_args);
-      base += pp->last_val_bool.size();
-      assert(base == bv_size);
-    }
-    if (pp->complete_idx >= 0) {
-      Complete::post(*(pp->fg), pp->fg->bv[pp->complete_idx]);
-    }
-  }
-#ifdef GECODE_HAS_SET_VARS
-  if (!pp->had_error) {
-    int sv_size = pp->sol_set.size() * 2;
-    sv_size += pp->last_val_set.size();
-
-    if (sv_size > 0) {
-      pp->fg->restart_data.init();
-      pp->fg->on_restart_sv = SetVarArray(*(pp->fg), sv_size);
-      int base = 0;
-
-      pp->fg->restart_data().on_restart_sv_sol = pp->sol_set.size();
-      for (size_t i = 0; i < pp->sol_set.size(); ++i) {
-        pp->fg->on_restart_sv[base + i] = pp->fg->sv[(pp->sol_set[i][0])];
-        pp->fg->on_restart_sv[base + pp->sol_set.size() + i] = pp->fg->sv[(pp->sol_set[i][1])];
-      }
-      base += pp->sol_set.size() * 2;
-
-      pp->fg->restart_data().last_val_set = std::vector<IntSet>(pp->last_val_set.size());
-      SetVarArgs last_val_args;
-      for (size_t i = 0; i < pp->last_val_set.size(); ++i) {
-        pp->fg->on_restart_sv[base + i] = pp->fg->sv[(pp->last_val_set[i][1])];
-        last_val_args << pp->fg->sv[(pp->last_val_set[i][0])];
-      }
-      LastValSet::post(*(pp->fg), last_val_args);
-      base += pp->last_val_set.size();
-      assert(base == sv_size);
-    }
-  }
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-  if (!pp->had_error) {
-    int fv_size = pp->sol_float.size() * 2;
-    fv_size += pp->last_val_float.size();
-    fv_size += pp->uniform_float.size();
-
-    if (fv_size > 0) {
-      pp->fg->restart_data.init();
-      pp->fg->on_restart_fv = FloatVarArray(*(pp->fg), fv_size);
-      int base = 0;
-
-      pp->fg->restart_data().on_restart_fv_sol =  pp->sol_float.size();
-      for (size_t i = 0; i < pp->sol_float.size(); ++i) {
-        pp->fg->on_restart_fv[base + i] = pp->fg->fv[(pp->sol_float[i][0])];
-        pp->fg->on_restart_fv[base + pp->sol_float.size() + i] = pp->fg->fv[(pp->sol_float[i][1])];
-      }
-      base += pp->sol_float.size() * 2;
-
-      pp->fg->restart_data().last_val_float = std::vector<FloatVal>(pp->last_val_float.size());
-      FloatVarArgs last_val_args;
-      for (size_t i = 0; i < pp->last_val_float.size(); ++i) {
-        pp->fg->on_restart_fv[base + i] = pp->fg->fv[(pp->last_val_float[i][1])];
-        last_val_args << pp->fg->fv[(pp->last_val_float[i][0])];
-      }
-      LastValFloat::post(*(pp->fg), last_val_args);
-      base += pp->last_val_float.size();
-
-      pp->fg->restart_data().uniform_range_float = std::vector<std::pair<FloatVal, FloatVal>>(pp->uniform_float.size());
-      for (size_t i = 0; i < pp->uniform_float.size(); ++i) {
-        pp->fg->restart_data().uniform_range_float[i] = std::pair<FloatVal, FloatVal>(std::get<0>(pp->uniform_float[i]), std::get<1>(pp->uniform_float[i]));
-        pp->fg->on_restart_fv[base + i] = pp->fg->fv[std::get<2>(pp->uniform_float[i])];
-      }
-      base += pp->uniform_float.size();
-      assert(base == fv_size);
-    }
-  }
-#endif
   if (!pp->had_error) {
     pp->fg->post_constraints(pp->domain_constraints);
     pp->fg->post_constraints(pp->constraints);
@@ -1690,116 +1550,13 @@ constraint_item :
         free_token($2);
         if (!pp->had_error) {
           const std::string& cid = ce->id;
-          if (cid=="gecode_on_restart_status" && $4->a[0]->is_int_var()) {
-            pp->status_idx = get_base_int_var(pp,$4->a[0]->get_int_var());
-          } else if (cid=="gecode_on_restart_complete" && $4->a[0]->is_bool_var()) {
-            pp->complete_idx = get_base_bool_var(pp,$4->a[0]->get_bool_var());
-          } else if (cid=="gecode_on_restart_last_val_int" && $4->a[0]->is_int_var() && $4->a[1]->is_int_var()) {
-            int base0 = get_base_int_var(pp,$4->a[0]->get_int_var());
-            int base1 = get_base_int_var(pp,$4->a[1]->get_int_var());
-            pp->last_val_int.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_sol_int" && $4->a[0]->is_int_var() && $4->a[1]->is_int_var()) {
-            int base0 = get_base_int_var(pp,$4->a[0]->get_int_var());
-            int base1 = get_base_int_var(pp,$4->a[1]->get_int_var());
-            pp->sol_int.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_uniform_int" && $4->a[0]->is_int() && $4->a[1]->is_int() && $4->a[2]->is_int_var()) {
-            const int low = $4->a[0]->get_int();
-            const int high = $4->a[1]->get_int();
-            if (low > high) {
-              std::ostringstream oss;
-              oss << "gecode_on_restart_uniform_int requires low (" << low
-                  << ") <= high (" << high << ")";
-              yyerror(pp, oss.str().c_str());
-            } else {
-              int base = get_base_int_var(pp,$4->a[2]->get_int_var());
-              pp->uniform_int.emplace_back(std::array<int, 3>{ low, high, base });
-            }
-          } else if (cid=="gecode_on_restart_last_val_bool" && $4->a[0]->is_bool_var() && $4->a[1]->is_bool_var()) {
-            int base0 = get_base_bool_var(pp,$4->a[0]->get_bool_var());
-            int base1 = get_base_bool_var(pp,$4->a[1]->get_bool_var());
-            pp->last_val_bool.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_sol_bool" && $4->a[0]->is_bool_var() && $4->a[1]->is_bool_var()) {
-            int base0 = get_base_bool_var(pp,$4->a[0]->get_bool_var());
-            int base1 = get_base_bool_var(pp,$4->a[1]->get_bool_var());
-            pp->sol_bool.emplace_back(std::array<int, 2>{ base0, base1 });
-#ifdef GECODE_HAS_SET_VARS
-          } else if (cid=="gecode_on_restart_last_val_set" && $4->a[0]->is_set_var() && $4->a[1]->is_set_var()) {
-            int base0 = get_base_set_var(pp,$4->a[0]->get_set_var());
-            int base1 = get_base_set_var(pp,$4->a[1]->get_set_var());
-            pp->last_val_set.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_sol_set" && $4->a[0]->is_set_var() && $4->a[1]->is_set_var()) {
-            int base0 = get_base_set_var(pp,$4->a[0]->get_set_var());
-            int base1 = get_base_set_var(pp,$4->a[1]->get_set_var());
-            pp->sol_set.emplace_back(std::array<int, 2>{ base0, base1 });
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-          } else if (cid=="gecode_on_restart_last_val_float" && $4->a[0]->is_float_var() && $4->a[1]->is_float_var()) {
-            int base0 = get_base_float_var(pp,$4->a[0]->get_float_var());
-            int base1 = get_base_float_var(pp,$4->a[1]->get_float_var());
-            pp->last_val_float.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_sol_float" && $4->a[0]->is_float_var() && $4->a[1]->is_float_var()) {
-            int base0 = get_base_float_var(pp,$4->a[0]->get_float_var());
-            int base1 = get_base_float_var(pp,$4->a[1]->get_float_var());
-            pp->sol_float.emplace_back(std::array<int, 2>{ base0, base1 });
-          } else if (cid=="gecode_on_restart_uniform_float" && $4->a[0]->is_float() && $4->a[1]->is_float() && $4->a[2]->is_float_var()) {
-            int base = get_base_float_var(pp,$4->a[2]->get_float_var());
-            pp->uniform_float.emplace_back( $4->a[0]->get_float(), $4->a[1]->get_float(), base );
-#endif
-          } else if (cid=="int_eq" && $4->a[0]->is_int_var() && $4->a[1]->is_int_var()) {
-            int base0 = get_base_int_var(pp,$4->a[0]->get_int_var());
-            int base1 = get_base_int_var(pp,$4->a[1]->get_int_var());
-            if (base0 > base1) {
-              std::swap(base0, base1);
-            }
-            if (base0==base1) {
-              // do nothing, already aliased
-            } else {
-              IntVarSpec* ivs1 = static_cast<IntVarSpec*>(pp->int_vars[base1].second);
-              AST::SetLit* sl = nullptr;
-              if (ivs1->assigned) {
-                sl = new AST::SetLit(ivs1->i,ivs1->i);
-              } else if (ivs1->domain()) {
-                sl = new AST::SetLit(ivs1->domain.some()->get_set());
-              }
-              if (sl) {
-                Option<AST::SetLit*> new_domain = Option<AST::SetLit*>::some(sl);
-                add_domain_constraint(pp, "int_in",
-                                    new AST::IntVar(base0), new_domain);
-                if (ivs1->domain())
-                  delete ivs1->domain.some();
-                ivs1->domain = Option<AST::SetLit*>::none();
-              }
-              ivs1->alias = true;
-              ivs1->i = base0;
-            }
-          } else if (cid=="bool_eq" && $4->a[0]->is_bool_var() && $4->a[1]->is_bool_var()) {
-            int base0 = get_base_bool_var(pp,$4->a[0]->get_bool_var());
-            int base1 = get_base_bool_var(pp,$4->a[1]->get_bool_var());
-            if (base0 > base1) {
-              std::swap(base0, base1);
-            }
-            if (base0==base1) {
-              // do nothing, already aliased
-            } else {
-              BoolVarSpec* ivs1 = static_cast<BoolVarSpec*>(pp->bool_vars[base1].second);
-              AST::SetLit* sl = nullptr;
-              if (ivs1->assigned) {
-                sl = new AST::SetLit(ivs1->i,ivs1->i);
-              } else if (ivs1->domain()) {
-                sl = new AST::SetLit(ivs1->domain.some()->get_set());
-              }
-              if (sl) {
-                Option<AST::SetLit*> new_domain = Option<AST::SetLit*>::some(sl);
-                add_domain_constraint(pp, "int_in",
-                                    new AST::BoolVar(base0), new_domain);
-                if (ivs1->domain())
-                  delete ivs1->domain.some();
-                ivs1->domain = Option<AST::SetLit*>::none();
-              }
-              ivs1->alias = true;
-              ivs1->i = base0;
-            }
-          } else if (cid=="float_eq" && $4->a[0]->is_float_var() && $4->a[1]->is_float_var()) {
+          // The shortcuts below read fixed argument positions; other arities
+          // reach the posters, which report them.
+          const std::size_t arity = $4->a.size();
+          if (cid.starts_with("gecode_on_restart_")) {
+            pp->constraints.push_back(ce.get());
+            (void)ce.release();
+          } else if (cid=="float_eq" && arity==2 && $4->a[0]->is_float_var() && $4->a[1]->is_float_var()) {
             int base0 = get_base_float_var(pp,$4->a[0]->get_float_var());
             int base1 = get_base_float_var(pp,$4->a[1]->get_float_var());
             if (base0 > base1) {
@@ -1817,7 +1574,7 @@ constraint_item :
                 ivs1->domain = Option<std::pair<double,double> >::none();
               }
             }
-          } else if (cid=="set_eq" && $4->a[0]->is_set_var() && $4->a[1]->is_set_var()) {
+          } else if (cid=="set_eq" && arity==2 && $4->a[0]->is_set_var() && $4->a[1]->is_set_var()) {
             int base0 = get_base_set_var(pp,$4->a[0]->get_set_var());
             int base1 = get_base_set_var(pp,$4->a[1]->get_set_var());
             if (base0 > base1) {
@@ -1844,11 +1601,11 @@ constraint_item :
               }
             }
           } else if ( (cid=="int_le" || cid=="int_lt" || cid=="int_ge" || cid=="int_gt"  ||
-                       cid=="int_eq" || cid=="int_ne") &&
+                       cid=="int_eq" || cid=="int_ne") && arity==2 &&
                       ($4->a[0]->is_int() || $4->a[1]->is_int()) ) {
             pp->domain_constraints.push_back(ce.get());
             (void)ce.release();
-          } else if ( cid=="set_in" && ($4->a[0]->is_set() || $4->a[1]->is_set()) ) {
+          } else if ( cid=="set_in" && arity==2 && ($4->a[0]->is_set() || $4->a[1]->is_set()) ) {
             pp->domain_constraints.push_back(ce.get());
             (void)ce.release();
           } else {
@@ -1879,12 +1636,16 @@ solve_item :
         initialize_space(pp);
         if (!pp->had_error) {
           try {
-            int v = $4 < 0 ? (-$4-1) : $4;
-            bool vi = $4 >= 0;
-            if ($3)
-              pp->fg->minimize(v,vi,ann.get());
-            else
-              pp->fg->maximize(v,vi,ann.get());
+            if (pp->objective_literal) {
+              pp->fg->objective_literal($3,ann.get());
+            } else {
+              int v = $4 < 0 ? (-$4-1) : $4;
+              bool vi = $4 >= 0;
+              if ($3)
+                pp->fg->minimize(v,vi,ann.get());
+              else
+                pp->fg->maximize(v,vi,ann.get());
+            }
             (void)ann.release();
           } catch (Gecode::FlatZinc::Error& e) {
             yyerror(pp, e.to_string().c_str());
@@ -2154,16 +1915,14 @@ solve_expr:
     | FZ_INT_LIT
       {
         ParserState *pp = static_cast<ParserState*>(parm);
-        pp->int_vars.push_back(NamedVarSpec("OBJ_CONST_INTRODUCED",
-          new IntVarSpec(0,true,false)));
-        $$ = pp->int_vars.size()-1;
+        pp->objective_literal = true;
+        $$ = 0;
       }
     | FZ_FLOAT_LIT
       {
         ParserState *pp = static_cast<ParserState*>(parm);
-        pp->int_vars.push_back(NamedVarSpec("OBJ_CONST_INTRODUCED",
-          new IntVarSpec(0,true,false)));
-        $$ = pp->int_vars.size()-1;
+        pp->objective_literal = true;
+        $$ = 0;
       }
     | var_par_id '[' FZ_INT_LIT ']'
       {

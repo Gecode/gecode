@@ -643,7 +643,7 @@ namespace Gecode::ModelDetail {
         for (int i = 0; i < variables.size(); i++)
             variables[i] = lowering.sets[m.branch_variables[record.first + i]];
         const BranchFunctions<SetVar>& functions = lowered_branch_functions<SetVar>(lowering.store, index);
-        BranchStateCursor states(lowering.store.branch_states.get(), record.state_index);
+        BranchStateCursor states(lowering.store.branch_states.get(), record.state_index, lowering.random);
         // The variable selectors come before the value selector.
         TieBreak<SetVarBranch> variable_selection =
             decode_var_branch<SetVarBranch>(record.variable_selections, record.variable_count, states, functions);

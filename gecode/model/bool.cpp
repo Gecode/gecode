@@ -190,6 +190,63 @@ namespace Gecode {
     }
 
     void
+    ModelDetail::BoolLogicRecorder::clause(Model& model, RawBoolClauseOpcode opcode,
+                                           std::span<const std::uint64_t> positive,
+                                           std::span<const unsigned char> positive_literals,
+                                           std::span<const std::uint64_t> negative,
+                                           std::span<const unsigned char> negative_literals, std::uint64_t control,
+                                           unsigned char control_literal, IntPropLevel ipl) {
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), "clause(Model)");
+        // Callers build the opcode, literal flags and control flag themselves.
+        assert(opcode <= RawBoolClauseOpcode::Imp);
+        assert(positive.size() == positive_literals.size());
+        assert(negative.size() == negative_literals.size());
+        const bool controlled = opcode != RawBoolClauseOpcode::Direct;
+        assert(controlled ? control_literal <= 2 : control_literal == 3);
+        auto validate = [&](std::uint64_t value, unsigned char literal) {
+            assert(literal <= 1);
+            if (literal) {
+                if (value > 1)
+                    throw Int::NotZeroOne("clause(Model)");
+            } else {
+                ModelDetail::construction_validate<ModelDetail::BoolFamily>(s, value, "clause(Model)");
+            }
+        };
+        for (std::size_t i = 0; i < positive.size(); i++)
+            validate(positive[i], positive_literals[i]);
+        for (std::size_t i = 0; i < negative.size(); i++)
+            validate(negative[i], negative_literals[i]);
+        if (controlled) {
+            if (control_literal == 0)
+                ModelDetail::construction_validate<ModelDetail::BoolFamily>(s, control, "clause(Model)");
+            else if (control > 1)
+                throw Int::NotZeroOne("clause(Model)");
+        }
+        validate_propagation_level(ipl, "clause(Model)");
+        ModelDetail::StoreEdit edit(s, "clause(Model)");
+        auto& core = edit.family(s.core);
+        const std::uint32_t first = edit.reserve(core.clause_terms, positive.size() + negative.size());
+        for (std::size_t i = 0; i < positive.size(); i++)
+            core.clause_terms.push_back({positive_literals[i] ? static_cast<std::uint32_t>(positive[i])
+                                                              : ModelDetail::handle_index(positive[i]),
+                                         positive_literals[i],
+                                         {0, 0, 0}});
+        for (std::size_t i = 0; i < negative.size(); i++)
+            core.clause_terms.push_back({negative_literals[i] ? static_cast<std::uint32_t>(negative[i])
+                                                              : ModelDetail::handle_index(negative[i]),
+                                         negative_literals[i],
+                                         {0, 0, 0}});
+        const std::uint32_t record = edit.reserve(core.raw_clauses, 1);
+        core.raw_clauses.push_back(
+            {first, static_cast<std::uint32_t>(positive.size()), static_cast<std::uint32_t>(negative.size()),
+             !controlled ? 0
+                         : (control_literal ? static_cast<std::uint32_t>(control) : ModelDetail::handle_index(control)),
+             opcode, control_literal, static_cast<unsigned char>(ipl), 0});
+        (void)edit.append_operation(ModelDetail::OperationKind::RawBoolClause, record);
+        edit.commit();
+    }
+
+    void
     rel(Model& model, const Model::BoolExpr& left, BoolOpType operation, const Model::BoolExpr& right,
         const Model::BoolExpr& result, IntPropLevel ipl) {
         // The connectives have no equivalence; it is the reified equality

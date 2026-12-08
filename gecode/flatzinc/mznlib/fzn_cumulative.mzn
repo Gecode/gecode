@@ -73,7 +73,7 @@ predicate fzn_cumulative(
   elseif length(s) = 1 then
     (d[min(index_set(d))] > 0 -> r[min(index_set(r))] <= b)
   elseif lb(b) < 0 then
-    % Retain the legacy treatment of negative capacity domains.
+    % The cumulative binding rejects negative capacity domains.
     gecode_cumulatives(s, d, r, b)
   else
     let {

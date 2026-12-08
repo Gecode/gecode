@@ -30,6 +30,8 @@
 
 #include "test/model/semantic.hh"
 
+#include <gecode/model/flatzinc.hh>
+
 #include <algorithm>
 #include <utility>
 
@@ -144,6 +146,33 @@ namespace Test::Model::Semantic { namespace {
         return std::ranges::all_of(tasks, [machines](const Task& task) {
             return !task.present || (task.machine >= 0 && task.machine < machines);
         });
+    }
+
+    /**
+     * Whether tasks 0 and 1 with starts x0, x1 and durations x2, x3 do not
+     * overlap when both are present; a task of duration zero overlaps none
+     */
+    bool
+    flexible_tasks_disjoint(const Assignment& a, bool optional) {
+        if (optional && (a.bools[0] == 0 || a.bools[1] == 0))
+            return true;
+        const int s0 = a.ints[0], s1 = a.ints[1], d0 = a.ints[2], d1 = a.ints[3];
+        return d0 == 0 || d1 == 0 || s0 + d0 <= s1 || s1 + d1 <= s0;
+    }
+
+    void
+    create_flatzinc_unaries() {
+        // x0, x1 starts, x2, x3 durations, b0, b1 presences
+        for (bool optional : {false, true})
+            (void)new PredicateTest(
+                optional ? "Int::Unary::FlatZinc::Optional" : "Int::Unary::FlatZinc", {4, 0, 2, optional ? 2 : 0},
+                [optional](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    if (optional)
+                        gecode_schedule_unary(m, v.int_args(0, 2), v.int_args(2, 2), v.bool_args(0, 2), p.ipl);
+                    else
+                        gecode_schedule_unary(m, v.int_args(0, 2), v.int_args(2, 2), p.ipl);
+                },
+                [optional](const Assignment& a) { return flexible_tasks_disjoint(a, optional); }, scheduling_levels());
     }
 
     void
@@ -766,6 +795,7 @@ namespace Test::Model::Semantic { namespace {
     public:
         Create() {
             create_unaries();
+            create_flatzinc_unaries();
             create_cumulatives();
             create_multi_machine_cumulatives();
             create_spans();

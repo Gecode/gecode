@@ -37,6 +37,7 @@
 #ifdef GECODE_HAS_SET_VARS
 
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -156,6 +157,7 @@ namespace Test::Model { namespace {
                 rel(model, retained, SRT_EQ, auxiliary, eqv(control));
                 rel(model, member_value, SRT_SUB, auxiliary, eqv(control));
                 cardinality(model, auxiliary, member_value);
+                gecode_link_set_to_booleans(model, auxiliary, std::vector<Gecode::Model::BoolExpr>{control}, 1);
                 branch(model, std::vector<Gecode::Model::SetExpr>{decision, auxiliary}, SET_VAR_NONE(),
                        SET_VAL_MIN_INC());
                 CompiledModel compiled = model.compile(level);
@@ -805,6 +807,20 @@ namespace Test::Model { namespace {
         bool
         run() override {
             {
+                Gecode::Model m;
+                gecode_int_set_channel(m, {}, 0, {}, 0);
+                if (m.compile().root()->status() == SS_FAILED)
+                    return false;
+                Gecode::Model bad;
+                auto x = bad.int_var(0, 0);
+                gecode_int_set_channel(bad, {x}, 0, {}, 0);
+                if (bad.compile().root()->status() != SS_FAILED)
+                    return false;
+                Gecode::Model emptyx;
+                auto y = emptyx.set_var(IntSet::empty, IntSet::empty);
+                gecode_int_set_channel(emptyx, {}, 0, {y}, 0);
+                if (emptyx.compile().root()->status() == SS_FAILED)
+                    return false;
                 Gecode::Model roots_empty;
                 auto r = roots_empty.int_var(0, 1);
                 roots(roots_empty, {r}, roots_empty.set_var(IntSet::empty, IntSet(0, 0)),

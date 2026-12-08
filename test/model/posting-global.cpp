@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -639,6 +640,8 @@ namespace Test::Model { namespace {
     struct ExtensionalInputs {
         TupleSet rows{3}, pairs{2}, flags{2};
         DFA dfa{0, {{0, 0, 0}, {0, 1, 1}, {1, 2, 0}, {1, 1, 1}}, {0}};
+        /// The DFA of regular(y, 2, 2, {1, 2, 1, 0}, 1, {1, 2}).
+        DFA regular_dfa{0, {{0, 1, 0}, {0, 2, 1}, {1, 1, 0}}, {0, 1}};
 
         ExtensionalInputs() {
             rows.add({2, 1, 0}).add({0, 1, 2}).add({1, 1, 1}).add({0, 0, 0}).add({0, 1, 2}).finalize();
@@ -649,22 +652,26 @@ namespace Test::Model { namespace {
 
     /// The native twin of the ExtensionalPayloads model.
     class DirectExtensional : public Space {
-        IntVarArray x;
+        IntVarArray x, y;
         BoolVarArray b;
 
     public:
-        explicit DirectExtensional(const ExtensionalInputs& in) : x(*this, 6, 0, 2), b(*this, 2, 0, 1) {
+        explicit DirectExtensional(const ExtensionalInputs& in)
+            : x(*this, 6, 0, 2), y(*this, 4, 1, 2), b(*this, 2, 0, 1) {
             extensional(*this, x.slice(0, 1, 3), in.rows);
             extensional(*this, x.slice(3, 1, 3), in.rows);
             extensional(*this, IntVarArgs({x[0], x[3]}), in.pairs);
             extensional(*this, b, in.flags);
             extensional(*this, x.slice(0, 1, 3), in.dfa);
             extensional(*this, x.slice(3, 1, 3), in.dfa);
+            extensional(*this, y, in.regular_dfa);
             branch(*this, x, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(*this, y, INT_VAR_NONE(), INT_VAL_MIN());
             branch(*this, b, BOOL_VAR_NONE(), BOOL_VAL_MIN());
         }
         DirectExtensional(DirectExtensional& space) : Space(space) {
             x.update(*this, space.x);
+            y.update(*this, space.y);
             b.update(*this, space.b);
         }
         Space*
@@ -760,7 +767,7 @@ namespace Test::Model { namespace {
                            "each automaton has a DFA of its transitions"))
                     return false;
             }
-            return check(records.size() == 2 && posted_dfas == 2, "views read the posted DFA transitions") &&
+            return check(records.size() == 3 && posted_dfas == 2, "views read the posted DFA transitions") &&
                    check(payloads.automata.size() == distinct.size(), "one DFA per distinct automaton");
         }
 
@@ -772,6 +779,7 @@ namespace Test::Model { namespace {
                 return false;
             Gecode::Model model;
             const auto x = model.int_vars(6, 0, 2);
+            const auto y = model.int_vars(4, 1, 2);
             const auto b = model.bool_vars(2);
             const std::vector<IntRef> first = {x[0], x[1], x[2]}, second = {x[3], x[4], x[5]};
             extensional(model, first, in.rows);
@@ -780,7 +788,9 @@ namespace Test::Model { namespace {
             extensional(model, b, in.flags);
             extensional(model, first, in.dfa);
             extensional(model, second, in.dfa);
+            regular(model, y, 2, 2, IntArgs({1, 2, 1, 0}), 1, IntSet({1, 2}));
             branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(model, y, INT_VAR_NONE(), INT_VAL_MIN());
             branch(model, b, BOOL_VAR_NONE(), BOOL_VAL_MIN());
             for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
                                             ModelCompileLevel::Advanced, ModelCompileLevel::Full}) {
@@ -882,13 +892,13 @@ namespace Test::Model { namespace {
         return true;
     }
 
-    /// NFAs from DFA::nfa keep their nondeterminism.
+    /// NFAs from DFA::nfa and regular_nfa keep their nondeterminism.
     class NondeterministicAutomaton : public Test::Base {
     public:
         NondeterministicAutomaton() : Test::Base("Model::Posting::Extensional::NondeterministicAutomaton") {}
         bool
         run() override {
-            return integer_nfa() && boolean_nfa() && sparse_states();
+            return integer_nfa() && boolean_nfa() && regular_nfa_transitions() && sparse_states();
         }
 
     private:
@@ -919,6 +929,18 @@ namespace Test::Model { namespace {
             branch(model, b, BOOL_VAR_NONE(), BOOL_VAL_MIN());
             return direct.solutions == 2 && matches_automaton(model, nfa, direct) &&
                    nondeterministic(Compiled::Automaton::transitions(model.compile(ModelCompileLevel::Direct), 0));
+        }
+        /// regular_nfa lowers its five transitions, not a determinized four.
+        static bool
+        regular_nfa_transitions() {
+            const DFA nfa = DFA::nfa(1, {{1, 1, 1}, {1, 1, 2}, {1, 2, 1}, {2, 1, 2}, {2, 2, 1}}, {2});
+            const AutomatonResult direct = automaton_result(new DirectAutomaton(3, 1, 2, nfa, IPL_DOM));
+            Gecode::Model model;
+            const auto x = model.int_vars(3, 1, 2);
+            const std::vector<IntSet> cells = {IntSet({1, 2}), IntSet({1}), IntSet({2}), IntSet({1})};
+            regular_nfa(model, std::vector<IntRef>(x.begin(), x.end()), 2, 2, cells, 1, IntSet({2}), IPL_DOM);
+            branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+            return nfa.n_transitions() == 5 && direct.solutions == 4 && matches_automaton(model, nfa, direct);
         }
         /// Sparse state ids keep the native transitions, with and without
         /// nondeterminism.

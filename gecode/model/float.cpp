@@ -27,6 +27,7 @@
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -211,6 +212,12 @@ namespace Gecode {
         }
 #endif
     } // namespace
+    void
+    flatzinc_float_plus(Model& m, const Model::FloatExpr& x, const Model::FloatExpr& y, const Model::FloatExpr& z) {
+        const char* where = "flatzinc_float_plus(Model)";
+        record_float_arithmetic(construction_store(Access::store(m), where), x, y, z,
+                                ModelDetail::FloatArithmeticOpcode::Plus, where);
+    }
     void
     mult(Model& m, const Model::FloatExpr& a, const Model::FloatExpr& b, const Model::FloatExpr& c) {
         record_float_arithmetic(construction_store(Access::store(m), "mult(Model,float)"), a, b, c,

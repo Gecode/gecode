@@ -28,6 +28,7 @@
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 #include <algorithm>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -546,6 +547,65 @@ namespace Gecode {
             return std::span<const int>(n ? &values[0] : nullptr, n);
         }
 
+        /// The flags of an open cardinality record, optional with \a presences.
+        unsigned char
+        open_cardinality_flags(std::span<const BoolRef> presences) {
+            return static_cast<unsigned char>(presences.empty() ? cardinality_base_flags : optional_cardinality_flags);
+        }
+
+        /// Throw unless \a cover is strictly increasing within the limits.
+        void
+        check_open_cover(const IntArgs& cover, const char* where) {
+            for (int i = 0; i < cover.size(); i++) {
+                Int::Limits::check(cover[i], where);
+                if (i && cover[i - 1] >= cover[i])
+                    throw Int::ArgumentSame(where);
+            }
+        }
+
+        /// Record that cover[i] occurs cardinalities[i] times in \a x, present
+        /// as \a presences when they are given, leaving other values free.
+        void
+        record_open_cardinalities(Model& m, std::span<const IntRef> x, std::span<const BoolRef> presences,
+                                  const IntArgs& cover, const Model::IntExprArgs& cardinalities, IntPropLevel p,
+                                  const char* where) {
+            const auto counts = ModelDetail::IntIdentity::extract(cardinalities, where);
+            if (cover.size() != static_cast<int>(counts.size()))
+                throw Int::ArgumentSizeMismatch(where);
+            check_open_cover(cover, where);
+            validate_propagation_level(p, where);
+            record_count_global(m,
+                                {0, 0, 0, 0, 0, 0, 0, ModelDetail::CountGlobalKind::Gcc, 0,
+                                 open_cardinality_flags(presences), static_cast<unsigned char>(p)},
+                                x, ModelDetail::view(counts), presences, int_view(cover), {}, where);
+        }
+        /// Record that cover[i] occurs low[i] to up[i] times in \a x, present
+        /// as \a presences when they are given, leaving other values free.
+        void
+        record_open_cardinalities(Model& m, std::span<const IntRef> x, std::span<const BoolRef> presences,
+                                  const IntArgs& cover, const IntArgs& low, const IntArgs& up, IntPropLevel p,
+                                  const char* where) {
+            if (cover.size() != low.size() || cover.size() != up.size())
+                throw Int::ArgumentSizeMismatch(where);
+            if (cover.size() > std::numeric_limits<int>::max() / 2)
+                throw ModelLimitExceeded(std::string(where) + ": cover too large");
+            check_open_cover(cover, where);
+            IntArgs bounds(2 * cover.size());
+            for (int i = 0; i < cover.size(); i++) {
+                Int::Limits::check(low[i], where);
+                Int::Limits::check(up[i], where);
+                if (low[i] > up[i])
+                    throw ModelInvalidArgument(std::string(where) + ": occurrence lower bound exceeds upper bound");
+                bounds[2 * i] = low[i];
+                bounds[2 * i + 1] = up[i];
+            }
+            validate_propagation_level(p, where);
+            record_count_global(m,
+                                {0, 0, 0, 0, static_cast<std::uint32_t>(cover.size()),
+                                 static_cast<std::uint32_t>(bounds.size()), 0, ModelDetail::CountGlobalKind::GccBounds,
+                                 0, open_cardinality_flags(presences), static_cast<unsigned char>(p)},
+                                x, {}, presences, int_view(cover), int_view(bounds), where);
+        }
     } // namespace
 
     void
@@ -718,6 +778,47 @@ namespace Gecode {
     }
 
     namespace {
+        /// FlatZinc global cardinality posts bounds propagation by default.
+        IntPropLevel
+        flatzinc_cardinality_level(IntPropLevel p) {
+            return p == IPL_DEF ? IPL_BND : p;
+        }
+    } // namespace
+
+    void
+    gecode_global_cardinality(Model& m, const Model::IntExprArgs& x, const IntArgs& cover,
+                              const Model::IntExprArgs& counts, IntPropLevel p) {
+        const char* where = "gecode_global_cardinality(Model)";
+        const auto variables = ModelDetail::IntIdentity::extract(x, where);
+        record_open_cardinalities(m, ModelDetail::view(variables), {}, cover, counts, flatzinc_cardinality_level(p),
+                                  where);
+    }
+    void
+    gecode_global_cardinality(Model& m, const Model::IntExprArgs& x, const IntArgs& cover, const IntArgs& low,
+                              const IntArgs& up, IntPropLevel p) {
+        const char* where = "gecode_global_cardinality(Model,bounds)";
+        const auto variables = ModelDetail::IntIdentity::extract(x, where);
+        record_open_cardinalities(m, ModelDetail::view(variables), {}, cover, low, up, flatzinc_cardinality_level(p),
+                                  where);
+    }
+    void
+    gecode_global_cardinality(Model& m, const Model::OptionalIntExprArgs& x, const IntArgs& cover,
+                              const Model::IntExprArgs& counts, IntPropLevel p) {
+        const char* where = "gecode_global_cardinality(Model,optional)";
+        const auto split = ModelDetail::parallel_presence(x, where);
+        record_open_cardinalities(m, ModelDetail::view(split.values), ModelDetail::view(split.presences), cover, counts,
+                                  flatzinc_cardinality_level(p), where);
+    }
+    void
+    gecode_global_cardinality(Model& m, const Model::OptionalIntExprArgs& x, const IntArgs& cover, const IntArgs& low,
+                              const IntArgs& up, IntPropLevel p) {
+        const char* where = "gecode_global_cardinality(Model,optional,bounds)";
+        const auto split = ModelDetail::parallel_presence(x, where);
+        record_open_cardinalities(m, ModelDetail::view(split.values), ModelDetail::view(split.presences), cover, low,
+                                  up, flatzinc_cardinality_level(p), where);
+    }
+
+    namespace {
         /// The width, bounds and values of a sequence over \a count variables.
         ModelDetail::Pool<int>
         sequence_data(std::size_t count, const IntSet& set, int q, int l, int u, const char* where) {
@@ -790,6 +891,12 @@ namespace Gecode {
         record_int_global(Access::store(m), ModelDetail::IntGlobalKind::PrecedeOptional,
                           ModelDetail::view(split.values), ModelDetail::view(split.presences),
                           std::span<const int>(c.begin(), static_cast<std::size_t>(c.size())), IntRef(), p, where);
+    }
+    void
+    seq_precede_chain(Model& m, const Model::IntExprArgs& x, IntPropLevel p) {
+        const char* where = "seq_precede_chain(Model)";
+        record_int_global(Access::store(m), ModelDetail::IntGlobalKind::SeqPrecedeChain,
+                          ModelDetail::view(ModelDetail::IntIdentity::extract(x, where)), {}, {}, IntRef(), p, where);
     }
 
 } // namespace Gecode

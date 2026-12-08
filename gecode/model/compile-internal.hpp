@@ -47,6 +47,7 @@ namespace Gecode::ModelDetail {
     /// bit of a slot is builtin_pass_bit(slot).
     enum BuiltinPass : std::size_t {
         PassGraphLegalization,
+        PassStaticSymmetryLegalization,
         PassSortByLegalization,
         PassAlternativeSpanLegalization,
         PassFlexibleUnaryLegalization,
@@ -57,6 +58,7 @@ namespace Gecode::ModelDetail {
         PassFloatNeuralLegalization,
         PassExpressionLegalization,
         PassReificationLegalization,
+        PassBooleanLegalization,
         PassBool2IntToChannel,
         PassIntegerArithmeticLegalization,
         PassSetGlobalLegalization,

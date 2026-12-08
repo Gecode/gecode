@@ -268,6 +268,23 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
+    struct RecordFamily<OperationKind::RawBoolClause> : EarlyFormFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.raw_clauses[index];
+            for (std::uint32_t i = 0; i < r.positive_count + r.negative_count; i++) {
+                auto& term = core.clause_terms[r.first + i];
+                if (!term.literal)
+                    d.boolean(term.value);
+            }
+            if (!r.control_literal)
+                d.boolean(r.control);
+        }
+    };
+
+    template <>
     struct RecordFamily<OperationKind::Clause> : ReplayableFamily {
         template <class StoreT, class Describer>
         forceinline static void
@@ -1002,6 +1019,17 @@ namespace Gecode::ModelDetail {
         }
     };
 
+    template <>
+    struct RecordFamily<OperationKind::Symmetry> : EarlyFormFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& symmetries = s.globals->symmetries;
+            auto& r = symmetries.records[index];
+            integer_span(d, symmetries.variables, r.variable_first, r.variable_count);
+        }
+    };
+
     /// Expression records are remapped by ExpressionRemapper.
     template <>
     struct RecordFamily<OperationKind::BoolExpression> : OpaqueFamily {};
@@ -1476,6 +1504,8 @@ namespace Gecode::ModelDetail {
             return std::forward<F>(f)(RecordFamily<K::BoolConnective>{});
         case K::BoolAggregate:
             return std::forward<F>(f)(RecordFamily<K::BoolAggregate>{});
+        case K::RawBoolClause:
+            return std::forward<F>(f)(RecordFamily<K::RawBoolClause>{});
         case K::Distinct:
             return std::forward<F>(f)(RecordFamily<K::Distinct>{});
         case K::Clause:
@@ -1550,6 +1580,8 @@ namespace Gecode::ModelDetail {
             return std::forward<F>(f)(RecordFamily<K::SpanScheduling>{});
         case K::Order:
             return std::forward<F>(f)(RecordFamily<K::Order>{});
+        case K::Symmetry:
+            return std::forward<F>(f)(RecordFamily<K::Symmetry>{});
         case K::CustomPropagator:
             return std::forward<F>(f)(RecordFamily<K::CustomPropagator>{});
         case K::CustomBrancher:

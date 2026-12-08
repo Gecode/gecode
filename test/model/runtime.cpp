@@ -35,6 +35,7 @@
 
 #include <gecode/model.hh>
 #include <gecode/model/driver.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 #include <gecode/driver.hh>
 
@@ -277,6 +278,89 @@ namespace Test::Model { namespace {
             return true;
         }
     } retained_var_arrays;
+#ifdef GECODE_HAS_FLOAT_VARS
+#ifdef GECODE_HAS_THREADS
+
+    class CompletionRoots : public Test::Base {
+        /// Whether DFS on \a compiled, stopped every \a slice nodes, finds a
+        /// solution that leaves \a hidden unassigned
+        static bool
+        solve(const CompiledModel& compiled, FloatRef hidden, unsigned int slice) {
+            Search::NodeStop stop(slice);
+            Search::Options options;
+            options.clone = false;
+            options.stop = &stop;
+            DFS<ModelSpace> engine(compiled.root().release(), options);
+            unsigned int interruptions = 0;
+            for (unsigned int i = 0; i < 64; i++) {
+                if (std::unique_ptr<ModelSpace> s{engine.next()})
+                    return interruptions > 0 && !s->var(hidden).assigned() && engine.statistics().node > 2;
+                if (engine.end_reason() != Search::EndReason::Limit)
+                    return false;
+                interruptions++;
+                // A stopped check restarts, so it needs a growing budget.
+                stop.limit(2 * stop.limit());
+            }
+            return false;
+        }
+
+    public:
+        CompletionRoots() : Base("Model::Runtime::Completion::ConcurrentRoots") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            auto hidden = model.float_var(0.0, 1.0);
+            flatzinc_completion_branch(model, {hidden}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            auto compiled = model.compile(ModelCompileLevel::Direct);
+            auto first = std::async(std::launch::async, [&] { return solve(compiled, hidden, 3); });
+            auto second = std::async(std::launch::async, [&] { return solve(compiled, hidden, 7); });
+            return first.get() && second.get();
+        }
+    } completion_roots;
+#endif
+
+    class CompletionPrune : public Test::Base {
+    public:
+        CompletionPrune() : Base("Model::Runtime::Completion::PrunePosting") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            auto cost = model.int_var(0, 3), extra = model.int_var(0, 2);
+            auto hidden = model.float_var(0.0, 1.0);
+            branch(model, {cost}, INT_VAR_NONE(), INT_VAL_MAX());
+            flatzinc_completion_branch(model, {hidden}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            ModelDependencies dependencies;
+            dependencies.integers = {cost, extra};
+            custom_objective(
+                model, dependencies,
+                [](ModelObjectivePruneContext& candidate, const ModelObjectiveReadContext& incumbent) {
+                    // Only pruning branches on the otherwise unbranched dependency.
+                    Space& home = candidate.home();
+                    rel(home, candidate.int_var(0), IRT_LT, incumbent.int_var(0).val());
+                    branch(home, candidate.int_var(1), INT_VAL_MIN());
+                },
+                [](const ModelObjectiveReadContext& candidate, const ModelObjectiveReadContext& incumbent) {
+                    const int left = candidate.int_var(0).val();
+                    const int right = incumbent.int_var(0).val();
+                    if (left < right)
+                        return SpaceComparison::Better;
+                    if (right < left)
+                        return SpaceComparison::Worse;
+                    return SpaceComparison::Equivalent;
+                });
+            auto compiled = model.compile(ModelCompileLevel::Direct);
+            auto root = compiled.root();
+            BAB<ModelSpace> search(root.get());
+            std::vector<int> costs;
+            while (std::unique_ptr<ModelSpace> s{search.next()}) {
+                if (!costs.empty() && !s->var(extra).assigned())
+                    return false;
+                costs.push_back(s->var(cost).val());
+            }
+            return costs == std::vector<int>({3, 2, 1, 0});
+        }
+    } completion_prune;
+#endif
 
     class DirectAffineOptimization : public Space {
         IntVarArray variables;
@@ -777,6 +861,96 @@ namespace Test::Model { namespace {
         }
     } restart_relax_selection;
 
+    /// A space that keeps only the variables that its output, its objective
+    /// and restart relaxation read
+    class OutputRetentionSpace : public ModelSpace {
+    public:
+        explicit OutputRetentionSpace(const CompiledModel& model) : ModelSpace(model, ModelLowering::Deferred) {
+            lower(model);
+            finish_output_retention();
+        }
+        // NOLINTNEXTLINE(modernize-use-equals-default): cloning constructor
+        OutputRetentionSpace(OutputRetentionSpace& other) : ModelSpace(other) {}
+        Gecode::Space*
+        copy() override {
+            return new OutputRetentionSpace(*this);
+        }
+        using ModelSpace::render;
+        using ModelSpace::restart_relaxation;
+    };
+
+    class OutputRetention : public Test::Base {
+    public:
+        OutputRetention() : Test::Base("Model::Runtime::OutputRetention") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            IntRef unread = model.int_var(0, 3);
+            IntRef x = model.int_var(0, 3);
+            IntRef kept = model.int_var(0, 3);
+            IntRef merged = model.int_var(0, 3);
+            IntRef shown = model.int_var(0, 3);
+            IntRef relaxed = model.int_var(0, 3);
+            const auto cells = model.int_vars(9, 0, 9);
+            const auto flags = model.bool_vars(2, 1, 1);
+            // Merging moves the variables declared after merged, and merging
+            // cells[2] leaves the grid below without a stride.
+            rel(model, kept == merged);
+            rel(model, cells[2] == merged);
+            for (int i : {0, 1, 3, 4, 6, 7})
+                rel(model, cells[i] == i + 1);
+            rel(model, unread == x + 1);
+            rel(model, shown == unread + 1);
+            branch(model, {x, unread, shown, relaxed}, INT_VAR_NONE(), INT_VAL_MIN());
+            restart_relax(model, {relaxed});
+            output_text(model, "x=");
+            output(model, x);
+            output_callback(model, "shown", {{shown}, {}},
+                            [](ModelOutputContext& context) { context.stream() << " shown=" << context.int_value(0); });
+            output_text(model, " grid=");
+            output(model, model.matrix(cells, 3, 3).slice(0, 2, 0, 3));
+            output_text(model, " flags=");
+            output(model, flags);
+            output(model, flags[1]);
+            const CompiledModel compiled = model.compile(ModelCompileLevel::Basic);
+            const auto segments = compiled.output_segments();
+            if (!check(compiled.report().aliases != 0, "aliasing moves the later variables") ||
+                !check(std::ranges::any_of(segments,
+                                           [](const ModelOutputSegment& segment) {
+                                               return segment.kind == ModelOutputKind::IntGrid && segment.stride == 0;
+                                           }),
+                       "the grid has explicit rows"))
+                return false;
+
+            const std::unique_ptr<ModelSpace> full_root = compiled.root();
+            DFS<ModelSpace> full_search(full_root.get());
+            const std::unique_ptr<ModelSpace> full(full_search.next());
+            const auto narrowed_root = std::make_unique<OutputRetentionSpace>(compiled);
+            DFS<OutputRetentionSpace> narrowed_search(narrowed_root.get());
+            const std::unique_ptr<OutputRetentionSpace> narrowed(narrowed_search.next());
+            if (!full || !narrowed)
+                return check(false, "both spaces have a solution");
+            const std::unique_ptr<OutputRetentionSpace> clone(narrowed->clone());
+            std::ostringstream full_text, narrowed_text, clone_text;
+            compiled.render(full_text, *full);
+            narrowed->render(narrowed_text);
+            clone->render(clone_text);
+            if (!check(full_text.str() == "x=0 shown=2 grid=1 2\n4 5\n7 8 flags=true truetrue" &&
+                           narrowed_text.str() == full_text.str() && clone_text.str() == full_text.str(),
+                       "a narrowed solution and its clone render as a full one"))
+                return false;
+            const IntVarArgs relaxation = clone->restart_relaxation();
+            if (!check(clone->var(x).val() == 0 && relaxation.size() == 1 &&
+                           relaxation[0].varimp() == clone->var(relaxed).varimp(),
+                       "output and relaxation variables stay readable"))
+                return false;
+            std::ostringstream rejected;
+            return check(throws<ModelInvalidHandle>([&] { (void)clone->var(unread); }),
+                         "a variable that nothing reads is dropped") &&
+                   check(throws<ModelInvalidHandle>([&] { compiled.render(rejected, *clone); }),
+                         "the artifact rejects a narrowed space");
+        }
+    } output_retention;
     /// Subclass lowering matches the roots of the compiled model
     class SpaceLowering : public Test::Base {
     public:
