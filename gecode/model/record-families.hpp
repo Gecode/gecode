@@ -1019,6 +1019,236 @@ namespace Gecode::ModelDetail {
     template <>
     struct RecordFamily<OperationKind::Trace> : OpaqueFamily {};
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    template <>
+    struct RecordFamily<OperationKind::FloatExpression> : OpaqueFamily {};
+
+    template <>
+    struct RecordFamily<OperationKind::FloatChannel> : ConstraintFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.floats->int_float_channels[index];
+            d.integer(r.integer);
+            d.floating(r.floating);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatBranch> : BranchFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& r = floats.branches[index];
+            float_span(d, floats.branch_variables, r.first, r.count);
+        }
+    };
+
+    /// Describe the reification of a float relation or linear record.
+    template <class Describer, class Reification>
+    forceinline void
+    describe_float_reification(Reification& r, Describer& d) {
+        d.scalar(r.form);
+        d.scalar(r.mode);
+        if (r.form == FloatControl::Variable)
+            d.boolean(r.control);
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::FloatRelation> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.floats->relations[index];
+            d.scalar(r.relation);
+            d.scalar(r.constant_right);
+            describe_float_reification(r.reification, d);
+            d.floating(r.left);
+            if (r.constant_right)
+                d.scalar(r.constant);
+            else
+                d.floating(r.right);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatLinear> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& r = floats.linears[index];
+            d.scalar(r.relation);
+            d.scalar(r.constant);
+            d.scalar(r.count);
+            describe_float_reification(r.reification, d);
+            for (std::uint32_t i = 0; i < r.count; i++) {
+                auto& term = floats.terms[r.first + i];
+                d.floating(term.variable);
+                d.scalar(term.coefficient);
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatArithmetic> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.floats->arithmetic[index];
+            d.scalar(r.opcode);
+            d.scalar(r.exponent);
+            d.scalar(r.base);
+            if (r.opcode == FloatArithmeticOpcode::Ite)
+                d.boolean(r.condition);
+            d.floating(r.x);
+            if (has_second_operand(r.opcode))
+                d.floating(r.y);
+            d.floating(r.result);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatArray> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& r = floats.arrays[index];
+            d.scalar(r.opcode);
+            d.scalar(r.count);
+            d.scalar(r.offset);
+            if (has_selector(r.opcode))
+                d.integer(r.selector);
+            d.floating(r.result);
+            if (has_constants(r.opcode))
+                d.scalars(floats.array_constants.data() + r.first, r.count);
+            else
+                float_span(d, floats.array_variables, r.first, r.count);
+            if (has_presences(r.opcode))
+                boolean_span(d, floats.array_presences, r.presence_first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatOrder> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& r = floats.orders[index];
+            d.scalar(r.opcode);
+            d.scalar(r.count);
+            d.scalar(r.second_count);
+            d.scalar(r.offset);
+            d.scalar(r.optional);
+            d.scalar(r.tiebreak);
+            d.scalar(r.weak);
+            float_span(d, floats.array_variables, r.first, r.count);
+            switch (r.opcode) {
+            case FloatOrderOpcode::LexLess:
+            case FloatOrderOpcode::LexLessEqual:
+            case FloatOrderOpcode::Sort:
+                float_span(d, floats.array_variables, r.second_first, r.second_count);
+                break;
+            case FloatOrderOpcode::ArgSort:
+                integer_span(d, floats.array_integers, r.second_first, r.second_count);
+                break;
+            case FloatOrderOpcode::Minimum:
+            case FloatOrderOpcode::Maximum:
+                d.floating(r.result);
+                break;
+            case FloatOrderOpcode::ArgMinimum:
+            case FloatOrderOpcode::ArgMaximum:
+                d.integer(r.result);
+                if (r.weak)
+                    d.boolean(r.result_presence);
+                break;
+            case FloatOrderOpcode::Increasing:
+            case FloatOrderOpcode::StrictIncreasing:
+            case FloatOrderOpcode::Decreasing:
+            case FloatOrderOpcode::StrictDecreasing:
+                break;
+            }
+            if (r.optional)
+                boolean_span(d, floats.array_presences, r.presence_first, r.count);
+        }
+    };
+
+    /// Piecewise, conditional and neural records are raw forms that
+    /// mandatory legalization removes.
+    template <>
+    struct RecordFamily<OperationKind::FloatPiecewise> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& q = floats.piecewise_records[index];
+            d.scalar(q.kind);
+            d.scalar(q.count);
+            d.floating(q.x);
+            d.floating(q.y);
+            const std::size_t width = q.kind == FloatPiecewiseKind::Continuous ? 2U : 4U;
+            d.scalars(floats.piecewise_values.data() + q.first, width * q.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatConditional> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& q = floats.conditional_records[index];
+            d.scalar(q.kind);
+            d.scalar(q.count);
+            const bool literal =
+                q.kind == FloatConditionalKind::Literal || q.kind == FloatConditionalKind::OptionalLiteral;
+            const bool optional =
+                q.kind == FloatConditionalKind::OptionalLiteral || q.kind == FloatConditionalKind::OptionalVariable;
+            d.floating(q.result);
+            if (optional)
+                d.boolean(q.result_presence);
+            else
+                d.scalar(q.result_presence);
+            for (std::uint32_t i = 0; i < q.count; i++) {
+                d.boolean(floats.conditional_controls[q.control_first + i]);
+                if (literal)
+                    d.scalar(floats.conditional_literals[q.branch_first + i]);
+                else
+                    d.floating(floats.conditional_branches[q.branch_first + i]);
+                if (q.kind == FloatConditionalKind::OptionalVariable)
+                    d.boolean(floats.conditional_presences[q.presence_first + i]);
+                else if (q.kind == FloatConditionalKind::OptionalLiteral)
+                    d.scalar(floats.conditional_presences[q.presence_first + i]);
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::FloatNeural> : KeyedFamily {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& floats = *s.floats;
+            auto& q = floats.neural_records[index];
+            d.scalar(q.input_count);
+            d.scalar(q.output_count);
+            d.scalar(q.node_count);
+            d.scalar(q.edge_count);
+            d.scalar(q.node_offset);
+            d.scalar(q.edge_offset);
+            d.scalar(q.activation);
+            const std::size_t variables = static_cast<std::size_t>(q.input_count) + q.output_count;
+            float_span(d, floats.neural_variables, q.variable_first, variables);
+            d.scalars(floats.neural_values.data() + q.value_first,
+                      3U * static_cast<std::size_t>(q.node_count) + q.edge_count);
+            d.scalars(floats.neural_ids.data() + q.id_first, variables + q.edge_count + q.node_count);
+        }
+    };
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     template <>
     struct RecordFamily<OperationKind::SetExpression> : OpaqueFamily {};
@@ -1238,6 +1468,10 @@ namespace Gecode::ModelDetail {
             return std::forward<F>(f)(RecordFamily<K::BoolExpression>{});
         case K::IntExpression:
             return std::forward<F>(f)(RecordFamily<K::IntExpression>{});
+#ifdef GECODE_HAS_FLOAT_VARS
+        case K::FloatExpression:
+            return std::forward<F>(f)(RecordFamily<K::FloatExpression>{});
+#endif
         case K::BoolConnective:
             return std::forward<F>(f)(RecordFamily<K::BoolConnective>{});
         case K::BoolAggregate:
@@ -1324,6 +1558,28 @@ namespace Gecode::ModelDetail {
             return std::forward<F>(f)(RecordFamily<K::BranchObject>{});
         case K::Trace:
             return std::forward<F>(f)(RecordFamily<K::Trace>{});
+#ifdef GECODE_HAS_FLOAT_VARS
+        case K::FloatRelation:
+            return std::forward<F>(f)(RecordFamily<K::FloatRelation>{});
+        case K::FloatLinear:
+            return std::forward<F>(f)(RecordFamily<K::FloatLinear>{});
+        case K::FloatArithmetic:
+            return std::forward<F>(f)(RecordFamily<K::FloatArithmetic>{});
+        case K::FloatArray:
+            return std::forward<F>(f)(RecordFamily<K::FloatArray>{});
+        case K::FloatOrder:
+            return std::forward<F>(f)(RecordFamily<K::FloatOrder>{});
+        case K::FloatPiecewise:
+            return std::forward<F>(f)(RecordFamily<K::FloatPiecewise>{});
+        case K::FloatConditional:
+            return std::forward<F>(f)(RecordFamily<K::FloatConditional>{});
+        case K::FloatNeural:
+            return std::forward<F>(f)(RecordFamily<K::FloatNeural>{});
+        case K::FloatChannel:
+            return std::forward<F>(f)(RecordFamily<K::FloatChannel>{});
+        case K::FloatBranch:
+            return std::forward<F>(f)(RecordFamily<K::FloatBranch>{});
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case K::Set:
             return std::forward<F>(f)(RecordFamily<K::Set>{});
@@ -1513,6 +1769,13 @@ namespace Gecode::ModelDetail {
             std::memcpy(&bits, &value, sizeof(bits));
             put(bits);
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        forceinline void
+        scalar(const FloatVal& value) {
+            scalar(value.min());
+            scalar(value.max());
+        }
+#endif
         template <class T>
         forceinline void
         scalars(const T* first, std::size_t count) {

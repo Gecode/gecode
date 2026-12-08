@@ -41,8 +41,8 @@
 // Helpers that more than one legalization source uses. The legalizers
 // themselves are declared in model-internal.hpp and defined by domain in
 // legalize-expr.cpp, legalize-bool.cpp, legalize-int.cpp,
-// legalize-set.cpp, legalize-scheduling.cpp and legalize-graph.cpp;
-// legalize.cpp defines the shared functions.
+// legalize-set.cpp, legalize-float.cpp, legalize-scheduling.cpp and
+// legalize-graph.cpp; legalize.cpp defines the shared functions.
 
 namespace Gecode::ModelDetail {
 
@@ -84,6 +84,10 @@ namespace Gecode::ModelDetail {
 
     /// Return the relation that holds exactly when \a relation does not.
     IntRelType complement(IntRelType relation);
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Return the relation that holds exactly when \a relation does not.
+    FloatRelType complement(FloatRelType relation);
+#endif
 
 } // namespace Gecode::ModelDetail
 

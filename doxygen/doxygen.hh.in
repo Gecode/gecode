@@ -248,6 +248,49 @@
  */
 
 /**
+ * \defgroup TaskModelModelFloat Float constraints
+ *
+ * Constraints over float model variables and their links to integer
+ * variables. Most of them mirror a native constraint of the same name in
+ * \ref TaskModelFloat. They exist when Gecode is built with float
+ * variables, and the transcendental functions only with MPFR as well.
+ *
+ * A float position takes a Model::FloatExpr, so that it accepts both a
+ * FloatRef and a FloatAux identity, and a float collection takes
+ * Model::FloatExprArgs. Integer and Boolean positions take Model::IntExpr
+ * and Model::BoolExpr in the same way. Unless a function says otherwise,
+ * these positions reject constants and compound expressions; expr() turns
+ * a compound expression into an Aux identity. A FloatVal or FloatValArgs
+ * position takes constants. As for native float constraints, no float
+ * posting takes a propagation level.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelFloatExpr Expressions and relations
+ *
+ * Factories that build float expressions and relations without posting,
+ * and the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatRel Relations, linear constraints, and channels
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatArith Arithmetic and conditional constraints
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatArray Element, order, and extrema
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
  * \defgroup TaskModelModelCompile Compilation
  * \ingroup TaskModelModel
  */

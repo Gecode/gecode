@@ -59,6 +59,9 @@ namespace Test::Model { namespace {
     public:
         IntVarArray x;
         BoolVarArray b;
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatVarArray f;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         SetVarArray s;
 #endif
@@ -66,6 +69,9 @@ namespace Test::Model { namespace {
         NativeSpace(NativeSpace& other) : Space(other) {
             x.update(*this, other.x);
             b.update(*this, other.b);
+#ifdef GECODE_HAS_FLOAT_VARS
+            f.update(*this, other.f);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             s.update(*this, other.s);
 #endif
@@ -142,6 +148,35 @@ namespace Test::Model { namespace {
             return same_trace(model_trace(model, ModelCompileLevel::Direct, model_out), native_out.str());
         }
     } int_traces;
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Float traces against native tracing.
+    class FloatTraces : public Test::Base {
+    public:
+        FloatTraces() : Test::Base("Model::Trace::Float") {}
+        bool
+        run() override {
+            std::ostringstream native_out;
+            StdFloatTracer native_tracer(native_out);
+            auto native = std::make_unique<NativeSpace>();
+            native->f = FloatVarArray(*native, 2, 0, 1);
+            trace(*native, native->f, variable_events, native_tracer);
+            rel(*native, native->f[0], FRT_GQ, native->f[1]);
+            rel(*native, native->f[0], FRT_LQ, 0.5);
+            (void)native->status();
+
+            std::ostringstream model_out;
+            StdFloatTracer tracer(model_out);
+            Gecode::Model model;
+            const auto f = model.float_vars(2, 0, 1);
+            trace(model, f, variable_events, tracer);
+            rel(model, f[0], FRT_GQ, f[1]);
+            rel(model, f[0], FRT_LQ, 0.5);
+            (void)model.compile(ModelCompileLevel::Direct).root()->status();
+            return same_trace(model_out.str(), native_out.str());
+        }
+    } float_traces;
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     /// Set traces against native tracing.

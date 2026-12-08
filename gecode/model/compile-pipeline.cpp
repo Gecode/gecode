@@ -89,11 +89,28 @@ namespace Gecode {
             needs_array_update_legalization(const Store&, const Operation& op) {
                 return op.kind == OperationKind::ArrayUpdate;
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            bool
+            needs_float_piecewise_legalization(const Store&, const Operation& op) {
+                return op.kind == OperationKind::FloatPiecewise || op.kind == OperationKind::FloatConditional;
+            }
+            bool
+            needs_float_neural_legalization(const Store&, const Operation& op) {
+                return op.kind == OperationKind::FloatNeural;
+            }
+#else
+            // Without float variables no operation needs the float legalizers.
+            constexpr std::nullptr_t needs_float_piecewise_legalization = nullptr;
+            constexpr std::nullptr_t needs_float_neural_legalization = nullptr;
+#endif
             bool
             needs_expression_legalization(const Store&, const Operation& op) {
                 switch (op.kind) {
                 case OperationKind::IntExpression:
                 case OperationKind::BoolExpression:
+#ifdef GECODE_HAS_FLOAT_VARS
+                case OperationKind::FloatExpression:
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 case OperationKind::SetExpression:
 #endif
@@ -215,6 +232,19 @@ namespace Gecode {
              [](PipelineRun& run) { legalize_packing(*run.owned); }},
             {"array-update-legalization", legalization, mandatory, Level::Direct, 0, needs_array_update_legalization,
              [](PipelineRun& run) { legalize_array_updates(*run.owned); }},
+            {"float-piecewise-legalization", legalization, mandatory, Level::Direct, 0,
+             needs_float_piecewise_legalization,
+             []([[maybe_unused]] PipelineRun& run) {
+#ifdef GECODE_HAS_FLOAT_VARS
+                 legalize_float_piecewise(*run.owned);
+#endif
+             }},
+            {"float-neural-legalization", legalization, mandatory, Level::Direct, 0, needs_float_neural_legalization,
+             []([[maybe_unused]] PipelineRun& run) {
+#ifdef GECODE_HAS_FLOAT_VARS
+                 legalize_float_neural(*run.owned);
+#endif
+             }},
             {"expression-legalization", legalization, mandatory, Level::Direct, 0, needs_expression_legalization,
              [](PipelineRun& run) { legalize_expressions(run.owned); }},
             {"reification-legalization", legalization, mandatory, Level::Direct, 0, needs_reification_legalization,

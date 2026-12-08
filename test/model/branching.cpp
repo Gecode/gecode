@@ -135,6 +135,19 @@ namespace Test::Model { namespace {
             return values.size() == 1U && values[0].size() == 2U && values[0].min() == 1 && values[0].max() == 2;
         }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Whether float branching over auxiliaries narrows them.
+        static bool
+        branches_floats() {
+            Gecode::Model model;
+            auto helpers = model.float_auxs(1, 0.0, 1.0);
+            FloatRef shown = model.float_var(0.0, 1.0);
+            rel(model, shown == helpers[0]);
+            branch(model, helpers, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MAX());
+            const auto solution = first_solution(model);
+            return solution && solution->values({shown})[0].min() > 0.5;
+        }
+#endif
         /// Whether every family rejects a compound entry without recording.
         static bool
         rejects_compound_entries() {
@@ -161,6 +174,15 @@ namespace Test::Model { namespace {
                        rejects<E>(model, [&] { branch(model, s | t, SET_VAL_MIN_INC()); }) &&
                        rejects<E>(model, [&] { assign(model, s & t, SET_ASSIGN_MIN_INC()); });
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRef f = model.float_var(0.0, 1.0);
+            FloatAux g = model.float_aux(0.0, 1.0);
+            rejected = rejected &&
+                       rejects<E>(model, [&] { branch(model, {f, g + f}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN()); }) &&
+                       rejects<E>(model, [&] { assign(model, {f, g * f}, FLOAT_VAR_NONE(), FLOAT_ASSIGN_MIN()); }) &&
+                       rejects<E>(model, [&] { branch(model, g + f, FLOAT_VAL_SPLIT_MIN()); }) &&
+                       rejects<E>(model, [&] { assign(model, g * f, FLOAT_ASSIGN_MIN()); });
+#endif
             return rejected;
         }
         /// Whether empty integer and Boolean collections record a branching
@@ -176,6 +198,10 @@ namespace Test::Model { namespace {
             branch(model, Gecode::Model::SetExprArgs(), SET_VAR_NONE(), SET_VAL_MIN_INC());
             assign(model, Gecode::Model::SetExprArgs(), SET_VAR_NONE(), SET_ASSIGN_MIN_INC());
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            branch(model, Gecode::Model::FloatExprArgs(), FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            assign(model, Gecode::Model::FloatExprArgs(), FLOAT_VAR_NONE(), FLOAT_ASSIGN_MIN());
+#endif
             return model.operation_count() == count + 3;
         }
 
@@ -188,6 +214,9 @@ namespace Test::Model { namespace {
                    check(branches_booleans(), "Boolean branch shapes") &&
 #ifdef GECODE_HAS_SET_VARS
                    check(branches_sets(), "set branch over auxiliaries") &&
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                   check(branches_floats(), "float branch over auxiliaries") &&
 #endif
                    check(rejects_compound_entries(), "compound branch entries") &&
                    check(records_empty_collections(), "empty branch collections");
@@ -594,6 +623,75 @@ namespace Test::Model { namespace {
         }
     };
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+
+    struct FloatSelectorFamily {
+        using Case = SelectorCase<FloatVarBranch, FloatValBranch, FloatVar>;
+        /// Return the float \a steps representable values above 1.
+        static double
+        above_one(int steps) {
+            double value = 1.0;
+            for (int i = 0; i < steps; i++)
+                value = std::nextafter(value, 2.0);
+            return value;
+        }
+        class Native : public Space {
+        public:
+            FloatVarArray x;
+            Native() : x(*this, 4) {
+                x[0] = FloatVar(*this, 1.0, above_one(12));
+                x[1] = FloatVar(*this, 1.0, above_one(4));
+                x[2] = FloatVar(*this, 1.0, above_one(8));
+                x[3] = FloatVar(*this, 1.0, above_one(6));
+                rel(*this, x[0], FRT_GQ, x[1]);
+                rel(*this, x[2], FRT_LQ, x[0]);
+                rel(*this, x[3], FRT_GQ, x[1]);
+            }
+            Native(Native& s) : Space(s) {
+                x.update(*this, s.x);
+            }
+            Space*
+            copy() override {
+                return new Native(*this);
+            }
+        };
+        static std::vector<FloatRef>
+        build(Gecode::Model& model) {
+            std::vector<FloatRef> x = {model.float_var(1.0, above_one(12)), model.float_var(1.0, above_one(4)),
+                                       model.float_var(1.0, above_one(8)), model.float_var(1.0, above_one(6))};
+            rel(model, x[0], FRT_GQ, x[1]);
+            rel(model, x[2], FRT_LQ, x[0]);
+            rel(model, x[3], FRT_GQ, x[1]);
+            return x;
+        }
+        static void
+        post(Native& home, const Case& c) {
+            post_selector_case(home, home.x.slice(0, 1, 2), home.x.slice(2, 1, 2), FloatVarArgs(home.x), c);
+        }
+        static void
+        post(Gecode::Model& model, const std::vector<FloatRef>& x, const Case& c) {
+            post_selector_case(model, first_half(x), second_half(x), x, c);
+        }
+        static void
+        write(std::ostream& out, const FloatVar& x) {
+            out << std::hexfloat << x.min() << ',' << x.max() << ' ';
+        }
+        static std::string
+        text(const Native& s) {
+            std::ostringstream out;
+            for (FloatVar v : s.x)
+                write(out, v);
+            return out.str();
+        }
+        static std::string
+        text(const ModelSpace& s, const std::vector<FloatRef>& x) {
+            std::ostringstream out;
+            for (FloatRef v : x)
+                write(out, s.var(v));
+            return out.str();
+        }
+    };
+#endif
 
     /**
      * Whether the Model branching of \a c searches as its native posting does,
@@ -777,6 +875,48 @@ namespace Test::Model { namespace {
         }
 
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        float_selectors() {
+            using Case = FloatSelectorFamily::Case;
+            const Rnd r(17);
+            const Case cases[] = {
+                {FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_RND(r), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_DEGREE_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_DEGREE_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_AFC_MIN(0.9), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_AFC_MAX(0.8), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_ACTION_MIN(0.9), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_ACTION_MAX(0.8), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_CHB_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_CHB_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_MIN_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_MIN_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_MAX_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_MAX_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_SIZE_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_DEGREE_SIZE_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_DEGREE_SIZE_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_AFC_SIZE_MIN(0.9), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_AFC_SIZE_MAX(0.8), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_ACTION_SIZE_MIN(0.9), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_ACTION_SIZE_MAX(0.8), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_CHB_SIZE_MIN(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_CHB_SIZE_MAX(), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_MAX()},
+                {FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_RND(r)},
+                {tiebreak(FLOAT_VAR_DEGREE_MAX(), FLOAT_VAR_CHB_MIN(), FLOAT_VAR_MAX_MIN()), FLOAT_VAL_SPLIT_MAX()},
+                {tiebreak(FLOAT_VAR_ACTION_SIZE_MAX(0.9), FLOAT_VAR_AFC_MIN(0.8), FLOAT_VAR_SIZE_MAX(),
+                          FLOAT_VAR_RND(r)),
+                 FLOAT_VAL_SPLIT_RND(r)},
+                {FLOAT_VAR_RND(r), FLOAT_VAL_SPLIT_RND(r), true},
+            };
+            return same_selector_searches<FloatSelectorFamily>(cases, "float");
+        }
+
+#endif
 
         /// Selectors with a prebuilt object stay unsupported.
         static bool
@@ -799,6 +939,10 @@ namespace Test::Model { namespace {
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             if (!set_selectors())
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!float_selectors())
                 return false;
 #endif
             return true;
@@ -996,6 +1140,34 @@ namespace Test::Model { namespace {
         out << 's' << i << (a == 0 ? " has " : " lacks ") << n;
     }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+
+    double
+    float_merit(const Space&, FloatVar x, int) {
+        return x.size();
+    }
+
+    FloatNumBranch
+    float_value(const Space&, FloatVar x, int i) {
+        return {x.med(), i % 2 == 0};
+    }
+
+    void
+    float_commit(Space& home, unsigned int a, FloatVar x, int, FloatNumBranch nl) {
+        rel(home, x, (a == 0) == nl.l ? FRT_LQ : FRT_GQ, nl.n);
+    }
+
+    bool
+    float_filter(const Space&, FloatVar, int i) {
+        return i != 1;
+    }
+
+    void
+    float_print(const Space&, const Brancher&, unsigned int a, FloatVar, int i, const FloatNumBranch& n,
+                std::ostream& out) {
+        out << 'f' << i << (a == 0 ? " first " : " second ") << std::hexfloat << n.n;
+    }
+#endif
 
     /// Integers and Booleans that a branch plan replaces as a whole.
     struct PlanFamily {
@@ -1183,6 +1355,25 @@ namespace Test::Model { namespace {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        float_functions() {
+            using Case = FloatSelectorFamily::Case;
+            const Case cases[] = {
+                {FLOAT_VAR_MERIT_MAX(float_merit), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_MERIT_MIN(float_merit, half_limit), FLOAT_VAL_SPLIT_MIN()},
+                {tiebreak(FLOAT_VAR_SIZE_MIN(half_limit), FLOAT_VAR_AFC_MAX(0.9, half_limit)), FLOAT_VAL_SPLIT_MAX()},
+                {FLOAT_VAR_NONE(), FLOAT_VAL(float_value)},
+                {FLOAT_VAR_NONE(), FLOAT_VAL(float_value, float_commit)},
+                {FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_MIN(), false, float_filter},
+                {FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_MIN(), false, nullptr, float_print},
+                {FLOAT_VAR_MERIT_MIN(float_merit), FLOAT_VAL(float_value, float_commit), true, float_filter,
+                 float_print},
+            };
+            return same_function_trees<FloatSelectorFamily>(cases, "float");
+        }
+#endif
+
         /// Branch on the first three variables of \a home by the last one.
         static void
         post_copy_source(IntSelectorFamily::Native& home) {
@@ -1349,6 +1540,10 @@ namespace Test::Model { namespace {
             if (!set_functions())
                 return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!float_functions())
+                return false;
+#endif
             return true;
         }
     } branch_function_parity;
@@ -1469,6 +1664,45 @@ namespace Test::Model { namespace {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        float_forms() {
+            return check(same_posting_tree<FloatSelectorFamily>(
+                             [](auto& home, const auto& x) { assign(home, x, FLOAT_VAR_NONE(), FLOAT_ASSIGN_MIN()); }),
+                         "float assign") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, tiebreak(FLOAT_VAR_SIZE_MAX(), FLOAT_VAR_DEGREE_MAX()),
+                                    FLOAT_ASSIGN_MAX());
+                         }),
+                         "float assign with a tiebreak") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, FLOAT_VAR_RND(Rnd(5)), FLOAT_ASSIGN_RND(Rnd(7)));
+                         }),
+                         "float assign with generators") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, FLOAT_VAR_MERIT_MIN(float_merit), FLOAT_ASSIGN(float_value, float_commit),
+                                    float_filter, float_print);
+                         }),
+                         "float assign with functions") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             branch(home, x[1], FLOAT_VAL_SPLIT_MAX(), float_print);
+                             branch(home, x, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+                         }),
+                         "float branch over one variable") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x[0], FLOAT_ASSIGN_MAX(), float_print);
+                             branch(home, x, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+                         }),
+                         "float assign of one variable") &&
+                   check(same_posting_tree<FloatSelectorFamily>([](auto& home, const auto& x) {
+                             branch(home, x[2], FLOAT_VAL(float_value, float_commit));
+                             assign(home, x[3], FLOAT_ASSIGN(float_value, float_commit));
+                             branch(home, x, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MAX());
+                         }),
+                         "float forms over one variable with functions");
+        }
+#endif
+
         /// Assignments reject a value selector without its function, and a
         /// branch plan rejects a Boolean assignment.
         static bool
@@ -1483,6 +1717,11 @@ namespace Test::Model { namespace {
             const SetRef s = model.set_var(IntSet::empty, IntSet(0, 1));
             rejected = rejected && rejects_selector([&] { assign(model, s, SET_ASSIGN(nullptr)); },
                                                     "set assignment value selector without a value function");
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatRef f = model.float_var(0.0, 1.0);
+            rejected = rejected && rejects_selector([&] { assign(model, f, FLOAT_ASSIGN(nullptr)); },
+                                                    "float assignment value selector without a value function");
 #endif
             if (!rejected || model.operation_count() != 0)
                 return false;
@@ -1508,6 +1747,10 @@ namespace Test::Model { namespace {
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             if (!set_forms())
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!float_forms())
                 return false;
 #endif
             return true;
@@ -2579,6 +2822,20 @@ namespace Test::Model { namespace {
         return sv;
     }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+
+    /// Return float solution values storing \a values.
+    FloatSolutionValues
+    float_solution_values(std::initializer_list<double> values) {
+        ValueSpace home;
+        FloatVarArgs x;
+        for (double v : values)
+            x << FloatVar(home, v, v);
+        FloatSolutionValues sv(x.size());
+        sv.update(x);
+        return sv;
+    }
+#endif
 
     /// Return the node count of DFS over the native posting of \a c.
     template <class Family>
@@ -2779,6 +3036,23 @@ namespace Test::Model { namespace {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        float_selectors() {
+            using Case = FloatSelectorFamily::Case;
+            const Rnd r(17);
+            const FloatSolutionValues sv =
+                float_solution_values({FloatSelectorFamily::above_one(10), FloatSelectorFamily::above_one(1),
+                                       FloatSelectorFamily::above_one(7)});
+            const Case cases[] = {
+                {FLOAT_VAR_LAST_CONFLICT(2, FLOAT_VAR_SIZE_MIN()), FLOAT_VAL_SPLIT_MIN()},
+                {FLOAT_VAR_NONE(), FLOAT_VAL_SOLUTION(sv, FLOAT_VAL_SPLIT_MIN())},
+                {FLOAT_VAR_NONE(), FLOAT_VAL_SOLUTION(sv, FLOAT_VAL_SPLIT_RND(r))},
+            };
+            return same_selector_searches<FloatSelectorFamily>(cases, "float last-conflict or solution");
+        }
+#endif
+
         /// A declared merit object composes with last-conflict selection.
         static bool
         declared_merit() {
@@ -2938,6 +3212,24 @@ namespace Test::Model { namespace {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        float_rejects() {
+            Gecode::Model model;
+            const auto f = model.float_vars(2, 0.0, 1.0);
+            const FloatVarBranch lc = FLOAT_VAR_LAST_CONFLICT(2, FLOAT_VAR_SIZE_MIN());
+            return rejects_symmetry<UnsupportedLastConflict>(model, "float assignment",
+                                                             [&] { assign(model, f, lc, FLOAT_ASSIGN_MIN()); }) &&
+                   rejects_symmetry<UnsupportedLastConflict>(
+                       model, "empty float assignment",
+                       [&] { assign(model, Gecode::Model::FloatExprArgs(), lc, FLOAT_ASSIGN_MIN()); }) &&
+                   rejects_symmetry<UnsupportedLastConflict>(model, "empty float tiebreak", [&] {
+                       branch(model, Gecode::Model::FloatExprArgs(), tiebreak(FLOAT_VAR_DEGREE_MAX(), lc),
+                              FLOAT_VAL_SPLIT_MIN());
+                   });
+        }
+#endif
+
     public:
         BranchLastConflictSolution() : Test::Base("Model::Runtime::Branching::LastConflictSolution") {}
         bool
@@ -2947,6 +3239,10 @@ namespace Test::Model { namespace {
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             if (!set_selectors() || !set_rejects())
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!float_selectors() || !float_rejects())
                 return false;
 #endif
             return true;
@@ -3033,6 +3329,21 @@ namespace Test::Model { namespace {
                        rejects_symmetry<Set::UnknownBranching>(model, "set assignment", [&] {
                            assign(model, s, SET_VAR_NONE(), unknown_selector<SetAssign>(128));
                        });
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const auto f = model.float_vars(2, 0.0, 1.0);
+            const Gecode::Model::FloatExprArgs no_floats;
+            rejected =
+                rejected &&
+                rejects_symmetry<Float::UnknownBranching>(
+                    model, "float variable",
+                    [&] { branch(model, no_floats, unknown_selector<FloatVarBranch>(256), FLOAT_VAL_SPLIT_MIN()); }) &&
+                rejects_symmetry<Float::UnknownBranching>(
+                    model, "float value",
+                    [&] { branch(model, f, FLOAT_VAR_NONE(), unknown_selector<FloatValBranch>(128)); }) &&
+                rejects_symmetry<Float::UnknownBranching>(model, "float assignment", [&] {
+                    assign(model, f, FLOAT_VAR_NONE(), unknown_selector<FloatAssign>(128));
+                });
 #endif
             return rejected;
         }
