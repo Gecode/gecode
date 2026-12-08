@@ -121,6 +121,12 @@ namespace Gecode {
         identity(const Model::BoolExpr& x, const char* where) {
             return ModelDetail::BoolIdentity::extract(x, where).id();
         }
+#ifdef GECODE_HAS_SET_VARS
+        std::uint64_t
+        identity(const Model::SetExpr& x, const char* where) {
+            return ModelDetail::SetIdentity::extract(x, where).id();
+        }
+#endif
 
         /**
          * Return the symmetry of \a kind over the handle ids \a ids of
@@ -245,6 +251,11 @@ namespace Gecode {
             case ModelVariableType::Boolean:
                 validate_bool(s, id, where);
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case ModelVariableType::Set:
+                validate_set(s, id, where);
+                break;
+#endif
             default:
                 GECODE_NEVER;
             }
@@ -347,6 +358,12 @@ namespace Gecode {
         local_index(const Model::BoolExpr& x) noexcept {
             return ModelDetail::handle_index(x.id());
         }
+#ifdef GECODE_HAS_SET_VARS
+        std::uint32_t
+        local_index(const Model::SetExpr& x) noexcept {
+            return ModelDetail::handle_index(x.id());
+        }
+#endif
 
         /// Resolve \a symmetries against a branching of \a family over the validated identities \a variables.
         template <class Args>
@@ -382,6 +399,13 @@ namespace Gecode {
                                   const ModelSymmetries& symmetries, const char* where) {
             return resolve(s, ModelVariableType::Boolean, variables, symmetries, where);
         }
+#ifdef GECODE_HAS_SET_VARS
+        std::shared_ptr<const BranchSymmetries>
+        resolve_branch_symmetries(const Store& s, const Model::SetExprArgs& variables,
+                                  const ModelSymmetries& symmetries, const char* where) {
+            return resolve(s, ModelVariableType::Set, variables, symmetries, where);
+        }
+#endif
     } // namespace ModelDetail::Posting
 
     ModelSymmetryHandle::ModelSymmetryHandle(std::shared_ptr<const ModelDetail::SymmetrySpec> spec) noexcept
@@ -477,6 +501,41 @@ namespace Gecode {
     diagonal_reflect(const Model::BoolRefMatrix& m) {
         return diagonal_reflect_of(m, ModelVariableType::Boolean, "diagonal_reflect(Model)");
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    ModelSymmetryHandle
+    variable_symmetry(const Model::SetExprArgs& x) {
+        const char* where = "variable_symmetry(Model,set)";
+        return variable_spec(SpecKind::Variables, ModelVariableType::Set, identities(x, where), 0, where);
+    }
+
+    ModelSymmetryHandle
+    variable_sequence_symmetry(const Model::SetExprArgs& x, int ss) {
+        const char* where = "variable_sequence_symmetry(Model,set)";
+        return variable_spec(SpecKind::VariableSequences, ModelVariableType::Set, identities(x, where), ss, where);
+    }
+
+    ModelSymmetryHandle
+    rows_interchange(const Model::SetRefMatrix& m) {
+        return rows_interchange_of(m, ModelVariableType::Set, "rows_interchange(Model)");
+    }
+    ModelSymmetryHandle
+    columns_interchange(const Model::SetRefMatrix& m) {
+        return columns_interchange_of(m, ModelVariableType::Set, "columns_interchange(Model)");
+    }
+    ModelSymmetryHandle
+    rows_reflect(const Model::SetRefMatrix& m) {
+        return rows_reflect_of(m, ModelVariableType::Set, "rows_reflect(Model)");
+    }
+    ModelSymmetryHandle
+    columns_reflect(const Model::SetRefMatrix& m) {
+        return columns_reflect_of(m, ModelVariableType::Set, "columns_reflect(Model)");
+    }
+    ModelSymmetryHandle
+    diagonal_reflect(const Model::SetRefMatrix& m) {
+        return diagonal_reflect_of(m, ModelVariableType::Set, "diagonal_reflect(Model)");
+    }
+#endif
 
 } // namespace Gecode
 

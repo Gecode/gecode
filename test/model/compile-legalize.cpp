@@ -679,6 +679,9 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             std::vector<IntRef> ints;
             std::vector<BoolRef> bools;
+#ifdef GECODE_HAS_SET_VARS
+            std::vector<SetRef> sets;
+#endif
             explicit RefOnlyShape(const char* legalizer0) : legalizer(legalizer0) {}
             IntRef
             int_var(int min, int max) {
@@ -690,6 +693,13 @@ namespace Test::Model { namespace {
                 bools.push_back(model.bool_var());
                 return bools.back();
             }
+#ifdef GECODE_HAS_SET_VARS
+            SetRef
+            set_var(const IntSet& lub) {
+                sets.push_back(model.set_var(IntSet::empty, lub));
+                return sets.back();
+            }
+#endif
         };
 
         static RefOnlyShape
@@ -735,6 +745,15 @@ namespace Test::Model { namespace {
             count(shape.model, {x, x}, IntArgs({Int::Limits::min, -9}), IRT_EQ, n);
             return shape;
         }
+#ifdef GECODE_HAS_SET_VARS
+        static RefOnlyShape
+        set_global_shape() {
+            RefOnlyShape shape("set-global");
+            const SetRef s0 = shape.set_var(IntSet(1, 3)), s1 = shape.set_var(IntSet(1, 3));
+            count(shape.model, {s0, s1}, IntSet(1, 2), IRT_EQ, 1);
+            return shape;
+        }
+#endif
         static RefOnlyShape
         optional_cumulatives_shape() {
             RefOnlyShape shape("optional-cumulatives");
@@ -798,6 +817,9 @@ namespace Test::Model { namespace {
         static std::size_t
         compiled_variables(const CompiledModel& compiled) {
             std::size_t n = compiled.int_var_count() + compiled.bool_var_count();
+#ifdef GECODE_HAS_SET_VARS
+            n += compiled.set_var_count();
+#endif
             return n;
         }
         /// Return the number of variables that \a root keeps
@@ -805,6 +827,9 @@ namespace Test::Model { namespace {
         retained_variables(const ModelSpace& root) {
             std::size_t n = static_cast<std::size_t>(Inspector::retained_ints(root).size()) +
                             static_cast<std::size_t>(Inspector::retained_bools(root).size());
+#ifdef GECODE_HAS_SET_VARS
+            n += static_cast<std::size_t>(Inspector::retained_sets(root).size());
+#endif
             return n;
         }
         /// Whether the root of \a shape compiled at \a level retains only its
@@ -816,6 +841,9 @@ namespace Test::Model { namespace {
             const std::string where = std::string(shape.legalizer) + " at O" + std::to_string(static_cast<int>(level));
             bool user_slots = holds_only(*root, Inspector::retained_ints(*root), shape.ints) &&
                               holds_only(*root, Inspector::retained_bools(*root), shape.bools);
+#ifdef GECODE_HAS_SET_VARS
+            user_slots = user_slots && holds_only(*root, Inspector::retained_sets(*root), shape.sets);
+#endif
             return check(user_slots, (where + ": every retained slot holds a user Ref").c_str()) &&
                    check(compiled_variables(compiled) > retained_variables(*root),
                          (where + ": the legalizer creates variables").c_str());
@@ -831,6 +859,9 @@ namespace Test::Model { namespace {
                                     span_shape,
                                     count_global_shape,
                                     count_matches_shape,
+#ifdef GECODE_HAS_SET_VARS
+                                    set_global_shape,
+#endif
                                     optional_cumulatives_shape,
                                     compact_cumulative_shape,
                                     packing_shape,

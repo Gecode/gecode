@@ -188,7 +188,15 @@ namespace Test::Model { namespace {
         run() override {
             Gecode::Model model;
             auto x = model.bool_vars(2);
-            return rejects<Int::UnknownRelation>(model, [&] { rel(model, x, IRT_EQ); });
+            const bool rejected = rejects<Int::UnknownRelation>(model, [&] { rel(model, x, IRT_EQ); });
+#ifdef GECODE_HAS_SET_VARS
+            auto a = model.set_var(IntSet(1, 1), IntSet(1, 1));
+            auto b = model.set_var(IntSet(2, 2), IntSet(2, 2));
+            return rejected && rejects<Set::UnknownRelation>(
+                                   model, [&] { rel(model, Gecode::Model::SetExprArgs{a, b}, SRT_DISJOINT); });
+#else
+            return rejected;
+#endif
         }
     } native_relation_forms;
 
