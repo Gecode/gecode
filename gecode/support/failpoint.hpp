@@ -56,6 +56,8 @@ namespace Gecode::Support::FailPoint {
         SpaceDisposeNoticeArray,
         SpaceDisposalArray,
         MiniModel,
+        ModelConstruction,
+        ModelCompilation,
         ThreadLaunch
     };
 

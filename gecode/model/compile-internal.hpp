@@ -1,0 +1,168 @@
+/*
+ *  Main author:
+ *     Mikael Zayenz Lagerkvist <lagerkvist@gecode.dev>
+ *
+ *  Copyright:
+ *     Mikael Zayenz Lagerkvist, 2026
+ *
+ *  This file is part of Gecode, the generic constraint
+ *  development environment.
+ *
+ *  Permission is hereby granted, free of charge, to any person obtaining
+ *  a copy of this software and associated documentation files (the
+ *  "Software"), to deal in the Software without restriction, including
+ *  without limitation the rights to use, copy, modify, merge, publish,
+ *  distribute, sublicense, and/or sell copies of the Software, and to
+ *  permit persons to whom the Software is furnished to do so, subject to
+ *  the following conditions:
+ *
+ *  The above copyright notice and this permission notice shall be
+ *  included in all copies or substantial portions of the Software.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ *  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ *  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ *  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+#ifndef GECODE_MODEL_COMPILE_INTERNAL_HPP
+#define GECODE_MODEL_COMPILE_INTERNAL_HPP
+
+#include <gecode/model/passes-internal.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+// Declarations that the compilation sources share: the built-in pass
+// registry (compile-pipeline.cpp), record validation
+// (compile-validation.cpp) and the pipeline run (compile.cpp).
+
+namespace Gecode::ModelDetail {
+
+    /// Pipeline slot of each built-in pass, in execution order. The pass mask
+    /// bit of a slot is builtin_pass_bit(slot).
+    enum BuiltinPass : std::size_t {
+        PassGraphLegalization,
+        PassSortByLegalization,
+        PassAlternativeSpanLegalization,
+        PassFlexibleUnaryLegalization,
+        PassOptionalCumulativesLegalization,
+        PassPackingLegalization,
+        PassArrayUpdateLegalization,
+        PassExpressionLegalization,
+        PassReificationLegalization,
+        PassBool2IntToChannel,
+        PassIntegerArithmeticLegalization,
+        PassCountGlobalLegalization,
+        PassCountMatchesLegalization,
+        PassNetworkFlowLegalization,
+        PassRegularToDfa,
+        PassCompactCumulativeLegalization,
+        PassNormalization,
+        PassAliasing,
+        PassLiveness,
+        PassCse,
+        PassLoweringPreparation,
+        BuiltinPassCount
+    };
+
+    /// Compilation stage of a built-in pass. Stages run in this order.
+    enum class PassStage {
+        /// Rewrites high-level records into the Basic record vocabulary.
+        Legalization,
+        /// Normalization, aliasing, liveness and CSE; adjacent ones run fused.
+        Basic,
+        /// Prepares the optimized store for lowering.
+        Preparation
+    };
+
+    /// Whether a built-in pass may be disabled.
+    enum class PassRole {
+        /// Always runs.
+        Mandatory,
+        /// Selected by its preset or by name.
+        Optional
+    };
+
+    /// State that the built-in runs of one compilation share.
+    struct PipelineRun {
+        /// Basic stages selected since the last flush.
+        struct BasicSpan {
+            /// Name of the span's first pass; null when no span is pending.
+            const char* first = nullptr;
+            ModelDetail::BasicStageOptions stages;
+        };
+
+        std::unique_ptr<ModelDetail::Store>& owned;
+        ModelDetail::HandleMap& handles;
+        ModelCompileReport& report;
+        /// What the run derives for the artifact beside the records.
+        ModelDetail::ArtifactState& artifact;
+        const ModelCompileOptions& options;
+        /// Pass mask of the selected built-ins.
+        const std::uint64_t selected;
+        /// Whether lowering-preparation has run, even when it built no payloads.
+        bool payloads_prepared = false;
+        /// Whether handles.origins ends with the store's own origin range.
+        bool own_origin_captured = false;
+        BasicSpan pending_basic;
+
+        PipelineRun(std::unique_ptr<ModelDetail::Store>& owned0, ModelDetail::HandleMap& handles0,
+                    ModelCompileReport& report0, ModelDetail::ArtifactState& artifact0,
+                    const ModelCompileOptions& options0, std::uint64_t selected0)
+            : owned(owned0), handles(handles0), report(report0), artifact(artifact0), options(options0),
+              selected(selected0) {}
+
+        /// Capture the store's own origin range, or extend it to current sizes.
+        void capture_own_origin();
+        /// Run the Basic \a stages now and clear pending payload cleanup.
+        void execute_basic(ModelDetail::BasicStageOptions stages);
+        /// Close the legalization stage before its first later slot.
+        void finish_legalization();
+        /// Run built-in \a pass. A Basic pass joins the pending span.
+        void run_builtin(BuiltinPass pass);
+        /// Run the pending Basic span, if any.
+        void flush_basic();
+    };
+
+    using PassNeed = bool (*)(const Store&, const Operation&);
+
+    struct PassDefinition {
+        const char* name;
+        PassStage stage;
+        PassRole role;
+        /// First preset that selects the pass; presets nest.
+        ModelCompileLevel preset;
+        /// Pass mask of the passes this pass requires.
+        std::uint64_t requirements;
+        /// Whether an operation still needs this pass; null when it owns none.
+        PassNeed needs;
+        void (*run)(PipelineRun&);
+    };
+
+    /// The built-in pass registry, indexed by slot.
+    extern const PassDefinition builtin_passes[];
+
+    /// One past the last slot of \a stage.
+    std::size_t stage_end(PassStage stage);
+    /// Return the names of the passes of pass \a mask, in order.
+    Pool<std::string> enabled_pass_names(std::uint64_t mask);
+
+    /// Whether [first, first + count) lies within a sequence of \a size elements.
+    constexpr bool
+    valid_span(std::uint64_t first, std::uint64_t count, std::size_t size) noexcept {
+        return first <= size && count <= size - first;
+    }
+
+    /// Check that the linear rows of \a s are normalized after pass \a key.
+    void validate_normalized(const Store& s, const std::string& key);
+
+} // namespace Gecode::ModelDetail
+
+#endif
+
+// STATISTICS: model-any
