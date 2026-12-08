@@ -119,6 +119,12 @@ namespace Gecode {
      */
     enum class ModelBoolAggregateOpcode : unsigned char { And, Or, Xor, AndImp, OrImp, XorImp };
 
+    /**
+     * How a ModelRawClauseRecord holds: Direct holds its disjunction, Reif
+     * makes its control equal to it, and Imp makes the control imply it.
+     */
+    enum class ModelRawClauseOpcode : unsigned char { Direct, Reif, Imp };
+
     /// The operation of a ModelOpenIntListRecord.
     enum class ModelOpenIntListUse : unsigned char {
         Distinct,    ///< distinct over the list

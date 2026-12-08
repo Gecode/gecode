@@ -116,9 +116,13 @@ jobs:
         -DGECODE_ENABLE_EXAMPLES=ON -DGECODE_REGENERATE_VARIMP=ON
 
     # clang-tidy parses sources, so only the generated headers are built.
-    - name: Generate variable headers
+    # clang-tidy parses sources, so only generated files are built: the
+    # variable headers and the moc file that a FlatZinc test plugin includes.
+    - name: Generate variable headers and moc files
       shell: bash
-      run: cmake --build build/lint --target gecode-varimp-gen
+      run: >
+        cmake --build build/lint --target gecode-varimp-gen
+        gecode-flatzinc-incompatible-plugin_autogen
 
     - name: Lint every source
       shell: bash

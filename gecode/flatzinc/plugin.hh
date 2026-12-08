@@ -33,12 +33,38 @@
 #ifndef GECODE_FLATZINC_PLUGIN_HH
 #define GECODE_FLATZINC_PLUGIN_HH
 
+#include <gecode/int.hh>
+#include <gecode/flatzinc/ast.hh>
+#ifdef GECODE_HAS_SET_VARS
+#include <gecode/set.hh>
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+#include <gecode/float.hh>
+#endif
+
 #ifdef GECODE_HAS_QT
-#include <QtCore>
-#include <QPluginLoader>
-#include <QLibrary>
+#include <QtPlugin>
 
 namespace Gecode::FlatZinc {
+    /**
+     * \brief Native variables borrowed during plugin posting
+     *
+     * Variable indexes in the call address these compact arrays, not FlatZinc
+     * declaration tables. Repeated references share a slot; aliases can occupy
+     * separate slots referring to the same native variable.
+     */
+    struct BranchContext {
+        Space& home;
+        const IntVarArgs& ints;
+        const BoolVarArgs& bools;
+#ifdef GECODE_HAS_SET_VARS
+        const SetVarArgs& sets;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        const FloatVarArgs& floats;
+#endif
+    };
+
     /**
      * \brief Interface for branch plugins
      *
@@ -53,10 +79,19 @@ namespace Gecode::FlatZinc {
      *
      * This will load the plugin called mybranch and invoke its branch
      * method with the arguments encoded in an AST.
+     * The context, its arrays, and the mutable call are borrowed only for this
+     * synchronous invocation. Do not retain them. Posted actors must own their
+     * NORMAL_VALUES native state. Each invocation receives a private call copy.
+     * Plugin instances can be called concurrently; implementations must protect
+     * any shared mutable external state. Module code stays loaded for actors
+     * and callbacks used by search and native cloning.
      *
-     * The plugin mybranch must reside in a file called mybranch.dll
-     * on Windows, libmybranch.dylib on Mac OS and libmybranch.so on
-     * Linux systems.
+     * Gecode 7 uses interface version 2.0. Plugins post on the Model route's
+     * native space through the context, and the call's variable indexes
+     * address its compact arrays. Rebuild older plugins against this header.
+     *
+     * Qt resolves the plugin name using its library naming and search-path
+     * conventions. Programmatic AST callers may supply an absolute module path.
      *
      * An example plugin can be found in the Gecode source tree under
      * gecode/flatzinc/exampleplugin.
@@ -67,10 +102,10 @@ namespace Gecode::FlatZinc {
         /// Destructor
         virtual ~BranchPlugin() = default;
         /// The custom branch method that this plugin provides
-        virtual void branch(Gecode::FlatZinc::FlatZincSpace& s, Gecode::FlatZinc::AST::Call* c) = 0;
+        virtual void branch(BranchContext& context, AST::Call* call) = 0;
     };
 } // namespace Gecode::FlatZinc
-Q_DECLARE_INTERFACE(Gecode::FlatZinc::BranchPlugin, "org.gecode.FlatZinc.BranchPlugin/1.0");
+Q_DECLARE_INTERFACE(Gecode::FlatZinc::BranchPlugin, "org.gecode.FlatZinc.BranchPlugin/2.0");
 #endif
 
 #endif

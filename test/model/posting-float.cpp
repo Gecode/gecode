@@ -37,6 +37,7 @@
 #ifdef GECODE_HAS_FLOAT_VARS
 
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -72,7 +73,7 @@ namespace Test::Model { namespace {
                 FloatRef observed = model.float_var(5, 5);
                 IntAux index = model.int_aux(0, 0);
                 BoolAux enabled = model.bool_aux(1, 1);
-                linear(model, FloatValArgs{1.0, 1.0, -1.0}, {ancestral, helper, observed}, FRT_EQ, FloatVal(0));
+                flatzinc_float_plus(model, ancestral, helper, observed);
                 std::vector<Gecode::Model::FloatExpr> mixed{ancestral, helper, kept};
                 linear(model, FloatValArgs{1.0, 1.0, 1.0}, mixed, FRT_EQ, FloatVal(8));
                 member(model, mixed, helper);
@@ -546,9 +547,7 @@ namespace Test::Model { namespace {
             }
             Gecode::Model m, foreign;
             auto a = m.float_var(1, 1), z = m.float_var(2, 2), b = foreign.float_var(1, 1);
-            return rejects<ModelInvalidHandle>(
-                       m, [&] { linear(m, FloatValArgs{1.0, 1.0, -1.0}, {a, b, z}, FRT_EQ, FloatVal(0)); }) &&
-                   m.operation_count() == 0;
+            return rejects<ModelInvalidHandle>(m, [&] { flatzinc_float_plus(m, a, b, z); }) && m.operation_count() == 0;
         }
     } float_arithmetic_compilation;
 

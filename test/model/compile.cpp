@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -315,6 +316,7 @@ namespace Test::Model { namespace {
 
     /// The passes that no level or option may leave out
     const char* const mandatory_passes[] = {"graph-legalization",
+                                            "static-symmetry-legalization",
                                             "sort-by-legalization",
                                             "alternative-span-legalization",
                                             "flexible-unary-legalization",
@@ -325,6 +327,7 @@ namespace Test::Model { namespace {
                                             "float-neural-legalization",
                                             "expression-legalization",
                                             "reification-legalization",
+                                            "boolean-legalization",
                                             "bool2int-to-channel",
                                             "integer-arithmetic-legalization",
                                             "set-global-legalization",
@@ -532,10 +535,25 @@ namespace Test::Model { namespace {
                 child.compile().variable_groups()[0].variables.size() != 1U)
                 return false;
 
+            Gecode::Model lowered;
+            auto lowered_bool = lowered.bool_vars(2, 1, 1);
+            auto lowered_int = lowered.int_var(0, 1);
+            flatzinc_bool2int(lowered, lowered_bool[0], lowered_int);
+            variable_group(lowered, "lowered", {{}, {lowered_bool[1], lowered_bool[0], lowered_bool[1]}});
+            const auto lowered_compiled = lowered.compile(ModelCompileLevel::Basic);
+            const auto lowered_groups = lowered_compiled.variable_groups();
+            if (lowered_groups.size() != 2U || lowered_groups[0].type != ModelVariableType::Boolean ||
+                lowered_groups[0].variables != std::vector<std::uint32_t>({1U, 0U}) ||
+                lowered_groups[1].type != ModelVariableType::Integer ||
+                lowered_groups[1].variables != std::vector<std::uint32_t>({0U}))
+                return false;
+            if (lowered_compiled.root()->bool_values(lowered_groups[0]) != std::vector<unsigned char>({1U, 1U}))
+                return false;
+
             Gecode::Model auxiliary_group;
             BoolAux auxiliary = auxiliary_group.bool_aux(1, 1);
             IntRef channeled = auxiliary_group.int_var(1, 1);
-            channel(auxiliary_group, auxiliary, channeled);
+            flatzinc_bool2int(auxiliary_group, auxiliary, channeled);
             variable_group(auxiliary_group, "auxiliary", {{}, {auxiliary}});
             const auto auxiliary_compiled = auxiliary_group.compile(ModelCompileLevel::Basic);
             bool saw_boolean_group = false;

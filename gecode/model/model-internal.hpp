@@ -1013,6 +1013,10 @@ namespace Gecode::ModelDetail {
     struct BoolLogicRecorder {
         static void connective(Model&, BoolConnectiveOpcode, std::uint64_t left, std::uint64_t right,
                                std::uint64_t result, unsigned char terminals, IntPropLevel);
+        static void clause(Model&, RawBoolClauseOpcode, std::span<const std::uint64_t> positive,
+                           std::span<const unsigned char> positive_literals, std::span<const std::uint64_t> negative,
+                           std::span<const unsigned char> negative_literals, std::uint64_t control,
+                           unsigned char control_literal, IntPropLevel);
     };
 
     struct BoolAggregateRecorder {
@@ -1066,6 +1070,23 @@ namespace Gecode::ModelDetail {
         virtual void
         post(ModelBrancherContext&) const {
             GECODE_NEVER;
+        }
+    };
+
+    // FlatZinc completion also needs witnesses created by graph legalization.
+    struct GraphAuxiliaryCallback final : CustomCallback {
+        const std::function<void(ModelBrancherContext&, std::size_t, std::size_t)> callback;
+        const std::size_t int_count;
+        const std::size_t bool_count;
+
+        GraphAuxiliaryCallback(std::string name,
+                               std::function<void(ModelBrancherContext&, std::size_t, std::size_t)> callback0,
+                               std::size_t int_count0, std::size_t bool_count0)
+            : CustomCallback(std::move(name)), callback(std::move(callback0)), int_count(int_count0),
+              bool_count(bool_count0) {}
+        void
+        post(ModelBrancherContext& context) const override {
+            callback(context, int_count, bool_count);
         }
     };
 
@@ -1142,6 +1163,7 @@ namespace Gecode::ModelDetail {
     /// Lower Bool2Int records to channels, adding to \a views the integers
     /// that lowering posts as views of their Booleans.
     void legalize_bool2int(Store&, Pool<Bool2IntView>& views);
+    void legalize_boolean(Store&);
     void regular_to_dfa(Store&);
     void legalize_integer_arithmetic(Store&);
     void legalize_count_globals(Store&);
@@ -1167,6 +1189,7 @@ namespace Gecode::ModelDetail {
     void legalize_compact_cumulative(Store&);
     void legalize_packing(Store&);
     void legalize_array_updates(Store&);
+    void legalize_static_symmetry(Store&);
     void legalize_sort_by(Store&);
 
     struct ModelLegalizer {

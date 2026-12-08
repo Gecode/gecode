@@ -47,7 +47,10 @@ namespace Gecode {
     ModelSpace::lower_store(const ModelDetail::CompiledStore& s, const ModelDetail::ConfiguredBranchPlan* plan) {
         // Custom contexts resolve dependencies among all compiled variables.
         assert(!_retained_only);
-        ModelDetail::Lowering lowering(*this, s);
+        const Rnd* shared_random = nullptr;
+        if (s.branch_states && s.branch_states->shared_random)
+            shared_random = &*s.branch_states->shared_random;
+        ModelDetail::Lowering lowering(*this, s, shared_random);
         // The plan replaces every recorded integer and Boolean branching and
         // takes the position of the first one. Open-list branchings stay.
         bool plan_posted = false;
@@ -251,8 +254,10 @@ namespace Gecode::ModelDetail {
 #endif
             case OperationKind::IntExpression:
             case OperationKind::BoolExpression:
+            case OperationKind::Symmetry:
             case OperationKind::SpanScheduling:
             case OperationKind::ArrayUpdate:
+            case OperationKind::RawBoolClause:
             case OperationKind::Bool2Int:
             case OperationKind::Regular:
             case OperationKind::RegularNfa:
@@ -284,7 +289,7 @@ namespace Gecode::ModelDetail {
         lower_open_list_branch(Lowering& lowering, const List& list, const OpenListBranch<Var>& branch_record) {
             static const BranchFunctions<Var> none;
             const BranchFunctions<Var>& functions = branch_record.functions ? *branch_record.functions : none;
-            BranchStateCursor states(lowering.store.branch_states.get(), branch_record.state_index);
+            BranchStateCursor states(lowering.store.branch_states.get(), branch_record.state_index, lowering.random);
             const TieBreak<VarBranch> selectors = decode_var_branch<VarBranch>(
                 branch_record.variable_selections, branch_record.variable_count, states, functions);
             const auto select = static_cast<ValBranch::Select>(branch_record.value_selection);
@@ -455,7 +460,7 @@ namespace Gecode::ModelDetail {
                 else
                     variables[i] = lowering.bools[members[record.first + i]];
             const BranchFunctions<Var>& functions = lowered_branch_functions<Var>(s, index);
-            BranchStateCursor states(s.branch_states.get(), record.state_index);
+            BranchStateCursor states(s.branch_states.get(), record.state_index, lowering.random);
             // The variable selectors come before the value selector.
             const TieBreak<VarBranch> selectors =
                 decode_var_branch<VarBranch>(record.variable_selections, record.variable_count, states, functions);
@@ -509,7 +514,7 @@ namespace Gecode::ModelDetail {
         lower_custom_brancher(Lowering& lowering, std::uint32_t index) {
             const CustomStore& custom = *lowering.store.custom;
             ModelBrancherContext context =
-                Access::make<ModelBrancherContext>(lowering.home, custom_dependencies(custom, index));
+                Access::make<ModelBrancherContext>(lowering.home, custom_dependencies(custom, index), lowering.random);
             custom.callbacks[index]->post(context);
         }
 

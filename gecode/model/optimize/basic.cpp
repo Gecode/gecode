@@ -1990,6 +1990,7 @@ namespace Gecode {
                 if (source.globals) {
                     auto& globals = ensure_module(s.globals);
                     globals.array_updates = std::move(source.globals->array_updates);
+                    globals.symmetries = std::move(source.globals->symmetries);
                 }
 #ifdef GECODE_HAS_FLOAT_VARS
                 if (source.floats)
@@ -2379,6 +2380,9 @@ namespace Gecode {
                 case K::BoolAggregate:
                     copy_bool_aggregate(operation);
                     return;
+                case K::RawBoolClause:
+                    copy_raw_clause(operation);
+                    return;
                 case K::Clause:
                     copy_clause(operation);
                     return;
@@ -2440,6 +2444,9 @@ namespace Gecode {
                     return;
                 case K::ArrayUpdate:
                     copy_array_update(operation);
+                    return;
+                case K::Symmetry:
+                    copy_symmetry(operation);
                     return;
                 case K::IntExpression:
                     copy_expression(operation, ensure_module(s.core).int_expressions, source.core->int_expressions);
@@ -2745,6 +2752,18 @@ namespace Gecode {
                     core.aggregates.pop_back();
                     variables.resize(record.first);
                 }
+            }
+
+            void
+            copy_raw_clause(const Operation& operation) {
+                auto& core = ensure_module(s.core);
+                auto record = source.core->raw_clauses[operation.index];
+                record.first = append_span(core.clause_terms, source.core->clause_terms, record.first,
+                                           static_cast<std::size_t>(record.positive_count) + record.negative_count);
+                const Operation copied{static_cast<std::uint32_t>(core.raw_clauses.size()), operation.kind};
+                core.raw_clauses.push_back(record);
+                remap(copied);
+                (void)retain(copied);
             }
 
             void
@@ -3132,6 +3151,24 @@ namespace Gecode {
                 record.variable_first =
                     append_span(target.variables, from.variables, record.variable_first,
                                 2U * (static_cast<std::size_t>(record.input_count) + record.update_count));
+                const Operation copied{static_cast<std::uint32_t>(target.records.size()), operation.kind};
+                target.records.push_back(record);
+                remap(copied);
+                (void)retain(copied);
+            }
+
+            void
+            copy_symmetry(const Operation& operation) {
+                const auto& from = source.globals->symmetries;
+                auto& target = ensure_module(s.globals).symmetries;
+                auto record = from.records[operation.index];
+                const auto permutation_first = record.permutation_first;
+                record.variable_first =
+                    append_span(target.variables, from.variables, record.variable_first, record.variable_count);
+                record.permutation_first = static_cast<std::uint32_t>(target.permutations.size());
+                if (!record.square)
+                    append_span(target.permutations, from.permutations, permutation_first,
+                                static_cast<std::size_t>(record.rows) * record.width);
                 const Operation copied{static_cast<std::uint32_t>(target.records.size()), operation.kind};
                 target.records.push_back(record);
                 remap(copied);

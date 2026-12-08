@@ -1035,6 +1035,16 @@ namespace Gecode::ModelDetail {
     };
     static_assert(sizeof(BoolConnectiveRecord) == 16, "Boolean connective records must remain compact");
 
+    /**
+     * Whether connective \a r needs boolean-legalization: a literal operand,
+     * Not, and the AndImp, OrImp and XorImp opcodes have no native form.
+     */
+    inline bool
+    bool_connective_needs_rewrite(const BoolConnectiveRecord& r) noexcept {
+        return (r.terminals & (BoolConnectiveTerminal::left_literal | BoolConnectiveTerminal::right_literal)) != 0 ||
+               r.opcode == BoolConnectiveOpcode::Not || r.opcode >= BoolConnectiveOpcode::AndImp;
+    }
+
     using BoolAggregateOpcode = ModelBoolAggregateOpcode;
 
     struct BoolAggregateRecord {
@@ -1047,6 +1057,29 @@ namespace Gecode::ModelDetail {
         unsigned char padding;
     };
     static_assert(sizeof(BoolAggregateRecord) == 16, "Boolean aggregate records must remain compact");
+
+    struct BoolClauseTerm {
+        std::uint32_t value;
+        unsigned char literal;
+        unsigned char padding[3];
+    };
+
+    /// Whether a raw clause holds directly, equals its control, or is
+    /// implied by its control.
+    using RawBoolClauseOpcode = ModelRawClauseOpcode;
+
+    struct RawBoolClauseRecord {
+        std::uint32_t first;
+        std::uint32_t positive_count;
+        std::uint32_t negative_count;
+        std::uint32_t control;
+        RawBoolClauseOpcode opcode;
+        /// 0 for a variable control, 1 or 2 for the literal 0 or 1, 3 for none.
+        unsigned char control_literal;
+        unsigned char ipl;
+        unsigned char padding;
+    };
+    static_assert(sizeof(RawBoolClauseRecord) == 20, "raw Boolean clause records must remain compact");
 
     /// A Boolean branching.
     struct BoolBranchRecord {
@@ -1141,6 +1174,9 @@ namespace Gecode::ModelDetail {
 
     struct BranchStateStore {
         Pool<BranchSelectorState> selectors;
+        /// The generator that each root copies for the brancher contexts of
+        /// its custom branchers, when one was requested.
+        std::optional<Rnd> shared_random;
     };
 
     struct ObjectiveTerm {
@@ -1397,6 +1433,22 @@ namespace Gecode::ModelDetail {
         }
     };
 
+    struct SymmetryRecord {
+        std::uint32_t variable_first, variable_count;
+        std::uint32_t permutation_first, rows, width;
+        unsigned char square, ipl;
+    };
+    /// The pools of symmetry records.
+    struct SymmetryPools {
+        Pool<std::uint32_t> variables, permutations;
+        Pool<SymmetryRecord> records;
+        /// Whether every pool is empty
+        bool
+        empty() const noexcept {
+            return variables.empty() && permutations.empty() && records.empty();
+        }
+    };
+
     /// An integer arithmetic record over model_int_arithmetic_arity operands.
     struct IntArithmeticRecord {
         std::uint32_t operands[3];
@@ -1466,6 +1518,8 @@ namespace Gecode::ModelDetail {
         Pool<BoolRelationRecord> bool_relations;
         Pool<BoolConnectiveRecord> connectives;
         Pool<BoolAggregateRecord> aggregates;
+        Pool<BoolClauseTerm> clause_terms;
+        Pool<RawBoolClauseRecord> raw_clauses;
         Pool<IntArithmeticRecord> int_arithmetic;
         Pool<IntIteRecord> ites;
         /// The factors of the integer factor records.
@@ -1478,9 +1532,9 @@ namespace Gecode::ModelDetail {
         empty() const noexcept {
             return reifications.empty() && bool_linear_terms.empty() && bool_linears.empty() && bool_ints.empty() &&
                    int_arrays.empty() && bool_arrays.empty() && array_channels.empty() && bool_relations.empty() &&
-                   connectives.empty() && aggregates.empty() && int_arithmetic.empty() && ites.empty() &&
-                   int_factor_variables.empty() && int_factors.empty() && int_expressions.empty() &&
-                   bool_expressions.empty();
+                   connectives.empty() && aggregates.empty() && clause_terms.empty() && raw_clauses.empty() &&
+                   int_arithmetic.empty() && ites.empty() && int_factor_variables.empty() && int_factors.empty() &&
+                   int_expressions.empty() && bool_expressions.empty();
         }
     };
 
@@ -1491,12 +1545,13 @@ namespace Gecode::ModelDetail {
         ExtremaPools extrema;
         DistancePools distances;
         OrderPools orders;
+        SymmetryPools symmetries;
         ArrayUpdatePools array_updates;
         /// Whether every pool is empty
         bool
         empty() const noexcept {
             return int_globals.empty() && count_globals.empty() && extrema.empty() && distances.empty() &&
-                   orders.empty() && array_updates.empty();
+                   orders.empty() && symmetries.empty() && array_updates.empty();
         }
     };
 
@@ -2034,6 +2089,7 @@ namespace Gecode::ModelDetail {
 #endif
         BoolConnective,
         BoolAggregate,
+        RawBoolClause,
         Distinct,
         Clause,
         Reified,
@@ -2070,6 +2126,7 @@ namespace Gecode::ModelDetail {
         CumulativeScheduling,
         SpanScheduling,
         Order,
+        Symmetry,
         CustomPropagator,
         CustomBrancher,
         BranchObject,

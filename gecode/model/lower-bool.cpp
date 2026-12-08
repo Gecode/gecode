@@ -173,7 +173,7 @@ namespace Gecode::ModelDetail {
             connective = BOT_IMP;
             break;
         default:
-            // Posting creates no other connective.
+            // boolean-legalization rewrites the remaining connectives.
             GECODE_NEVER;
             return;
         }

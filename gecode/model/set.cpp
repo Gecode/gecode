@@ -27,6 +27,7 @@
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -1053,6 +1054,48 @@ namespace Gecode {
         default:
             throw Set::UnknownRelation(where);
         }
+    }
+
+    // FlatZinc frontend entry points declared in <gecode/model/flatzinc.hh>.
+    void
+    gecode_int_set_channel(Model& m, const Model::IntExprArgs& x, int xo, const Model::SetExprArgs& y, int yo,
+                           IntPropLevel p) {
+        record_int_set_channel(m, x, xo, y, yo, p, "gecode_int_set_channel(Model)");
+    }
+    void
+    gecode_inverse_set(Model& m, const Model::SetExprArgs& x, const Model::SetExprArgs& y, int xo, int yo,
+                       IntPropLevel p) {
+        record_inverse_set(m, x, y, xo, yo, p, "gecode_inverse_set(Model)");
+    }
+    void
+    gecode_link_set_to_booleans(Model& m, Model::SetExpr s, const Model::BoolExprArgs& b, int o, IntPropLevel p) {
+        const char* where = "gecode_link_set_to_booleans(Model)";
+        const SetRef set = ModelDetail::SetIdentity::require(std::move(s), where);
+        set_channel_record(m, ModelDetail::SetChannelKind::BoolSet, {},
+                           ModelDetail::view(ModelDetail::BoolIdentity::extract(b, where)), {}, {}, set, {}, o, 0, p,
+                           where);
+    }
+    void
+    gecode_array_set_element(Model& m, SetOpType op, const Model::SetExprArgs& x, int offset, Model::SetExpr selector,
+                             Model::SetExpr result, const IntSet& u, IntPropLevel p) {
+        record_select(m, op, &x, std::nullopt, offset, std::move(selector), std::move(result), u, p,
+                      "gecode_array_set_element(Model)");
+    }
+    void
+    gecode_array_set_element(Model& m, SetOpType op, const IntSetArgs& x, int offset, Model::SetExpr selector,
+                             Model::SetExpr result, const IntSet& u, IntPropLevel p) {
+        record_select(m, op, nullptr, ModelDetail::view(x), offset, std::move(selector), std::move(result), u, p,
+                      "gecode_array_set_element(Model,literal)");
+    }
+    void
+    gecode_range(Model& m, const Model::IntExprArgs& x, int o, Model::SetExpr s, Model::SetExpr t, IntPropLevel p) {
+        record_positions(m, ModelDetail::SetChannelKind::Range, x, o, std::move(s), std::move(t), p,
+                         "gecode_range(Model)");
+    }
+    void
+    gecode_roots(Model& m, const Model::IntExprArgs& x, int o, Model::SetExpr s, Model::SetExpr t, IntPropLevel p) {
+        record_positions(m, ModelDetail::SetChannelKind::Roots, x, o, std::move(s), std::move(t), p,
+                         "gecode_roots(Model)", ModelDetail::RootsSizing::Exact);
     }
 
 } // namespace Gecode

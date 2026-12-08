@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -44,6 +45,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -138,12 +141,24 @@ namespace Test::Model { namespace {
         }
     } bool_relations;
 
-    /// Empty and singleton clauses
+    /// A FlatZinc Not, empty and singleton clauses, and malformed raw forms
     class BoolConnectives : public Test::Base {
     public:
         BoolConnectives() : Test::Base("Model::Compile::Legalize::BoolConnectives") {}
         bool
         run() override {
+            // As legacy FlatZinc, a Not of two variables is one native propagator.
+            Gecode::Model negation;
+            auto negated = negation.bool_vars(2);
+            flatzinc_bool_not(negation, negated[0], negated[1]);
+            branch(negation, negated, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            for (unsigned int level = 0; level < 4; level++) {
+                const CompiledModel compiled = negation.compile(static_cast<ModelCompileLevel>(level));
+                if (!check(PropagatorGroup::all.size(*compiled.root()) == 1, "a Not posts one propagator") ||
+                    solution_count(compiled) != 2)
+                    return false;
+            }
+
             Gecode::Model empty_true;
             clause(empty_true, BOT_OR, {}, {}, 1);
             if (solution_count(empty_true.compile(ModelCompileLevel::Direct)) != 0)
@@ -156,11 +171,430 @@ namespace Test::Model { namespace {
             BoolRef value = singleton.bool_var();
             clause(singleton, BOT_OR, {value}, {}, 1);
             branch(singleton, {value}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
-            return solution_count(singleton.compile(ModelCompileLevel::Direct)) == 1;
+            if (solution_count(singleton.compile(ModelCompileLevel::Direct)) != 1)
+                return false;
+
+            Gecode::Model raw;
+            auto raw_variables = raw.bool_vars(2);
+            return rejects<ModelInvalidArgument>(
+                       raw,
+                       [&] {
+                           flatzinc_bool_connective(raw, raw_variables[0], static_cast<FlatZincBoolConnective>(255),
+                                                    raw_variables[1], FlatZincBool::constant(true));
+                       }) &&
+                   rejects<ModelInvalidArgument>(
+                       raw, [&] { flatzinc_bool_clause(raw, {raw_variables[0]}, {}, rimp(raw_variables[1])); });
         }
     } bool_connectives;
 
-    /// Channels over repeated variables and at the integer limits
+    /**
+     * A raw clause equivalent to a variable lowers to one native reified
+     * clause. Every equivalence and implication over up to two positive and
+     * two negative terms, drawn from two variables, the control and both
+     * constants, keeps the solutions of its predicate.
+     */
+    class ReifiedClause : public Test::Base {
+        static constexpr ModelCompileLevel levels[] = {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                                       ModelCompileLevel::Advanced, ModelCompileLevel::Full};
+        /// A clause term: a variable or a constant.
+        enum class Term { First, Second, Control, True, False };
+        static constexpr Term terms[] = {Term::First, Term::Second, Term::Control, Term::True, Term::False};
+        /// The term lists of length at most two.
+        static std::vector<std::vector<Term>>
+        term_lists() {
+            std::vector<std::vector<Term>> lists{{}};
+            for (Term a : terms) {
+                lists.push_back({a});
+                for (Term b : terms)
+                    lists.push_back({a, b});
+            }
+            return lists;
+        }
+        /// The value of \a term under the assignment \a values.
+        static bool
+        term_value(Term term, const std::vector<int>& values) {
+            switch (term) {
+            case Term::First:
+                return values[0] != 0;
+            case Term::Second:
+                return values[1] != 0;
+            case Term::Control:
+                return values[2] != 0;
+            case Term::True:
+                return true;
+            case Term::False:
+                return false;
+            }
+            GECODE_NEVER;
+            return false;
+        }
+        /// The FlatZinc argument of \a term over the first, second and control variable.
+        static FlatZincBool
+        clause_argument(Term term, const std::vector<BoolRef>& variables) {
+            switch (term) {
+            case Term::First:
+                return variables[0];
+            case Term::Second:
+                return variables[1];
+            case Term::Control:
+                return variables[2];
+            case Term::True:
+                return FlatZincBool::constant(true);
+            case Term::False:
+                return FlatZincBool::constant(false);
+            }
+            GECODE_NEVER;
+            return FlatZincBool();
+        }
+        /// The assignments of the three variables that satisfy the posting.
+        static std::set<std::vector<int>>
+        expected_solutions(const std::vector<Term>& positive, const std::vector<Term>& negative, ReifyMode mode) {
+            std::set<std::vector<int>> solutions;
+            for (int bits = 0; bits < 8; bits++) {
+                const std::vector<int> values{bits & 1, (bits >> 1) & 1, (bits >> 2) & 1};
+                bool disjunction = false;
+                for (Term term : positive)
+                    disjunction = disjunction || term_value(term, values);
+                for (Term term : negative)
+                    disjunction = disjunction || !term_value(term, values);
+                const bool control = values[2] != 0;
+                if (mode == RM_EQV ? control == disjunction : !control || disjunction)
+                    solutions.insert(values);
+            }
+            return solutions;
+        }
+        /// The assignments of \a variables that \a compiled accepts.
+        static std::set<std::vector<int>>
+        actual_solutions(const CompiledModel& compiled, const std::vector<BoolRef>& variables) {
+            std::set<std::vector<int>> solutions;
+            const std::unique_ptr<ModelSpace> root = compiled.root();
+            DFS<ModelSpace> search(root.get());
+            while (std::unique_ptr<ModelSpace> solution{search.next()}) {
+                std::vector<int> values;
+                values.reserve(variables.size());
+                for (BoolRef variable : variables)
+                    values.push_back(solution->var(variable).val());
+                solutions.insert(values);
+            }
+            return solutions;
+        }
+        /// Whether the clause of \a positive and \a negative keeps its solutions.
+        static bool
+        keeps_solutions(const std::vector<Term>& positive, const std::vector<Term>& negative, ReifyMode mode) {
+            Gecode::Model model;
+            const std::vector<BoolRef> variables{model.bool_var(), model.bool_var(), model.bool_var()};
+            FlatZincBoolArgs positive_args, negative_args;
+            for (Term term : positive)
+                positive_args << clause_argument(term, variables);
+            for (Term term : negative)
+                negative_args << clause_argument(term, variables);
+            const Gecode::Model::Reify reification = mode == RM_EQV ? eqv(variables[2]) : imp(variables[2]);
+            flatzinc_bool_clause(model, positive_args, negative_args, reification);
+            branch(model, variables, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            const std::set<std::vector<int>> expected = expected_solutions(positive, negative, mode);
+            for (ModelCompileLevel level : levels)
+                if (actual_solutions(model.compile(level), variables) != expected)
+                    return false;
+            return true;
+        }
+        /// Whether a clause equivalent to a control posts one propagator.
+        static bool
+        posts_one_propagator() {
+            Gecode::Model model;
+            const auto x = model.bool_vars(4);
+            const BoolRef control = model.bool_var();
+            flatzinc_bool_clause(model, {x[0], x[1], x[2]}, {x[3]}, eqv(control));
+            branch(model, x, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            branch(model, {control}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            for (ModelCompileLevel level : levels) {
+                const CompiledModel compiled = model.compile(level);
+                if (!check(PropagatorGroup::all.size(*compiled.root()) == 1,
+                           "the reified clause posts one propagator") ||
+                    !check(solution_count(compiled) == 16, "every assignment of x decides the control"))
+                    return false;
+            }
+            return true;
+        }
+
+    public:
+        ReifiedClause() : Test::Base("Model::Compile::Legalize::ReifiedClause") {}
+        bool
+        run() override {
+            if (!posts_one_propagator())
+                return false;
+            const std::vector<std::vector<Term>> lists = term_lists();
+            for (ReifyMode mode : {RM_EQV, RM_IMP})
+                for (const std::vector<Term>& positive : lists)
+                    for (const std::vector<Term>& negative : lists)
+                        if (!keeps_solutions(positive, negative, mode)) {
+                            olog << "Reified clause lost solutions: " << (mode == RM_EQV ? "eqv" : "imp") << ", "
+                                 << positive.size() << " positive and " << negative.size() << " negative terms\n";
+                            return false;
+                        }
+            return true;
+        }
+    } reified_clause;
+
+    /**
+     * Boolean-integer channels: flatzinc_bool2int may make the integer a view
+     * of the Boolean, while channel never does. Each case posts the same model
+     * once with each and compares the solutions, which shows that the view
+     * specialization keeps the meaning of the integer posting.
+     */
+    class BoolIntChannel : public Test::Base {
+        struct Result {
+            std::vector<std::string> solutions;
+            Search::Statistics statistics;
+        };
+        static Result
+        solve(const CompiledModel& artifact, const std::vector<IntRef>& integers,
+              const std::vector<BoolRef>& booleans) {
+            DFS<ModelSpace> search(artifact.root().get());
+            Result result;
+            while (std::unique_ptr<ModelSpace> solution{search.next()}) {
+                std::ostringstream signature;
+                for (const auto& variable : integers)
+                    signature << solution->var(variable).val() << ',';
+                signature << '|';
+                for (const auto& variable : booleans)
+                    signature << solution->var(variable).val() << ',';
+                result.solutions.push_back(signature.str());
+            }
+            result.statistics = search.statistics();
+            std::ranges::sort(result.solutions);
+            return result;
+        }
+        /// How a case links a Boolean to an integer
+        enum class Link { Bool2Int, Channel };
+        static void
+        link(Gecode::Model& model, BoolRef b, IntRef x, Link how) {
+            if (how == Link::Bool2Int)
+                flatzinc_bool2int(model, b, x, IPL_DOM);
+            else
+                channel(model, b, x, IPL_DOM);
+        }
+        /// A model posted with flatzinc_bool2int and its channel twin
+        struct Twins {
+            Gecode::Model bool2int, channel;
+        };
+        /// Return two copies of \a base that \a post completes, one per link
+        static Twins
+        twins(const Gecode::Model& base, const std::function<void(Gecode::Model&, Link)>& post) {
+            Twins models{Gecode::Model(base), Gecode::Model(base)};
+            post(models.bool2int, Link::Bool2Int);
+            post(models.channel, Link::Channel);
+            return models;
+        }
+        /// Return whether \a models have the same solutions at O0 to O3
+        static bool
+        agree(const Twins& models, const std::vector<IntRef>& integers, const std::vector<BoolRef>& booleans) {
+            for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                            ModelCompileLevel::Advanced, ModelCompileLevel::Full})
+                if (solve(models.bool2int.compile(level), integers, booleans).solutions !=
+                    solve(models.channel.compile(level), integers, booleans).solutions)
+                    return false;
+            return true;
+        }
+        /// Return the pending relation \a left \a irt \a right
+        static Gecode::Model::IntRelation
+        relate(const Gecode::Model::IntExpr& left, IntRelType irt, const Gecode::Model::IntExpr& right) {
+            switch (irt) {
+            case IRT_EQ:
+                return left == right;
+            case IRT_NQ:
+                return left != right;
+            case IRT_LQ:
+                return left <= right;
+            case IRT_LT:
+                return left < right;
+            case IRT_GQ:
+                return left >= right;
+            default:
+                return left > right;
+            }
+        }
+        /// How a linear case is reified
+        enum class Reification { None, Eqv, Imp };
+        /// Post bool2int over two pairs and relate their sum to a constant or
+        /// a variable for each coefficient pair, relation and reification
+        static bool
+        linear_cases_agree() {
+            const std::pair<int, int> coefficient_cases[] = {
+                {1, 1}, {-2, 3}, {Int::Limits::max / 2, -Int::Limits::max / 2}};
+            const IntRelType relations[] = {IRT_EQ, IRT_NQ, IRT_LQ, IRT_LT, IRT_GQ, IRT_GR};
+            for (const auto coefficients : coefficient_cases)
+                for (const auto relation : relations)
+                    for (const bool variable_right : {false, true})
+                        for (const auto reification : {Reification::None, Reification::Eqv, Reification::Imp}) {
+                            Gecode::Model base;
+                            auto bb = base.bool_vars(2);
+                            auto xx = base.int_vars(2, 0, 1);
+                            BoolRef control = base.bool_var();
+                            std::vector<IntRef> integers = {xx[0], xx[1]};
+                            Gecode::Model::IntExpr right = 1;
+                            if (variable_right) {
+                                integers.push_back(base.int_var(0, 1));
+                                right = integers.back();
+                            }
+                            const Twins models = twins(base, [&](Gecode::Model& m, Link how) {
+                                for (unsigned int i = 2; i-- > 0;)
+                                    link(m, bb[i], xx[i], how);
+                                const auto sum =
+                                    relate(coefficients.first * xx[0] + coefficients.second * xx[1], relation, right);
+                                if (reification == Reification::None)
+                                    rel(m, sum);
+                                else
+                                    rel(m, sum, reification == Reification::Eqv ? eqv(control) : imp(control));
+                                branch(m, integers, INT_VAR_NONE(), INT_VAL_MIN());
+                                branch(m, {control}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+                            });
+                            if (!agree(models, integers, {bb[0], bb[1], control}))
+                                return false;
+                        }
+            return true;
+        }
+
+    public:
+        BoolIntChannel() : Test::Base("Model::Compile::Legalize::BoolIntChannel") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            BoolRef b = model.bool_var();
+            IntRef x = model.int_var(0, 1);
+            channel(model, b, x, IPL_DOM);
+            rel(model, x >= 0);
+            minimize(model, x);
+            output(model, b);
+            output(model, x);
+            branch(model, {x}, INT_VAR_NONE(), INT_VAL_MIN());
+            for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                            ModelCompileLevel::Advanced, ModelCompileLevel::Full}) {
+                CompiledModel compiled = model.compile(level);
+                if (!compiled.has_objective() || solution_count(compiled) != 2 || solution_count(compiled) != 2)
+                    return false;
+            }
+
+            Gecode::Model shape;
+            auto sb = shape.bool_vars(4);
+            auto sx = shape.int_vars(4, 0, 1);
+            const std::vector<IntRef> shape_integers(sx.begin(), sx.end());
+            const Twins shapes = twins(shape, [&](Gecode::Model& m, Link how) {
+                for (unsigned int i = 4; i-- > 0;)
+                    link(m, sb[i], sx[i], how);
+                rel(m, sx[0] + sx[1] + sx[2] + sx[3] == 2);
+                branch(m, sx, INT_VAR_NONE(), INT_VAL_MIN());
+            });
+            const Result specialized = solve(shapes.bool2int.compile(ModelCompileLevel::Direct), shape_integers, {});
+            const Result integer = solve(shapes.channel.compile(ModelCompileLevel::Direct), shape_integers, {});
+            if (!check(specialized.solutions == integer.solutions, "the view keeps the solutions") ||
+                !check(specialized.statistics.node == integer.statistics.node &&
+                           specialized.statistics.fail == integer.statistics.fail &&
+                           specialized.statistics.depth == integer.statistics.depth,
+                       "the view keeps the search shape") ||
+                !check(specialized.statistics.propagate < integer.statistics.propagate,
+                       "the view saves propagation at O0") ||
+                !check(agree(shapes, shape_integers, {}), "the shape agrees with its channel twin at every level"))
+                return false;
+
+            Gecode::Model mixed;
+            auto mb = mixed.bool_vars(2);
+            auto mx = mixed.int_vars(2, 0, 1);
+            IntRef my = mixed.int_var(0, 1);
+            const Twins mixed_models = twins(mixed, [&](Gecode::Model& m, Link how) {
+                for (unsigned int i = 0; i < 2; i++)
+                    link(m, mb[i], mx[i], how);
+                rel(m, mx[0] + mx[1] + my <= 1);
+                branch(m, {mx[0], mx[1], my}, INT_VAR_NONE(), INT_VAL_MIN());
+            });
+            if (!check(agree(mixed_models, {mx[0], mx[1], my}, {mb[0], mb[1]}),
+                       "a mixed sum agrees with its channel twin"))
+                return false;
+
+            Gecode::Model reified;
+            auto rb = reified.bool_vars(2);
+            auto rx = reified.int_vars(2, 0, 1);
+            BoolRef control = reified.bool_var();
+            const Twins reified_models = twins(reified, [&](Gecode::Model& m, Link how) {
+                for (unsigned int i = 0; i < 2; i++)
+                    link(m, rb[i], rx[i], how);
+                rel(m, rx[0] + rx[1] == 1, eqv(control));
+                branch(m, rx, INT_VAR_NONE(), INT_VAL_MIN());
+                branch(m, {control}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            });
+            Gecode::Model reified_shape;
+            auto rsb = reified_shape.bool_vars(4);
+            auto rsx = reified_shape.int_vars(4, 0, 1);
+            BoolRef reified_shape_control = reified_shape.bool_var();
+            const std::vector<IntRef> reified_shape_integers(rsx.begin(), rsx.end());
+            const Twins reified_shapes = twins(reified_shape, [&](Gecode::Model& m, Link how) {
+                for (unsigned int i = 4; i-- > 0;)
+                    link(m, rsb[i], rsx[i], how);
+                rel(m, rsx[0] + rsx[1] + rsx[2] + rsx[3] <= 2, eqv(reified_shape_control));
+                branch(m, rsx, INT_VAR_NONE(), INT_VAL_MIN());
+            });
+            const Result reified_view =
+                solve(reified_shapes.bool2int.compile(ModelCompileLevel::Direct), reified_shape_integers, {});
+            const Result reified_integer =
+                solve(reified_shapes.channel.compile(ModelCompileLevel::Direct), reified_shape_integers, {});
+            if (!check(agree(reified_models, {rx[0], rx[1]}, {rb[0], rb[1], control}),
+                       "a reified sum agrees with its channel twin") ||
+                !check(reified_view.solutions == reified_integer.solutions &&
+                           reified_view.statistics.node == reified_integer.statistics.node &&
+                           reified_view.statistics.propagate < reified_integer.statistics.propagate,
+                       "the view saves propagation in a reified sum at O0") ||
+                !check(linear_cases_agree(), "every linear relation agrees with its channel twin"))
+                return false;
+
+            Gecode::Model typed;
+            auto tb = typed.bool_vars(2);
+            auto tx = typed.int_vars(2, 0, 1);
+            const Twins typed_models = twins(typed, [&](Gecode::Model& m, Link how) {
+                link(m, tb[0], tx[1], how);
+                link(m, tb[1], tx[0], how);
+                branch(m, tx, INT_VAR_NONE(), INT_VAL_MIN());
+            });
+            if (!check(agree(typed_models, std::vector<IntRef>(tx.begin(), tx.end()),
+                             std::vector<BoolRef>(tb.begin(), tb.end())),
+                       "crossed links agree with their channel twin"))
+                return false;
+
+            Gecode::Model preserved;
+            BoolRef pb = preserved.bool_var();
+            IntRef px = preserved.int_var(0, 1);
+            IntRef py = preserved.int_var(0, 1);
+            const Twins preserved_models = twins(preserved, [&](Gecode::Model& m, Link how) {
+                link(m, pb, px, how);
+                rel(m, px == py);
+                rel(m, 2 * py <= 1);
+                branch(m, {pb}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            });
+            for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                            ModelCompileLevel::Advanced, ModelCompileLevel::Full}) {
+                if (!check(solution_count(preserved_models.bool2int.compile(level)) == 1,
+                           "the kept integer has one solution"))
+                    return false;
+            }
+            if (!check(agree(preserved_models, {px, py}, {pb}), "a kept integer agrees with its channel twin"))
+                return false;
+
+            // Without liveness the Boolean survives its consumed channel, which
+            // must not leave the integer a view of it. The objective keeps the
+            // equality a linear.
+            Gecode::Model consumed;
+            IntRef cx = consumed.int_var(0, 3);
+            flatzinc_bool2int(consumed, consumed.bool_aux(), cx, IPL_DOM);
+            rel(consumed, cx == 1);
+            minimize(consumed, cx);
+            branch(consumed, {cx}, INT_VAR_NONE(), INT_VAL_MIN());
+            ModelCompileOptions without_liveness;
+            without_liveness.level = ModelCompileLevel::Full;
+            without_liveness.disable_passes = {"liveness"};
+            return check(solve(consumed.compile(without_liveness), {cx}, {}).solutions ==
+                             std::vector<std::string>{"1,|"},
+                         "a consumed channel leaves no view");
+        }
+    } bool_int_channel;
+
     class ArrayChannelConstraints : public Test::Base {
     public:
         ArrayChannelConstraints() : Test::Base("Model::Compile::Legalize::ArrayChannel") {}
@@ -219,6 +653,227 @@ namespace Test::Model { namespace {
         }
     } compact_cumulative_legalization;
 
+    /// The values of the solutions of \a compiled, read by \a values.
+    template <class Values>
+    std::set<std::vector<int>>
+    solution_values(const CompiledModel& compiled, Values values) {
+        std::set<std::vector<int>> solutions;
+        DFS<ModelSpace> search(compiled.root().get());
+        while (std::unique_ptr<ModelSpace> solution{search.next()})
+            solutions.insert(values(*solution));
+        return solutions;
+    }
+
+    class FlexibleUnaryLegalization : public Test::Base {
+        /// Two tasks with starts and durations in 0..2 on one unary resource.
+        struct Tasks {
+            Gecode::Model model;
+            std::vector<IntRef> starts, durations;
+            std::vector<BoolRef> present;
+        };
+        static Tasks
+        record(bool optional) {
+            Tasks tasks;
+            for (int i = 0; i < 2; i++) {
+                tasks.starts.push_back(tasks.model.int_var(0, 2));
+                tasks.durations.push_back(tasks.model.int_var(0, 2));
+                if (optional)
+                    tasks.present.push_back(tasks.model.bool_var());
+            }
+            if (optional)
+                gecode_schedule_unary(tasks.model, tasks.starts, tasks.durations, tasks.present);
+            else
+                gecode_schedule_unary(tasks.model, tasks.starts, tasks.durations);
+            std::vector<IntRef> searched = tasks.starts;
+            searched.insert(searched.end(), tasks.durations.begin(), tasks.durations.end());
+            branch(tasks.model, searched, INT_VAR_NONE(), INT_VAL_MIN());
+            if (optional)
+                branch(tasks.model, tasks.present, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            return tasks;
+        }
+        /// The assignments of start, duration and presence of both tasks in
+        /// which no two present tasks of positive duration overlap.
+        static std::set<std::vector<int>>
+        expected(bool optional) {
+            std::set<std::vector<int>> out;
+            for (int s0 = 0; s0 <= 2; s0++)
+                for (int d0 = 0; d0 <= 2; d0++)
+                    for (int s1 = 0; s1 <= 2; s1++)
+                        for (int d1 = 0; d1 <= 2; d1++)
+                            for (int p0 = optional ? 0 : 1; p0 <= 1; p0++)
+                                for (int p1 = optional ? 0 : 1; p1 <= 1; p1++) {
+                                    const bool overlap = p0 && p1 && d0 > 0 && d1 > 0 && s0 < s1 + d1 && s1 < s0 + d0;
+                                    if (!overlap)
+                                        out.insert({s0, d0, s1, d1, p0, p1});
+                                }
+            return out;
+        }
+        static std::set<std::vector<int>>
+        solved(const Tasks& tasks, const CompiledModel& compiled) {
+            return solution_values(compiled, [&](const ModelSpace& solution) {
+                std::vector<int> values;
+                for (int i = 0; i < 2; i++) {
+                    values.push_back(solution.var(tasks.starts[i]).val());
+                    values.push_back(solution.var(tasks.durations[i]).val());
+                }
+                for (int i = 0; i < 2; i++)
+                    values.push_back(tasks.present.empty() ? 1 : solution.var(tasks.present[i]).val());
+                return values;
+            });
+        }
+
+    public:
+        FlexibleUnaryLegalization() : Test::Base("Model::Compile::Legalize::FlexibleUnary") {}
+        bool
+        run() override {
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full})
+                for (bool is_optional : {false, true}) {
+                    const Tasks tasks = record(is_optional);
+                    if (!check(solved(tasks, tasks.model.compile(level)) == expected(is_optional),
+                               "flexible unary solutions are the non-overlapping assignments"))
+                        return false;
+                }
+            Gecode::Model negative;
+            const auto start = negative.int_var(0, 1), duration = negative.int_var(-1, 1);
+            return rejects<Int::OutOfLimits>(negative, [&] { gecode_schedule_unary(negative, {start}, {duration}); });
+        }
+    } flexible_unary_legalization;
+
+    class FrontendOffsets : public Test::Base {
+        /// The node, edge and terminal values of the solutions of a graph
+        /// over three nodes, with its terminals shifted by \a offset.
+        struct Graph {
+            Gecode::Model model;
+            std::vector<BoolRef> nodes, edges;
+            std::vector<IntRef> terminals;
+        };
+        static Graph
+        graph(int offset, int terminals) {
+            Graph g;
+            for (int i = 0; i < 3; i++) {
+                g.nodes.push_back(g.model.bool_var());
+                g.edges.push_back(g.model.bool_var());
+            }
+            for (int i = 0; i < terminals; i++)
+                g.terminals.push_back(g.model.int_var(offset, offset + 2));
+            return g;
+        }
+        static std::set<std::vector<int>>
+        solved(Graph& g, int offset, ModelCompileLevel level) {
+            branch(g.model, g.nodes, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            branch(g.model, g.edges, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            branch(g.model, g.terminals, INT_VAR_NONE(), INT_VAL_MIN());
+            return solution_values(g.model.compile(level), [&](const ModelSpace& solution) {
+                std::vector<int> values;
+                values.reserve(g.nodes.size());
+                for (const auto& x : g.nodes)
+                    values.push_back(solution.var(x).val());
+                for (const auto& x : g.edges)
+                    values.push_back(solution.var(x).val());
+                for (const auto& x : g.terminals)
+                    values.push_back(solution.var(x).val() - offset);
+                return values;
+            });
+        }
+#ifdef GECODE_HAS_SET_VARS
+        /// The solutions of a union selection from \a constants, or from set
+        /// variables unless \a constant, in the offset form or as the shifted
+        /// native form the FlatZinc route used to post.
+        static std::set<std::vector<int>>
+        set_selection(const std::vector<IntSet>& constants, bool constant, bool offset_form) {
+            Gecode::Model m;
+            std::vector<SetRef> sets;
+            sets.reserve(2);
+            for (int i = 0; i < 2; i++)
+                sets.push_back(m.set_var(IntSet::empty, IntSet(0, 1)));
+            const auto selector = m.set_var(IntSet::empty, IntSet(0, 3));
+            const auto result = m.set_var(IntSet::empty, IntSet(0, 3));
+            const IntSet universe(0, 3);
+            if (offset_form) {
+                if (constant)
+                    gecode_array_set_element(m, SOT_UNION, constants, 1, selector, result, universe);
+                else
+                    gecode_array_set_element(m, SOT_UNION, sets, 1, selector, result, universe);
+            } else {
+                rel(m, selector, SRT_DISJOINT, m.set_var(IntSet(0, 0), IntSet(0, 0)));
+                if (constant) {
+                    std::vector<IntSet> front{IntSet::empty};
+                    front.insert(front.end(), constants.begin(), constants.end());
+                    element(m, SOT_UNION, front, selector, result, universe);
+                } else {
+                    std::vector<SetRef> front{m.set_var(IntSet::empty, IntSet::empty)};
+                    front.insert(front.end(), sets.begin(), sets.end());
+                    element(m, SOT_UNION, front, selector, result, universe);
+                }
+            }
+            std::vector<SetRef> searched = sets;
+            searched.push_back(selector);
+            searched.push_back(result);
+            branch(m, searched, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            return solution_values(m.compile(ModelCompileLevel::Direct), [&](const ModelSpace& solution) {
+                std::vector<int> values;
+                for (const auto& x : searched) {
+                    for (SetVarGlbValues v(solution.var(x)); v(); ++v)
+                        values.push_back(v.val());
+                    values.push_back(-1);
+                }
+                return values;
+            });
+        }
+#endif
+
+    public:
+        FrontendOffsets() : Test::Base("Model::Compile::Legalize::FrontendOffsets") {}
+        bool
+        run() override {
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Full}) {
+                Graph shifted = graph(1, 1), native = graph(0, 1);
+                gecode_reachable(shifted.model, IntArgs({1, 2, 3}), IntArgs({2, 3, 1}), shifted.terminals[0],
+                                 shifted.nodes, shifted.edges, 1, true);
+                dreachable(native.model, IntArgs({0, 1, 2}), IntArgs({1, 2, 0}), native.terminals[0], native.nodes,
+                           native.edges);
+                const auto reachable = solved(shifted, 1, level);
+                if (!check(!reachable.empty() && reachable == solved(native, 0, level),
+                           "offset reachability equals the zero-based form"))
+                    return false;
+                Graph path_shifted = graph(1, 2), path_native = graph(0, 2);
+                gecode_path(path_shifted.model, IntArgs({1, 2, 1}), IntArgs({2, 3, 3}), path_shifted.terminals[0],
+                            path_shifted.terminals[1], path_shifted.nodes, path_shifted.edges, 1, false);
+                graph_path(path_native.model, IntArgs({0, 1, 0}), IntArgs({1, 2, 2}), path_native.terminals[0],
+                           path_native.terminals[1], path_native.nodes, path_native.edges);
+                const auto paths = solved(path_shifted, 1, level);
+                if (!check(!paths.empty() && paths == solved(path_native, 0, level),
+                           "offset paths equal the zero-based form"))
+                    return false;
+            }
+            Gecode::Model outside;
+            const auto selected = outside.bool_vars(2);
+            const BoolRef edge = outside.bool_var();
+            if (!rejects<ModelOutOfRange>(outside, [&] {
+                    gecode_reachable(outside, IntArgs({1}), IntArgs({3}), 1, selected, {edge}, 1, false);
+                }))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            const std::vector<IntSet> constants{IntSet({1}), IntSet(2, 3)};
+            for (bool constant : {true, false}) {
+                const auto offset_solutions = set_selection(constants, constant, true);
+                if (!check(!offset_solutions.empty() && offset_solutions == set_selection(constants, constant, false),
+                           "offset set selection equals the shifted native form"))
+                    return false;
+            }
+            Gecode::Model negative;
+            const SetRef selector = negative.set_var(IntSet::empty, IntSet(0, 3));
+            const SetRef result = negative.set_var(IntSet::empty, IntSet(0, 3));
+            return rejects<Int::OutOfLimits>(negative, [&] {
+                gecode_array_set_element(negative, SOT_UNION, constants, -1, selector, result, IntSet(0, 3));
+            });
+#else
+            return true;
+#endif
+        }
+    } frontend_offsets;
+
     class RegularToDfaPass : public Test::Base {
     public:
         RegularToDfaPass() : Test::Base("Model::Compile::Legalize::RegularToDfa") {}
@@ -227,10 +882,16 @@ namespace Test::Model { namespace {
             Gecode::Model malformed;
             auto mx = malformed.int_vars(1, 1, 2);
             auto mc = malformed.int_var(-10, 10);
-            return rejects<ModelInvalidArgument>(malformed, [&] {
-                cost_regular(malformed, std::vector<IntRef>(mx.begin(), mx.end()), 1, 2, IntArgs({1, 2}), 1,
-                             IntSet({1}), IntArgs({0, 1}), mc);
-            });
+            return rejects<ModelInvalidArgument>(malformed,
+                                                 [&] {
+                                                     cost_regular(malformed, std::vector<IntRef>(mx.begin(), mx.end()),
+                                                                  1, 2, IntArgs({1, 2}), 1, IntSet({1}),
+                                                                  IntArgs({0, 1}), mc);
+                                                 }) &&
+                   rejects<ModelInvalidArgument>(malformed, [&] {
+                       regular_nfa(malformed, std::vector<IntRef>(mx.begin(), mx.end()), 1, 2,
+                                   {IntSet({1}), IntSet({2})}, 1, IntSet({1}));
+                   });
         }
     } regular_to_dfa_pass;
 
@@ -270,6 +931,9 @@ namespace Test::Model { namespace {
             auto x = model.int_vars(3, 1, 2);
             auto c1 = model.int_var(0, 20), c2 = model.int_var(0, 20);
             cost_regular(model, {x[0], x[1]}, 2, 2, IntArgs({1, 2, 2, 1}), 1, IntSet({2}), IntArgs({1, 3, 2, 4}), c1);
+            regular(model, {x[0], x[1], x[2]}, 2, 2, IntArgs({1, 2, 2, 1}), 1, IntSet({1}), IPL_DOM);
+            regular_nfa(model, {x[1], x[2]}, 2, 2, {IntSet({1, 2}), IntSet({1}), IntSet({2}), IntSet({1})}, 1,
+                        IntSet({2}));
             cost_regular(model, {x[1], x[2]}, 2, 2, IntArgs({2, 1, 1, 2}), 1, IntSet({1, 2}), IntArgs({0, 1, 1, 0}),
                          c2);
             branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
@@ -282,7 +946,7 @@ namespace Test::Model { namespace {
                 return false;
             for (const CompiledModel* artifact : {&first, &second, &moved})
                 if (!check(
-                        Compiled::Automaton::records(*artifact).empty() &&
+                        Compiled::Automaton::records(*artifact).size() == 2 &&
                             Compiled::Automaton::cost_records(*artifact).size() == 2 &&
                             same_costs(Compiled::Automaton::costs(*artifact, 1), Compiled::Automaton::costs(first, 1)),
                         "compiled automata"))
@@ -356,6 +1020,18 @@ namespace Test::Model { namespace {
         run() override {
             if (!reification_truth_table())
                 return false;
+            // Values outside an open cover are unconstrained, also when empty.
+            Gecode::Model open;
+            IntRef outside = open.int_var(2, 2), none = open.int_var(0, 0);
+            gecode_global_cardinality(open, {outside}, IntArgs({1}), {none});
+            Gecode::Model bounded;
+            IntRef outside_bound = bounded.int_var(2, 2);
+            gecode_global_cardinality(bounded, {outside_bound}, IntArgs({1}), IntArgs({0}), IntArgs({0}));
+            Gecode::Model empty_open;
+            gecode_global_cardinality(empty_open, std::vector<IntRef>{}, IntArgs(), IntArgs(), IntArgs());
+            for (const Gecode::Model* model : {&open, &bounded, &empty_open})
+                if (model->compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED)
+                    return false;
             // A closed empty cover admits no value.
             Gecode::Model empty_closed;
             IntRef uncovered = empty_closed.int_var(0, 1);
@@ -491,6 +1167,12 @@ namespace Test::Model { namespace {
             const std::vector<Gecode::Model::OptionalIntExpr> entries{{omitted, missing}, {kept, available}};
             if (!rejects<ModelInvalidArgument>(optional_sliding,
                                                [&] { sequence(optional_sliding, entries, IntSet(1, 1), 3, 0, 0); }))
+                return false;
+            // The chain is bounded by the length, not by the upper bounds.
+            Gecode::Model wide_chain;
+            auto wc = wide_chain.int_vars(2, 0, Int::Limits::max);
+            seq_precede_chain(wide_chain, std::vector<IntRef>{wc[0], wc[1]});
+            if (!satisfiable(wide_chain))
                 return false;
             for (ModelCompileLevel level : {ModelCompileLevel::Basic, ModelCompileLevel::Advanced}) {
                 Gecode::Model remapped_sequence;
@@ -795,6 +1477,14 @@ namespace Test::Model { namespace {
         }
 #endif
         static RefOnlyShape
+        flexible_unary_shape() {
+            RefOnlyShape shape("flexible-unary");
+            const IntRef s0 = shape.int_var(0, 3), s1 = shape.int_var(0, 3);
+            const IntRef d0 = shape.int_var(1, 2), d1 = shape.int_var(1, 2);
+            gecode_schedule_unary(shape.model, {s0, s1}, {d0, d1});
+            return shape;
+        }
+        static RefOnlyShape
         optional_cumulatives_shape() {
             RefOnlyShape shape("optional-cumulatives");
             const IntRef start = shape.int_var(0, 2), duration = shape.int_var(1, 2);
@@ -903,23 +1593,16 @@ namespace Test::Model { namespace {
         bool
         run() override {
             using Shape = RefOnlyShape (*)();
-            const Shape shapes[] = {sort_by_shape,
-                                    array_update_shape,
-                                    span_shape,
-                                    count_global_shape,
-                                    count_matches_shape,
+            const Shape shapes[] = {sort_by_shape,         array_update_shape,         span_shape,
+                                    count_global_shape,    count_matches_shape,
 #ifdef GECODE_HAS_SET_VARS
                                     set_global_shape,
 #endif
 #ifdef GECODE_HAS_FLOAT_VARS
-                                    float_piecewise_shape,
-                                    float_neural_shape,
+                                    float_piecewise_shape, float_neural_shape,
 #endif
-                                    optional_cumulatives_shape,
-                                    compact_cumulative_shape,
-                                    packing_shape,
-                                    graph_tree_shape,
-                                    graph_reachable_shape};
+                                    flexible_unary_shape,  optional_cumulatives_shape, compact_cumulative_shape,
+                                    packing_shape,         graph_tree_shape,           graph_reachable_shape};
             bool retained_only = true;
             for (Shape shape : shapes)
                 for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic})

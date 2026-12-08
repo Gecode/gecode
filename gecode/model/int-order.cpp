@@ -28,6 +28,7 @@
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 #include <algorithm>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -223,6 +224,84 @@ namespace Gecode {
                                   static_cast<unsigned char>(p)});
         (void)edit.append_operation(ModelDetail::OperationKind::Order, record);
         edit.commit();
+    }
+
+    namespace {
+        void
+        record_symmetry(Model& m, std::span<const IntRef> x, std::span<const unsigned int> permutations,
+                        unsigned int rows, unsigned int width, bool square, IntPropLevel p, const char* where) {
+            ModelDetail::Store& s = construction_store(Access::store(m), where);
+            validate_propagation_level(p, where);
+            for (const auto& v : x)
+                validate_int(s, v.id(), where);
+            ModelDetail::StoreEdit edit(s, where);
+            auto& symmetries = edit.family(s.globals).symmetries;
+            const std::uint32_t variable_first = edit.reserve(symmetries.variables, x.size());
+            append_indexes(symmetries.variables, x);
+            const std::uint32_t permutation_first = edit.reserve(symmetries.permutations, permutations.size());
+            symmetries.permutations.append(permutations.begin(), permutations.end());
+            const std::uint32_t record = edit.reserve(symmetries.records, 1);
+            symmetries.records.push_back({variable_first, static_cast<std::uint32_t>(x.size()), permutation_first, rows,
+                                          width, static_cast<unsigned char>(square), static_cast<unsigned char>(p)});
+            (void)edit.append_operation(ModelDetail::OperationKind::Symmetry, record);
+            edit.commit();
+        }
+    } // namespace
+
+    void
+    var_perm_sym(Model& m, const Model::IntExprArgs& variables, const IntArgs& permutations, unsigned int rows,
+                 IntPropLevel p) {
+        const char* where = "var_perm_sym(Model)";
+        const auto x = ModelDetail::IntIdentity::extract(variables, where);
+        if (rows == 0)
+            throw ModelInvalidArgument(std::string(where) + ": zero rows");
+        const std::size_t width = x.size();
+        if (width > static_cast<std::size_t>(INT_MAX) || rows > static_cast<unsigned int>(INT_MAX) ||
+            width && rows > std::numeric_limits<std::size_t>::max() / width ||
+            static_cast<std::size_t>(rows) * width != static_cast<std::size_t>(permutations.size()))
+            throw Int::ArgumentSizeMismatch(where);
+        Region region;
+        unsigned char* seen = region.alloc<unsigned char>(static_cast<unsigned long>(width));
+        unsigned int* positions = region.alloc<unsigned int>(static_cast<unsigned long>(permutations.size()));
+        for (unsigned int r = 0; r < rows; r++) {
+            std::fill(seen, seen + width, 0);
+            for (std::size_t i = 0; i < width; i++) {
+                const std::size_t entry = static_cast<std::size_t>(r) * width + i;
+                const int v = permutations[static_cast<int>(entry)];
+                if (v < 0 || std::cmp_greater_equal(v, width) || seen[v])
+                    throw ModelInvalidArgument(std::string(where) + ": invalid permutation");
+                seen[v] = 1;
+                positions[entry] = static_cast<unsigned int>(v);
+            }
+        }
+        {
+            ModelDetail::Store& s = construction_store(Access::store(m), where);
+            for (const auto& v : x)
+                validate_int(s, v.id(), where);
+        }
+        if (width == 0 || rows == 1)
+            return;
+        record_symmetry(m, ModelDetail::view(x),
+                        std::span<const unsigned int>(positions, static_cast<std::size_t>(permutations.size())), rows,
+                        static_cast<unsigned int>(width), false, p, where);
+    }
+
+    void
+    var_sqr_sym(Model& m, const Model::IntExprArgs& variables, unsigned int dimension, IntPropLevel p) {
+        const char* where = "var_sqr_sym(Model)";
+        const auto x = ModelDetail::IntIdentity::extract(variables, where);
+        const std::size_t d = dimension;
+        if (d > static_cast<std::size_t>(INT_MAX) || (d && d > std::numeric_limits<std::size_t>::max() / d) ||
+            d * d != x.size())
+            throw Int::ArgumentSizeMismatch(where);
+        {
+            ModelDetail::Store& s = construction_store(Access::store(m), where);
+            for (const auto& v : x)
+                validate_int(s, v.id(), where);
+        }
+        if (d < 2)
+            return;
+        record_symmetry(m, ModelDetail::view(x), {}, 1, dimension, true, p, where);
     }
 
     void

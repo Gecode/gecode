@@ -70,12 +70,6 @@ namespace Gecode::FlatZinc {
         void rethrow() const;
     };
 
-    /// Access to the model-local blackbox context while posting and searching.
-    class BlackBoxAccess {
-    public:
-        static BlackBoxContextHandle& context(FlatZincSpace& s);
-    };
-
     void blackbox(Home home, BlackBoxContextHandle& context, const IntVarArgs& int_in, const IntVarArgs& int_out,
 #ifdef GECODE_HAS_FLOAT_VARS
                   const FloatVarArgs& float_in, const FloatVarArgs& float_out,
