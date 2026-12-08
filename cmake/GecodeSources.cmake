@@ -294,12 +294,22 @@ set(GECODE_MODEL_SET_SOURCES
   gecode/model/set-expr.cpp
 )
 
+set(GECODE_MODEL_FLOAT_SOURCES
+  gecode/model/float.cpp
+  gecode/model/float-branch.cpp
+  gecode/model/float-expr.cpp
+  gecode/model/inspection-float.cpp
+  gecode/model/legalize-float.cpp
+  gecode/model/lower-float.cpp
+)
+
 # Installed and documented Model headers. Every other header under
 # gecode/model is internal and is neither installed nor documented.
 set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model.hh
   gecode/model/core.hh
   gecode/model/exception.hpp
+  gecode/model/float.hh
   gecode/model/int.hh
   gecode/model/passes.hh
   gecode/model/print.hh
@@ -314,6 +324,7 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/records/distance.hh
   gecode/model/records/element.hh
   gecode/model/records/expression.hh
+  gecode/model/records/float.hh
   gecode/model/records/flow.hh
   gecode/model/records/global.hh
   gecode/model/records/graph.hh
@@ -572,6 +583,7 @@ set(GECODE_TEST_SOURCES
   test/model/open-var-list.cpp
   test/model/output.cpp
   test/model/posting.cpp
+  test/model/posting-float.cpp
   test/model/posting-global.cpp
   test/model/posting-int.cpp
   test/model/posting-scheduling.cpp
@@ -582,6 +594,7 @@ set(GECODE_TEST_SOURCES
   test/model/semantic-arithmetic.cpp
   test/model/semantic-bool.cpp
   test/model/semantic-coverage.cpp
+  test/model/semantic-float.cpp
   test/model/semantic-global.cpp
   test/model/semantic-graph.cpp
   test/model/semantic-int.cpp

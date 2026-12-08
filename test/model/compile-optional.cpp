@@ -992,7 +992,11 @@ namespace Test::Model { namespace {
         run() override {
             // Activate each later legalizer beside a graph. The independent sum
             // must remain eligible, while graph primitives add no admissions.
+#ifdef GECODE_HAS_FLOAT_VARS
+            const int families = 7;
+#else
             const int families = 5;
+#endif
             for (int family = 0; family < families; family++) {
                 Gecode::Model sibling;
                 if (family == 1) {
@@ -1013,6 +1017,24 @@ namespace Test::Model { namespace {
                     auto value = sibling.int_var(1, 1), result = sibling.int_var(1, 1);
                     write(sibling, {input}, position, value, {result});
                 }
+#ifdef GECODE_HAS_FLOAT_VARS
+                else if (family == 5) {
+                    auto x = sibling.float_var(0, 0), y = sibling.float_var(0, 0);
+                    FloatValArgs knots(2);
+                    knots[0] = 0;
+                    knots[1] = 1;
+                    piecewise_linear(sibling, x, y, knots, knots);
+                } else if (family == 6) {
+                    auto x = sibling.float_var(1, 1), y = sibling.float_var(1, 1);
+                    FloatValArgs bias(2);
+                    bias[0] = 0;
+                    bias[1] = 0;
+                    FloatValArgs weights(1);
+                    weights[0] = 1;
+                    neural_net(sibling, {x}, IntArgs({0}), {y}, IntArgs({1}), bias, weights, IntArgs({0}),
+                               IntArgs({0, 0}), ModelNeuronType::Linear);
+                }
+#endif
                 auto independent = sibling.int_vars(2, 0, 1);
                 auto total = sibling.int_aux(0, 2);
                 linear(sibling, IntArgs({1, 1, -1}),

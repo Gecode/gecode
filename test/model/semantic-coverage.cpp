@@ -119,6 +119,9 @@ namespace Test::Model::Semantic { namespace {
 #ifdef GECODE_HAS_SET_VARS
         {"set.hh", "expr", "", excluded, creates_auxiliary},
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        {"float.hh", "expr", "", excluded, creates_auxiliary},
+#endif
     };
 
     /// A posting function declared in an installed header
@@ -203,7 +206,11 @@ namespace Test::Model::Semantic { namespace {
 #endif
         }
         if (macro == "GECODE_HAS_FLOAT_VARS") {
+#ifdef GECODE_HAS_FLOAT_VARS
+            return Macro::Defined;
+#else
             return Macro::Undefined;
+#endif
         }
         if (macro == "GECODE_HAS_MPFR") {
 #ifdef GECODE_HAS_MPFR

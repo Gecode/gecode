@@ -286,6 +286,16 @@ namespace Gecode {
     }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    flatzinc_completion_branch(Model& model, const Model::FloatExprArgs& variables,
+                               const TieBreak<FloatVarBranch>& variable_selection,
+                               const FloatValBranch& value_selection) {
+        ModelDetail::FloatBranchRecorder::record(model, variables, variable_selection, value_selection, nullptr,
+                                                 nullptr, true, "flatzinc_completion_branch(Model,float)");
+    }
+#endif
+
 } // namespace Gecode
 
 // STATISTICS: model-any

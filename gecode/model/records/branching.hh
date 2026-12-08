@@ -81,6 +81,15 @@ namespace Gecode {
     };
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Inspection of the float branchings during a pass callback.
+    class GECODE_MODEL_EXPORT ModelFloatBranch {
+    public:
+        /// The float branchings and assignments of the callback's entry operations.
+        static ModelPassRecords<ModelBranchRecord> records(const ModelPassContext&);
+    };
+#endif
+
     /**
      * Accessor of one assignment of the items of a multidimensional bin
      * packing, posted by assign(Model&, ModelBinPackingConflicts, const

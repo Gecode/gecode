@@ -227,6 +227,12 @@ namespace Gecode {
             return objective;
         }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        void
+        validate_float(const ModelDetail::Store& s, std::uint64_t id, const char* where) {
+            ModelDetail::construction_validate<ModelDetail::FloatFamily>(s, id, where);
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         void
         validate_set(const ModelDetail::Store& s, std::uint64_t id, const char* where) {
@@ -270,6 +276,12 @@ namespace Gecode {
         dependency_id(const Model::BoolExpr& expression, const char* location) {
             return ModelDetail::BoolIdentity::extract(expression, location).id();
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::uint64_t
+        dependency_id(const Model::FloatExpr& expression, const char* location) {
+            return ModelDetail::FloatIdentity::require(expression, location);
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::uint64_t
         dependency_id(const Model::SetExpr& expression, const char* location) {
@@ -285,6 +297,10 @@ namespace Gecode {
                 validate_int(s, dependency_id(expression, location), location);
             for (const Model::BoolExpr& expression : dependencies.booleans)
                 validate_bool(s, dependency_id(expression, location), location);
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (const Model::FloatExpr& expression : dependencies.floats)
+                validate_float(s, dependency_id(expression, location), location);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             for (const Model::SetExpr& expression : dependencies.sets)
                 validate_set(s, dependency_id(expression, location), location);
@@ -305,6 +321,9 @@ namespace Gecode {
             };
             require(s.int_retained, dependencies.integers, "integer");
             require(s.bool_retained, dependencies.booleans, "Boolean");
+#ifdef GECODE_HAS_FLOAT_VARS
+            require(s.float_retained, dependencies.floats, "float");
+#endif
 #ifdef GECODE_HAS_SET_VARS
             require(s.set_retained, dependencies.sets, "set");
 #endif
@@ -355,6 +374,10 @@ namespace Gecode {
             append_dependencies(edit, custom.int_dependencies, dependencies.integers, location);
         const std::uint32_t bool_first =
             append_dependencies(edit, custom.bool_dependencies, dependencies.booleans, location);
+#ifdef GECODE_HAS_FLOAT_VARS
+        const std::uint32_t float_first =
+            append_dependencies(edit, custom.float_dependencies, dependencies.floats, location);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         const std::uint32_t set_first = append_dependencies(edit, custom.set_dependencies, dependencies.sets, location);
 #endif
@@ -364,8 +387,12 @@ namespace Gecode {
         custom.records.push_back({int_first, bool_first,
                                   static_cast<std::uint32_t>(dependency_count(dependencies.integers)),
                                   static_cast<std::uint32_t>(dependency_count(dependencies.booleans))
-#ifdef GECODE_HAS_SET_VARS
+#ifdef GECODE_HAS_FLOAT_VARS
                                       ,
+                                  float_first, static_cast<std::uint32_t>(dependency_count(dependencies.floats))
+#endif
+#ifdef GECODE_HAS_SET_VARS
+                                                   ,
                                   set_first, static_cast<std::uint32_t>(dependency_count(dependencies.sets))
 #endif
         });
@@ -486,6 +513,12 @@ namespace Gecode {
                     return "BoolRef";
                 else if constexpr (std::is_same_v<Handle, Model::BoolAux>)
                     return "BoolAux";
+#ifdef GECODE_HAS_FLOAT_VARS
+                else if constexpr (std::is_same_v<Handle, Model::FloatRef>)
+                    return "FloatRef";
+                else if constexpr (std::is_same_v<Handle, Model::FloatAux>)
+                    return "FloatAux";
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 else if constexpr (std::is_same_v<Handle, Model::SetRef>)
                     return "SetRef";
@@ -575,6 +608,12 @@ namespace Gecode {
         template class HandleMatrix<Model::IntAux>;
         template class HandleMatrix<Model::BoolRef>;
         template class HandleMatrix<Model::BoolAux>;
+#ifdef GECODE_HAS_FLOAT_VARS
+        template class HandleArray<Model::FloatRef>;
+        template class HandleArray<Model::FloatAux>;
+        template class HandleMatrix<Model::FloatRef>;
+        template class HandleMatrix<Model::FloatAux>;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         template class HandleArray<Model::SetRef>;
         template class HandleArray<Model::SetAux>;
@@ -583,6 +622,74 @@ namespace Gecode {
 #endif
 
     } // namespace ModelDetail
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::FloatExpr::FloatExpr() noexcept : _constant(0.0), _size(0), _valid(true) {}
+    Model::FloatExpr::FloatExpr(FloatRef value) noexcept : _constant(0.0), _size(1), _valid(true) {
+        _terms[0] = {value.id(), FloatVal(1.0)};
+    }
+    Model::FloatExpr::FloatExpr(FloatAux value) noexcept : _constant(0.0), _size(1), _valid(true) {
+        _terms[0] = {value.id(), FloatVal(1.0)};
+    }
+    Model::FloatExpr::FloatExpr(const FloatVal& value) noexcept : _constant(value), _size(0), _valid(true) {}
+    Model::FloatExpr::FloatExpr(std::uint64_t id) noexcept : _constant(0.0), _size(1), _valid(true) {
+        _terms[0] = {id, FloatVal(1.0)};
+    }
+    const Model::FloatExpr::Term&
+    Model::FloatExpr::term(std::size_t i) const noexcept {
+        return _spill ? _spill->terms[i] : _terms[i];
+    }
+    bool
+    Model::FloatExpr::compound() const noexcept {
+        return _spill && _spill->node;
+    }
+    std::uint64_t
+    Model::FloatExpr::id() const noexcept {
+        return !compound() && _size == 1 && _constant == FloatVal(0.0) && term(0).coefficient == FloatVal(1.0)
+                   ? term(0).id
+                   : 0;
+    }
+    void
+    Model::FloatExpr::detach() {
+        if (_spill && _spill.use_count() != 1)
+            _spill = std::make_shared<ModelDetail::FloatExpressionStorage>(*_spill);
+    }
+    void
+    Model::FloatExpr::append(const Term& value) {
+        if (_size == std::numeric_limits<std::uint32_t>::max())
+            throw ModelLimitExceeded("Model::FloatExpr: term count exhausted");
+        if (!_spill && _size < 2) {
+            _terms[_size++] = value;
+            return;
+        }
+        if (!_spill) {
+            _spill = std::make_shared<ModelDetail::FloatExpressionStorage>();
+            _spill->terms.append(_terms, _terms + _size);
+        } else {
+            detach();
+        }
+        _spill->terms.push_back(value);
+        ++_size;
+    }
+
+    Model::FloatExpr
+    ModelDetail::FloatExpressionBuilder::make(FloatExpressionNode::Kind kind, Pool<Model::FloatExpr> inputs,
+                                              int parameter, bool array) {
+        Model::FloatExpr expression;
+        Access::spill(expression) = std::make_shared<FloatExpressionStorage>();
+        Access::spill(expression)->node =
+            std::make_shared<const FloatExpressionNode>(kind, std::move(inputs), Pool<FloatVal>(), parameter, array);
+        return expression;
+    }
+    Model::FloatExpr
+    ModelDetail::FloatExpressionBuilder::sum(Pool<Model::FloatExpr> inputs, Pool<FloatVal> weights) {
+        Model::FloatExpr expression;
+        Access::spill(expression) = std::make_shared<FloatExpressionStorage>();
+        Access::spill(expression)->node = std::make_shared<const FloatExpressionNode>(
+            FloatExpressionNode::Kind::Sum, std::move(inputs), std::move(weights), 0, false);
+        return expression;
+    }
+#endif
 
     const Model::IntExpr::Term&
     Model::IntExpr::term(std::size_t i) const noexcept {
@@ -718,6 +825,18 @@ namespace Gecode {
     ModelDetail::BoolIntDomainNode::~BoolIntDomainNode() {
         ExpressionRelease::release(integer);
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    ModelDetail::BoolFloatRelationNode::~BoolFloatRelationNode() {
+        ExpressionRelease::release(Access::left(relation));
+        ExpressionRelease::release(Access::right(relation));
+    }
+    ModelDetail::BoolFloatDomainNode::~BoolFloatDomainNode() {
+        ExpressionRelease::release(floating);
+    }
+    ModelDetail::BoolFloatRangeNode::~BoolFloatRangeNode() {
+        ExpressionRelease::release(floating);
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     ModelDetail::BoolSetRelationNode::~BoolSetRelationNode() {
         ExpressionRelease::release(Access::left(relation));
@@ -745,12 +864,21 @@ namespace Gecode {
         ExpressionRelease::release(integer);
     }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    ModelDetail::FloatExpressionNode::~FloatExpressionNode() {
+        ExpressionRelease::release(inputs);
+    }
+#endif
 
     Model::BoolExpr::BoolExpr(std::shared_ptr<const ModelDetail::BoolExpressionNode> node)
         : _id(0), _node(std::move(node)) {}
 
     Model::BoolExpr::BoolExpr(const IntRelation& relation)
         : BoolExpr(ModelDetail::BoolExpressionBuilder::relation(relation)) {}
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::BoolExpr::BoolExpr(const FloatRelation& relation)
+        : BoolExpr(ModelDetail::BoolExpressionBuilder::float_relation(relation)) {}
+#endif
 #ifdef GECODE_HAS_SET_VARS
     Model::BoolExpr::BoolExpr(const SetRelation& relation)
         : BoolExpr(ModelDetail::BoolExpressionBuilder::set_relation(relation)) {}
@@ -782,6 +910,21 @@ namespace Gecode {
     ModelDetail::BoolExpressionBuilder::element(Pool<Model::BoolExpr> choices, Model::IntExpr index) {
         return make<BoolElementNode>(std::move(choices), std::move(index));
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::float_relation(const Model::FloatRelation& relation) {
+        return make<BoolFloatRelationNode>(relation);
+    }
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::float_domain(Model::FloatExpr floating, const FloatVal& value) {
+        return make<BoolFloatDomainNode>(std::move(floating), value);
+    }
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::float_range(Model::FloatExpr floating, FloatNum min, FloatNum max) {
+        return make<BoolFloatRangeNode>(std::move(floating), min, max);
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     Model::BoolExpr
@@ -1039,6 +1182,172 @@ namespace Gecode {
     dom(Model::IntExpr integer, const IntSet& values) {
         return ModelDetail::BoolExpressionBuilder::domain(std::move(integer), values);
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::FloatExpr
+    operator+(Model::FloatExpr a, Model::FloatExpr b) {
+        if (Access::compound(a) || Access::compound(b))
+            return ModelDetail::FloatExpressionBuilder::sum({std::move(a), std::move(b)},
+                                                            {FloatVal(1.0), FloatVal(1.0)});
+        Access::constant(a) = Access::constant(a) + Access::constant(b);
+        Access::set_valid(a, Access::valid(a) && Access::valid(b));
+        for (std::size_t i = 0; i < Access::size(b); ++i)
+            Access::append(a, Access::term(b, i));
+        return a;
+    }
+    Model::FloatExpr
+    operator-(Model::FloatExpr x) {
+        if (Access::compound(x))
+            return ModelDetail::FloatExpressionBuilder::sum({std::move(x)}, {FloatVal(-1.0)});
+        Access::constant(x) = -Access::constant(x);
+        Access::detach(x);
+        for (std::size_t i = 0; i < Access::size(x); ++i) {
+            auto& term = Access::spill(x) ? Access::spill(x)->terms[i] : Access::terms(x)[i];
+            term.coefficient = -term.coefficient;
+        }
+        return x;
+    }
+    Model::FloatExpr
+    operator-(Model::FloatExpr a, Model::FloatExpr b) {
+        return std::move(a) + (-std::move(b));
+    }
+    Model::FloatExpr
+    operator*(const FloatVal& n, Model::FloatExpr x) {
+        if (Access::compound(x))
+            return ModelDetail::FloatExpressionBuilder::sum({std::move(x)}, {n});
+        Access::constant(x) = n * Access::constant(x);
+        Access::detach(x);
+        for (std::size_t i = 0; i < Access::size(x); ++i) {
+            auto& term = Access::spill(x) ? Access::spill(x)->terms[i] : Access::terms(x)[i];
+            term.coefficient = n * term.coefficient;
+        }
+        return x;
+    }
+    Model::FloatExpr
+    operator*(Model::FloatExpr x, const FloatVal& n) {
+        return n * std::move(x);
+    }
+    Model::FloatExpr
+    sum(const Model::FloatExprArgs& values) {
+        for (const auto& value : values)
+            if (Access::compound(value))
+                return ModelDetail::FloatExpressionBuilder::sum(
+                    ModelDetail::Pool<Model::FloatExpr>(values.begin(), values.end()),
+                    ModelDetail::Pool<FloatVal>(static_cast<std::size_t>(values.size()), FloatVal(1.0)));
+        Model::FloatExpr result;
+        for (const auto& value : values)
+            result = std::move(result) + value;
+        return result;
+    }
+    Model::FloatExpr
+    sum(const FloatValArgs& weights, const Model::FloatExprArgs& values) {
+        Model::FloatExpr result;
+        if (weights.size() != values.size()) {
+            Access::set_valid(result, false);
+            return result;
+        }
+        for (const auto& value : values)
+            if (Access::compound(value))
+                return ModelDetail::FloatExpressionBuilder::sum(
+                    ModelDetail::Pool<Model::FloatExpr>(values.begin(), values.end()),
+                    ModelDetail::Pool<FloatVal>(weights.begin(), weights.end()));
+        for (int i = 0; i < weights.size(); ++i)
+            result = std::move(result) + weights[i] * values[i];
+        return result;
+    }
+
+    namespace {
+        using FloatKind = ModelDetail::FloatExpressionNode::Kind;
+        Model::FloatExpr
+        float_node(FloatKind kind, ModelDetail::Pool<Model::FloatExpr> values, int parameter = 0, bool array = false) {
+            return ModelDetail::FloatExpressionBuilder::make(kind, std::move(values), parameter, array);
+        }
+    } // namespace
+    Model::FloatExpr
+    operator*(Model::FloatExpr a, Model::FloatExpr b) {
+        return float_node(FloatKind::Times, {std::move(a), std::move(b)});
+    }
+    Model::FloatExpr
+    operator/(Model::FloatExpr a, Model::FloatExpr b) {
+        return float_node(FloatKind::Div, {std::move(a), std::move(b)});
+    }
+    Model::FloatExpr
+    abs(Model::FloatExpr x) {
+        return float_node(FloatKind::Abs, {std::move(x)});
+    }
+    Model::FloatExpr
+    min(Model::FloatExpr a, Model::FloatExpr b) {
+        return float_node(FloatKind::Min, {std::move(a), std::move(b)});
+    }
+    Model::FloatExpr
+    max(Model::FloatExpr a, Model::FloatExpr b) {
+        return float_node(FloatKind::Max, {std::move(a), std::move(b)});
+    }
+    Model::FloatExpr
+    min(const Model::FloatExprArgs& values) {
+        return float_node(FloatKind::Min, ModelDetail::Pool<Model::FloatExpr>(values.begin(), values.end()), 0, true);
+    }
+    Model::FloatExpr
+    max(const Model::FloatExprArgs& values) {
+        return float_node(FloatKind::Max, ModelDetail::Pool<Model::FloatExpr>(values.begin(), values.end()), 0, true);
+    }
+    Model::FloatExpr
+    sqr(Model::FloatExpr x) {
+        return float_node(FloatKind::Sqr, {std::move(x)});
+    }
+    Model::FloatExpr
+    sqrt(Model::FloatExpr x) {
+        return float_node(FloatKind::Sqrt, {std::move(x)});
+    }
+    Model::FloatExpr
+    pow(Model::FloatExpr x, int n) {
+        return float_node(FloatKind::Pow, {std::move(x)}, n);
+    }
+    Model::FloatExpr
+    nroot(Model::FloatExpr x, int n) {
+        return float_node(FloatKind::NRoot, {std::move(x)}, n);
+    }
+#define GECODE_MODEL_FLOAT_RELATION_DEF(OP, REL)                                                                       \
+    Model::FloatRelation operator OP(Model::FloatExpr a, Model::FloatExpr b) {                                         \
+        return {std::move(a), REL, std::move(b)};                                                                      \
+    }                                                                                                                  \
+    Model::FloatRelation operator OP(Model::FloatExpr a, const FloatVal& b) {                                          \
+        return {std::move(a), REL, Model::FloatExpr(b)};                                                               \
+    }                                                                                                                  \
+    Model::FloatRelation operator OP(const FloatVal& a, Model::FloatExpr b) {                                          \
+        return {Model::FloatExpr(a), REL, std::move(b)};                                                               \
+    }
+    GECODE_MODEL_FLOAT_RELATION_DEF(==, FRT_EQ)
+    GECODE_MODEL_FLOAT_RELATION_DEF(!=, FRT_NQ)
+    GECODE_MODEL_FLOAT_RELATION_DEF(<, FRT_LT)
+    GECODE_MODEL_FLOAT_RELATION_DEF(<=, FRT_LQ)
+    GECODE_MODEL_FLOAT_RELATION_DEF(>, FRT_GR)
+    GECODE_MODEL_FLOAT_RELATION_DEF(>=, FRT_GQ)
+#undef GECODE_MODEL_FLOAT_RELATION_DEF
+    Model::BoolExpr
+    dom(Model::FloatExpr x, const FloatVal& value) {
+        return ModelDetail::BoolExpressionBuilder::float_domain(std::move(x), value);
+    }
+    Model::BoolExpr
+    dom(Model::FloatExpr x, FloatNum min, FloatNum max) {
+        return ModelDetail::BoolExpressionBuilder::float_range(std::move(x), min, max);
+    }
+#ifdef GECODE_HAS_MPFR
+#define GECODE_MODEL_FLOAT_UNARY(NAME, KIND)                                                                           \
+    Model::FloatExpr NAME(Model::FloatExpr x) {                                                                        \
+        return float_node(FloatKind::KIND, {std::move(x)});                                                            \
+    }
+    GECODE_MODEL_FLOAT_UNARY(exp, Exp)
+    GECODE_MODEL_FLOAT_UNARY(log, Log)
+    GECODE_MODEL_FLOAT_UNARY(asin, ASin)
+    GECODE_MODEL_FLOAT_UNARY(sin, Sin)
+    GECODE_MODEL_FLOAT_UNARY(acos, ACos)
+    GECODE_MODEL_FLOAT_UNARY(cos, Cos)
+    GECODE_MODEL_FLOAT_UNARY(atan, ATan)
+    GECODE_MODEL_FLOAT_UNARY(tan, Tan)
+#undef GECODE_MODEL_FLOAT_UNARY
+#endif
+#endif
 
     Model::IntExpr
     operator+(Model::IntExpr a, Model::IntExpr b) {
@@ -1512,6 +1821,9 @@ namespace Gecode {
             };
             select(variables.integers, ModelVariableType::Integer);
             select(variables.booleans, ModelVariableType::Boolean);
+#ifdef GECODE_HAS_FLOAT_VARS
+            select(variables.floats, ModelVariableType::Float);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             select(variables.sets, ModelVariableType::Set);
 #endif
@@ -1556,6 +1868,11 @@ namespace Gecode {
         case ModelVariableType::Boolean:
             indexes = group_indexes(variables.booleans, location);
             break;
+#ifdef GECODE_HAS_FLOAT_VARS
+        case ModelVariableType::Float:
+            indexes = group_indexes(variables.floats, location);
+            break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case ModelVariableType::Set:
             indexes = group_indexes(variables.sets, location);
@@ -1570,6 +1887,86 @@ namespace Gecode {
         groups.push_back({std::move(name), type, std::move(indexes), false});
         edit.commit();
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::FloatRefMatrix
+    Model::matrix(FloatRefArray variables, std::size_t columns, std::size_t rows) const {
+        return matrix_view<FloatRefMatrix>(_store, ModelVariableType::Float, variables, columns, rows);
+    }
+
+    Model::FloatAuxMatrix
+    Model::matrix(FloatAuxArray variables, std::size_t columns, std::size_t rows) const {
+        return matrix_view<FloatAuxMatrix>(_store, ModelVariableType::Float, variables, columns, rows);
+    }
+    Model::FloatRef
+    Model::float_var(FloatNum min, FloatNum max) {
+        return float_vars_impl(1, min, max, true, "Model::float_var")[0];
+    }
+    Model::FloatRefArray
+    Model::float_vars(std::size_t n, FloatNum min, FloatNum max) {
+        return float_vars_impl(n, min, max, true, "Model::float_vars");
+    }
+    Model::FloatAux
+    Model::float_aux(FloatNum min, FloatNum max) {
+        return float_auxs(1, min, max)[0];
+    }
+    Model::FloatAuxArray
+    Model::float_auxs(std::size_t n, FloatNum min, FloatNum max) {
+        const FloatRefArray variables = float_vars_impl(n, min, max, false, "Model::float_auxs");
+        return Access::make<FloatAuxArray>(Access::origin(variables), Access::first(variables),
+                                           Access::size(variables));
+    }
+    Model::FloatRefArray
+    Model::float_vars_impl(std::size_t n, FloatNum min, FloatNum max, bool retained, const char* where) {
+        ModelDetail::Store& s = ModelDetail::construction_store(_store, where);
+        Float::Limits::check(min, where);
+        Float::Limits::check(max, where);
+        if (min > max)
+            throw Float::VariableEmptyDomain(where);
+        if (!n)
+            return Access::make<FloatRefArray>(s.origin,
+                                               static_cast<std::uint32_t>(s.floats ? s.floats->domains.size() : 0), 0);
+        ModelDetail::StoreEdit edit(s, where);
+        const std::uint32_t first = edit.append_variables(edit.family(s.floats).domains, s.float_retained, n,
+                                                          ModelDetail::FloatDomain{min, max}, retained);
+        edit.commit();
+        return Access::make<FloatRefArray>(s.origin, first, static_cast<std::uint32_t>(n));
+    }
+
+    Model::FloatRef
+    Model::keep(FloatAux variable) {
+        return keep_variable<ModelDetail::FloatFamily>(_store, variable.id());
+    }
+
+    namespace {
+        /// Record the float variable \a x as the objective of \a model with BAB \a step
+        void
+        record_float_objective(Model& model, Model::FloatExpr x, FloatNum step, Sense sense, const char* location) {
+            ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), location);
+            const std::uint64_t id = ModelDetail::FloatIdentity::require(std::move(x), location);
+            validate_float(s, id, location);
+            if (!std::isfinite(step) || step < 0.0)
+                throw ModelInvalidArgument(std::string(location) +
+                                           ": float optimization step must be finite and nonnegative");
+            reject_second_objective(s, location);
+            ModelDetail::Objective objective = new_objective(s, ModelDetail::ObjectiveKind::Float, sense);
+            objective.float_variable = handle_index(id);
+            objective.float_step = step;
+            ModelDetail::StoreEdit edit(s, location);
+            edit.commit();
+            s.objective = std::move(objective);
+        }
+    } // namespace
+
+    void
+    minimize(Model& m, Model::FloatExpr x, FloatNum step) {
+        record_float_objective(m, std::move(x), step, Sense::Minimize, "minimize(Model,float)");
+    }
+    void
+    maximize(Model& m, Model::FloatExpr x, FloatNum step) {
+        record_float_objective(m, std::move(x), step, Sense::Maximize, "maximize(Model,float)");
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     Model::SetRefMatrix
@@ -1668,6 +2065,12 @@ namespace Gecode {
     Model::bool_var_count() const noexcept {
         return _store ? _store->bool_domains.size() : 0;
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    std::size_t
+    Model::float_var_count() const noexcept {
+        return _store && _store->floats ? _store->floats->domains.size() : 0;
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     std::size_t
     Model::set_var_count() const noexcept {
@@ -1807,6 +2210,9 @@ namespace Gecode {
         validate_dependencies(s, dependencies, location);
         auto custom = std::make_shared<const ModelDetail::CustomObjective>(
             dependency_indexes(dependencies.integers, location), dependency_indexes(dependencies.booleans, location),
+#ifdef GECODE_HAS_FLOAT_VARS
+            dependency_indexes(dependencies.floats, location),
+#endif
 #ifdef GECODE_HAS_SET_VARS
             dependency_indexes(dependencies.sets, location),
 #endif
@@ -1821,6 +2227,11 @@ namespace Gecode {
         if (s.bool_retained)
             for (std::uint32_t index : custom->booleans)
                 s.bool_retained->set(index, true);
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (s.float_retained)
+            for (std::uint32_t index : custom->floats)
+                s.float_retained->set(index, true);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         if (s.set_retained)
             for (std::uint32_t index : custom->sets)
@@ -1878,6 +2289,27 @@ namespace Gecode {
         record_output_descriptor(s, ModelOutputKind::BoolScalar, handle_index(variable.id()), 1, 1, 1, format,
                                  "output(Model, BoolRef)");
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    output(Model& model, FloatRef variable, const ModelOutputFormat& format) {
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), "output(Model, FloatRef)");
+        validate_float(s, variable.id(), "output(Model, FloatRef)");
+        record_output_descriptor(s, ModelOutputKind::FloatScalar, handle_index(variable.id()), 1, 1, 1, format,
+                                 "output(Model, FloatRef)");
+    }
+
+    void
+    output(Model& model, Model::FloatRefArray variables, const ModelOutputFormat& format) {
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), "output(Model, FloatRefArray)");
+        const std::uint32_t first = variables.empty() ? 0 : handle_index(variables[0].id());
+        if (!variables.empty()) {
+            validate_float(s, variables[0].id(), "output(Model, FloatRefArray)");
+            validate_float(s, variables[variables.size() - 1].id(), "output(Model, FloatRefArray)");
+        }
+        record_output_descriptor(s, ModelOutputKind::FloatArray, first, 1, 1,
+                                 static_cast<std::uint32_t>(variables.size()), format, "output(Model, FloatRefArray)");
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     void
     output(Model& model, SetRef variable, const ModelOutputFormat& format) {
@@ -1961,6 +2393,19 @@ namespace Gecode {
     }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    output(Model& model, Model::FloatRefMatrix variables, const ModelOutputFormat& format) {
+        const char* location = "output(Model, FloatRefMatrix)";
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), location);
+        if (!variables.empty()) {
+            validate_float(s, make_handle(Access::origin(variables), Access::first(variables)), location);
+            validate_float(s, last_cell(variables), location);
+        }
+        record_output_rows(s, variables, ModelOutputKind::FloatArray, format, location);
+    }
+#endif
+
     void
     output_callback(Model& model, std::string name, const ModelDependencies& dependencies,
                     ModelOutputCallback callback) {
@@ -1978,20 +2423,27 @@ namespace Gecode {
         auto& indexes = output.callback_dependencies;
         const std::uint32_t int_first = append_dependencies(edit, indexes, dependencies.integers, location);
         const std::uint32_t bool_first = append_dependencies(edit, indexes, dependencies.booleans, location);
+#ifdef GECODE_HAS_FLOAT_VARS
+        const std::uint32_t float_first = append_dependencies(edit, indexes, dependencies.floats, location);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         const std::uint32_t set_first = append_dependencies(edit, indexes, dependencies.sets, location);
 #endif
         (void)edit.reserve(output.callbacks, 1);
         output.callbacks.push_back(std::move(owned));
         const std::uint32_t record = edit.reserve(output.callback_records, 1);
-        output.callback_records.push_back({int_first, bool_first,
-                                           static_cast<std::uint32_t>(dependency_count(dependencies.integers)),
-                                           static_cast<std::uint32_t>(dependency_count(dependencies.booleans))
-#ifdef GECODE_HAS_SET_VARS
-                                               ,
-                                           set_first, static_cast<std::uint32_t>(dependency_count(dependencies.sets))
+        output.callback_records.push_back(
+            {int_first, bool_first, static_cast<std::uint32_t>(dependency_count(dependencies.integers)),
+             static_cast<std::uint32_t>(dependency_count(dependencies.booleans))
+#ifdef GECODE_HAS_FLOAT_VARS
+                 ,
+             float_first, static_cast<std::uint32_t>(dependency_count(dependencies.floats))
 #endif
-        });
+#ifdef GECODE_HAS_SET_VARS
+                              ,
+             set_first, static_cast<std::uint32_t>(dependency_count(dependencies.sets))
+#endif
+            });
         (void)edit.reserve(output.segments, 1);
         output.segments.push_back({record, 0, 0, 0, ModelOutputKind::Callback, ModelOutputFormat()});
         edit.commit();
@@ -2098,6 +2550,9 @@ namespace Gecode {
         std::size_t
         dependency_total(const ModelDependencies& dependencies) noexcept {
             std::size_t total = dependency_count(dependencies.integers) + dependency_count(dependencies.booleans);
+#ifdef GECODE_HAS_FLOAT_VARS
+            total += dependency_count(dependencies.floats);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             total += dependency_count(dependencies.sets);
 #endif
@@ -2118,6 +2573,10 @@ namespace Gecode {
                 return append_dependencies(edit, custom.int_dependencies, variables.integers, location);
             case TraceKind::Boolean:
                 return append_dependencies(edit, custom.bool_dependencies, variables.booleans, location);
+#ifdef GECODE_HAS_FLOAT_VARS
+            case TraceKind::Float:
+                return append_dependencies(edit, custom.float_dependencies, variables.floats, location);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case TraceKind::Set:
                 return append_dependencies(edit, custom.set_dependencies, variables.sets, location);
@@ -2171,6 +2630,15 @@ namespace Gecode {
     trace(Model& model, const Model::BoolExprArgs& x, int te, BoolTracer& t) {
         record_variable_trace(model, {{}, x}, ModelDetail::TraceKind::Boolean, te, t);
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    trace(Model& model, const Model::FloatExprArgs& x, int te, FloatTracer& t) {
+        ModelDependencies variables;
+        variables.floats = x;
+        record_variable_trace(model, variables, ModelDetail::TraceKind::Float, te, t);
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     void

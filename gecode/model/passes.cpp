@@ -99,6 +99,10 @@ namespace Gecode {
             case Kind::SetBranch:
                 return "set branching";
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case Kind::FloatBranch:
+                return "float branching";
+#endif
             default:
                 return nullptr;
             }
@@ -447,6 +451,30 @@ namespace Gecode {
                 return &s.custom->branch_objects[index];
             case PassView::Trace:
                 return &s.custom->traces[index];
+#ifdef GECODE_HAS_FLOAT_VARS
+            case PassView::FloatBranch:
+                return &s.floats->branches[index];
+            case PassView::FloatRelation:
+                return &s.floats->relations[index];
+            case PassView::FloatLinear:
+                return &s.floats->linears[index];
+            case PassView::FloatArithmetic:
+                return &s.floats->arithmetic[index];
+            case PassView::FloatArray:
+                return &s.floats->arrays[index];
+            case PassView::FloatOrder:
+                return &s.floats->orders[index];
+            case PassView::FloatPiecewise:
+                return &s.floats->piecewise_records[index];
+            case PassView::FloatConditional:
+                return &s.floats->conditional_records[index];
+            case PassView::FloatNeural:
+                return &s.floats->neural_records[index];
+            case PassView::FloatChannel:
+                return &s.floats->int_float_channels[index];
+            case PassView::FloatExpression:
+                return &s.floats->expressions[index];
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case PassView::SetBranch:
                 return &s.sets->branches[index];
@@ -750,6 +778,27 @@ namespace Gecode {
         _state->remove[ModelDetail::family_index<ModelDetail::SetFamily>()].push_back(index);
     }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    Model::FloatExpr
+    ModelPassContext::float_expr(std::uint32_t index) const {
+        _state->inspect();
+        return Model::FloatExpr(Access::make<FloatRef>(_state->local_id(ModelVariableType::Float, index)));
+    }
+    Model::FloatExpr
+    ModelPassContext::float_expr(FloatRef variable) const {
+        return float_expr(_state->resolve(ModelVariableType::Float, variable.id()));
+    }
+    Model::FloatExpr
+    ModelPassContext::float_expr(FloatAux variable) const {
+        return float_expr(_state->resolve(ModelVariableType::Float, variable.id()));
+    }
+    void
+    ModelPassContext::remove_float_aux(std::uint32_t index) {
+        _state->inspect();
+        _state->require_local(ModelVariableType::Float, index);
+        _state->remove[ModelDetail::family_index<ModelDetail::FloatFamily>()].push_back(index);
+    }
+#endif
 
     void
     ModelPassContext::erase(ModelPassOperation token) {
@@ -981,6 +1030,10 @@ namespace Gecode {
                 return ModelVariableType::Integer;
             case TraceKind::Boolean:
                 return ModelVariableType::Boolean;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case TraceKind::Float:
+                return ModelVariableType::Float;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case TraceKind::Set:
                 return ModelVariableType::Set;
@@ -1022,6 +1075,10 @@ namespace Gecode {
                                   r.int_count, visit);
             visit_dependency_span(state.handles, ModelVariableType::Boolean, custom.bool_dependencies, r.bool_first,
                                   r.bool_count, visit);
+#ifdef GECODE_HAS_FLOAT_VARS
+            visit_dependency_span(state.handles, ModelVariableType::Float, custom.float_dependencies, r.float_first,
+                                  r.float_count, visit);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             visit_dependency_span(state.handles, ModelVariableType::Set, custom.set_dependencies, r.set_first,
                                   r.set_count, visit);

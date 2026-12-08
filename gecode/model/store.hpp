@@ -48,6 +48,7 @@
 #include <gecode/model/records/scheduling.hh>
 #include <gecode/model/records/packing.hh>
 #include <gecode/model/records/set.hh>
+#include <gecode/model/records/float.hh>
 #include <gecode/model/records/branching.hh>
 #include <gecode/model/pool.hpp>
 
@@ -136,6 +137,12 @@ namespace Gecode::ModelDetail {
     static_assert(std::to_underlying(SetVarBranch::SEL_MERIT_MIN) == std::to_underlying(IntVarBranch::SEL_MERIT_MIN));
     static_assert(std::to_underlying(SetVarBranch::SEL_MERIT_MAX) == std::to_underlying(IntVarBranch::SEL_MERIT_MAX));
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(std::to_underlying(FloatVarBranch::SEL_CHB_SIZE_MAX) ==
+                  std::to_underlying(IntVarBranch::SEL_CHB_SIZE_MAX));
+    static_assert(std::to_underlying(FloatVarBranch::SEL_MERIT_MIN) == std::to_underlying(IntVarBranch::SEL_MERIT_MIN));
+    static_assert(std::to_underlying(FloatVarBranch::SEL_MERIT_MAX) == std::to_underlying(IntVarBranch::SEL_MERIT_MAX));
+#endif
 
     /// Value-selection flag of an assignment branch record.
     constexpr unsigned char assign_flag = 0x80;
@@ -155,6 +162,11 @@ namespace Gecode::ModelDetail {
     static_assert(std::to_underlying(SetAssign::SEL_RND_INC) == std::to_underlying(SetValBranch::SEL_RND_INC));
     static_assert(std::to_underlying(SetAssign::SEL_RND_EXC) == std::to_underlying(SetValBranch::SEL_RND_EXC));
     static_assert(std::to_underlying(SetAssign::SEL_VAL_COMMIT) == std::to_underlying(SetValBranch::SEL_VAL_COMMIT));
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(std::to_underlying(FloatAssign::SEL_RND) == std::to_underlying(FloatValBranch::SEL_SPLIT_RND));
+    static_assert(std::to_underlying(FloatAssign::SEL_VAL_COMMIT) ==
+                  std::to_underlying(FloatValBranch::SEL_VAL_COMMIT));
 #endif
     //@}
 
@@ -183,6 +195,182 @@ namespace Gecode::ModelDetail {
     // enumerators; a storage-only change needs a separate ModelDetail type.
     using IntDomain = ModelIntDomain;
     using BoolDomain = ModelBoolDomain;
+#ifdef GECODE_HAS_FLOAT_VARS
+    using FloatDomain = ModelFloatDomain;
+    struct FloatTerm {
+        std::uint32_t variable;
+        FloatVal coefficient;
+    };
+    using FloatArithmeticOpcode = ModelFloatArithmeticOpcode;
+    using FloatOrderOpcode = ModelFloatOrderOpcode;
+    using FloatPiecewiseKind = ModelFloatPiecewiseKind;
+    using FloatConditionalKind = ModelFloatConditionalKind;
+    struct FloatPiecewiseRecord {
+        std::uint32_t first, count, x, y;
+        FloatPiecewiseKind kind;
+        unsigned char padding[3];
+    };
+    struct FloatConditionalRecord {
+        std::uint32_t control_first, branch_first, presence_first, count;
+        std::uint32_t result, result_presence;
+        FloatConditionalKind kind;
+        unsigned char padding[3];
+    };
+    struct FloatNeuralRecord {
+        std::uint32_t variable_first, input_count, output_count;
+        std::uint32_t id_first, value_first, node_count, edge_count;
+        int node_offset, edge_offset;
+        ModelNeuronType activation;
+        unsigned char padding[3];
+    };
+    struct FloatBranchRecord {
+        std::uint32_t first, count, state_index;
+        unsigned char variable_selections[max_tiebreak_selectors];
+        unsigned char variable_count, value_selection, completion;
+        // Whether the user retained every member; marked at compile entry.
+        unsigned char readable;
+    };
+    static_assert(sizeof(FloatBranchRecord) == 20, "float branch records must remain compact");
+    /// Return the state that float value selection \a selection keeps.
+    constexpr BranchStateKind
+    float_value_state(unsigned char selection) {
+        const unsigned char code = value_code(selection);
+        return code == std::to_underlying(FloatValBranch::SEL_SPLIT_RND) ||
+                       code == std::to_underlying(FloatValBranch::SEL_SOLUTION_SPLIT_RND)
+                   ? BranchStateKind::Seed
+                   : BranchStateKind::None;
+    }
+    /// Whether \a select follows stored solution values.
+    constexpr bool
+    is_solution_selection(FloatValBranch::Select select) {
+        return select >= FloatValBranch::SEL_SOLUTION_SPLIT_MIN;
+    }
+    /// Return the fallback of the solution-guided selection \a select.
+    constexpr FloatValBranch::Select
+    solution_fallback(FloatValBranch::Select select) {
+        return static_cast<FloatValBranch::Select>(std::to_underlying(select) -
+                                                   std::to_underlying(FloatValBranch::SEL_SOLUTION_SPLIT_MIN));
+    }
+    /// How a float relation or linear record is reified.
+    enum class FloatControl : unsigned char {
+        /// Not reified.
+        None,
+        /// Reified by the Boolean variable at FloatReification::control.
+        Variable,
+        /// Reified by a constant Boolean.
+        False,
+        True
+    };
+    struct FloatReification {
+        /// Boolean local index, read only when form is Variable.
+        std::uint32_t control = 0;
+        FloatControl form = FloatControl::None;
+        ReifyMode mode = RM_EQV;
+    };
+    /// left relation right, or left relation constant when constant_right.
+    struct FloatRelationRecord {
+        FloatVal constant;
+        std::uint32_t left, right;
+        FloatReification reification;
+        FloatRelType relation;
+        bool constant_right;
+    };
+    /// The terms span of the float term pool, in relation to constant.
+    struct FloatLinearRecord {
+        FloatVal constant;
+        std::uint32_t first, count;
+        FloatReification reification;
+        FloatRelType relation;
+    };
+    /// result = x opcode y, or result = opcode(x) for a unary opcode. Pow and
+    /// NRoot read exponent; Log and PowBase read base. Ite is
+    /// result = (condition ? x : y), with condition a Boolean local index.
+    struct FloatArithmeticRecord {
+        FloatNum base;
+        std::uint32_t x, y, result;
+        int exponent;
+        FloatArithmeticOpcode opcode;
+        std::uint32_t condition = 0;
+    };
+    /// Whether float arithmetic \a opcode reads its second operand y.
+    forceinline bool
+    has_second_operand(FloatArithmeticOpcode opcode) noexcept {
+        return opcode <= FloatArithmeticOpcode::Max || opcode == FloatArithmeticOpcode::Ite;
+    }
+    using FloatArrayOpcode = ModelFloatArrayOpcode;
+    /// Whether the record selects its entry by an integer selector.
+    forceinline bool
+    has_selector(FloatArrayOpcode opcode) noexcept {
+        return opcode <= FloatArrayOpcode::ElementOptional;
+    }
+    /// Whether the entries are constants rather than float variables.
+    forceinline bool
+    has_constants(FloatArrayOpcode opcode) noexcept {
+        return opcode == FloatArrayOpcode::ElementConstants || opcode == FloatArrayOpcode::MemberConstants;
+    }
+    /// Whether each entry has a presence literal.
+    forceinline bool
+    has_presences(FloatArrayOpcode opcode) noexcept {
+        return opcode == FloatArrayOpcode::ElementOptional || opcode == FloatArrayOpcode::MemberOptional;
+    }
+    /**
+     * Float element or membership: result is an entry of the count entries
+     * at first, in the constant pool or the variable pool by opcode. Element
+     * opcodes select entry selector-offset.
+     */
+    struct FloatArrayRecord {
+        std::uint32_t first, count, selector, result, presence_first;
+        int offset;
+        FloatArrayOpcode opcode;
+    };
+    /// Float ordering, sorting and extrema over count variables at first;
+    /// Lex, Sort and ArgSort use second_count entries at second_first.
+    struct FloatOrderRecord {
+        std::uint32_t first, count, second_first, second_count;
+        std::uint32_t result, result_presence, presence_first;
+        int offset;
+        FloatOrderOpcode opcode;
+        bool optional, tiebreak, weak;
+    };
+    enum class IntFloatChannelOpcode : unsigned char { Channel };
+    struct IntFloatChannelRecord {
+        std::uint32_t integer, floating;
+        IntFloatChannelOpcode opcode;
+        unsigned char padding[3];
+    };
+    using FloatExpressionUse = ModelFloatExpressionUse;
+    struct FloatExpressionRecord {
+        Model::FloatExpr left, right;
+        /// Local indexes of the Materialize result and non-literal Reify control
+        std::uint32_t result, control;
+        FloatExpressionUse use;
+        FloatRelType relation;
+        unsigned char mode, literal;
+    };
+    /// Float variable domains and record pools, one pool per operation kind.
+    struct FloatModule {
+        Pool<FloatDomain> domains;
+        Pool<FloatTerm> terms;
+        Pool<FloatRelationRecord> relations;
+        Pool<FloatLinearRecord> linears;
+        Pool<FloatArithmeticRecord> arithmetic;
+        Pool<FloatArrayRecord> arrays;
+        Pool<FloatOrderRecord> orders;
+        Pool<std::uint32_t> array_variables, array_integers, array_presences;
+        Pool<FloatVal> array_constants;
+        Pool<FloatVal> piecewise_values, conditional_literals;
+        Pool<FloatVal> neural_values;
+        Pool<std::uint32_t> conditional_controls, conditional_branches, conditional_presences, neural_variables,
+            branch_variables;
+        Pool<int> neural_ids;
+        Pool<FloatPiecewiseRecord> piecewise_records;
+        Pool<FloatConditionalRecord> conditional_records;
+        Pool<FloatNeuralRecord> neural_records;
+        Pool<IntFloatChannelRecord> int_float_channels;
+        Pool<FloatBranchRecord> branches;
+        Pool<FloatExpressionRecord> expressions;
+    };
+#endif
 #ifdef GECODE_HAS_SET_VARS
     struct SetDomain {
         std::uint32_t first, glb_ranges, lub_ranges, card_min, card_max;
@@ -1048,6 +1236,9 @@ namespace Gecode::ModelDetail {
     struct CustomObjective {
         Pool<std::uint32_t> integers;
         Pool<std::uint32_t> booleans;
+#ifdef GECODE_HAS_FLOAT_VARS
+        Pool<std::uint32_t> floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         Pool<std::uint32_t> sets;
 #endif
@@ -1055,11 +1246,17 @@ namespace Gecode::ModelDetail {
         const ModelObjectiveCompareCallback compare;
 
         CustomObjective(Pool<std::uint32_t> integers0, Pool<std::uint32_t> booleans0,
+#ifdef GECODE_HAS_FLOAT_VARS
+                        Pool<std::uint32_t> floats0,
+#endif
 #ifdef GECODE_HAS_SET_VARS
                         Pool<std::uint32_t> sets0,
 #endif
                         ModelObjectivePruneCallback prune0, ModelObjectiveCompareCallback compare0)
             : integers(std::move(integers0)), booleans(std::move(booleans0)),
+#ifdef GECODE_HAS_FLOAT_VARS
+              floats(std::move(floats0)),
+#endif
 #ifdef GECODE_HAS_SET_VARS
               sets(std::move(sets0)),
 #endif
@@ -1095,6 +1292,10 @@ namespace Gecode::ModelDetail {
         std::uint32_t declaration = 0;
         /// The float variable index of a Float objective.
         std::uint32_t float_variable = 0;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The improvement step of a Float objective.
+        FloatNum float_step = 0.0;
+#endif
         /// The authored expressions of a Pending objective.
         std::shared_ptr<const Pool<Model::IntExpr>> expressions;
         /// The records of an Integer (exactly one) or Lexicographic objective.
@@ -1580,6 +1781,10 @@ namespace Gecode::ModelDetail {
         std::uint32_t bool_first;
         std::uint32_t int_count;
         std::uint32_t bool_count;
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::uint32_t float_first;
+        std::uint32_t float_count;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::uint32_t set_first;
         std::uint32_t set_count;
@@ -1605,6 +1810,12 @@ namespace Gecode::ModelDetail {
     template <>
     struct SolutionValuesOf<SetVar> {
         using Type = SetSolutionValues;
+    };
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    template <>
+    struct SolutionValuesOf<FloatVar> {
+        using Type = FloatSolutionValues;
     };
 #endif
 
@@ -1692,6 +1903,10 @@ namespace Gecode::ModelDetail {
         General,
         Integer,
         Boolean
+#ifdef GECODE_HAS_FLOAT_VARS
+        ,
+        Float
+#endif
 #ifdef GECODE_HAS_SET_VARS
         ,
         Set
@@ -1716,6 +1931,9 @@ namespace Gecode::ModelDetail {
         // Declared dependencies are local indexes, addressed by CustomRecord.
         Pool<std::uint32_t> int_dependencies;
         Pool<std::uint32_t> bool_dependencies;
+#ifdef GECODE_HAS_FLOAT_VARS
+        Pool<std::uint32_t> float_dependencies;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         Pool<std::uint32_t> set_dependencies;
 #endif
@@ -1726,6 +1944,9 @@ namespace Gecode::ModelDetail {
         // The integer pool also holds the functions of integer assignments.
         BranchFunctionPool<IntVar> int_branch_functions;
         BranchFunctionPool<BoolVar> bool_branch_functions;
+#ifdef GECODE_HAS_FLOAT_VARS
+        BranchFunctionPool<FloatVar> float_branch_functions;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         BranchFunctionPool<SetVar> set_branch_functions;
 #endif
@@ -1747,6 +1968,10 @@ namespace Gecode::ModelDetail {
             return &custom.int_dependencies;
         case TraceKind::Boolean:
             return &custom.bool_dependencies;
+#ifdef GECODE_HAS_FLOAT_VARS
+        case TraceKind::Float:
+            return &custom.float_dependencies;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case TraceKind::Set:
             return &custom.set_dependencies;
@@ -1765,6 +1990,10 @@ namespace Gecode::ModelDetail {
             return custom.int_branch_functions;
         else if constexpr (std::is_same_v<Var, BoolVar>)
             return custom.bool_branch_functions;
+#ifdef GECODE_HAS_FLOAT_VARS
+        else if constexpr (std::is_same_v<Var, FloatVar>)
+            return custom.float_branch_functions;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         else if constexpr (std::is_same_v<Var, SetVar>)
             return custom.set_branch_functions;
@@ -1792,6 +2021,10 @@ namespace Gecode::ModelDetail {
         std::uint32_t bool_first;
         std::uint32_t int_count;
         std::uint32_t bool_count;
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::uint32_t float_first;
+        std::uint32_t float_count;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::uint32_t set_first;
         std::uint32_t set_count;
@@ -1910,6 +2143,9 @@ namespace Gecode::ModelDetail {
         BoolRelation,
         BoolExpression,
         IntExpression,
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatExpression,
+#endif
         BoolConnective,
         BoolAggregate,
         RawBoolClause,
@@ -1955,6 +2191,19 @@ namespace Gecode::ModelDetail {
         BranchObject,
         Trace,
         OpenIntList
+#ifdef GECODE_HAS_FLOAT_VARS
+        ,
+        FloatRelation,
+        FloatLinear,
+        FloatArithmetic,
+        FloatArray,
+        FloatOrder,
+        FloatPiecewise,
+        FloatConditional,
+        FloatNeural,
+        FloatChannel,
+        FloatBranch
+#endif
 #ifdef GECODE_HAS_SET_VARS
         ,
         Set,
@@ -2020,6 +2269,11 @@ namespace Gecode::ModelDetail {
         Pool<BoolDomain> bool_domains;
         // Absent means every authored Boolean is retained.
         ValuePtr<BitPool> bool_retained;
+#ifdef GECODE_HAS_FLOAT_VARS
+        ValuePtr<FloatModule> floats;
+        // Absent means every authored float is retained.
+        ValuePtr<BitPool> float_retained;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         ValuePtr<SetModule> sets;
         // Absent means every authored set is retained.
@@ -2131,6 +2385,44 @@ namespace Gecode::ModelDetail {
         static inline VarArray variables(Space& home, const Records& r);
     };
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// The float variable family.
+    struct FloatFamily {
+        using Ref = FloatRef;
+        using Var = FloatVar;
+        using VarArray = FloatVarArray;
+        using VarArgs = FloatVarArgs;
+        using Value = FloatVal;
+        static constexpr ModelVariableType type = ModelVariableType::Float;
+        static constexpr const char* article = "a";
+        static constexpr const char* noun = "float";
+        static constexpr const char* reader = "ModelSpace::float_values";
+        static std::size_t
+        count(const Records& r) noexcept {
+            return r.floats ? r.floats->domains.size() : 0;
+        }
+        static ValuePtr<BitPool>&
+        retained(Records& r) noexcept {
+            return r.float_retained;
+        }
+        static const ValuePtr<BitPool>&
+        retained(const Records& r) noexcept {
+            return r.float_retained;
+        }
+        static std::span<const std::uint32_t>
+        declared(const DependencySpans& dependencies) noexcept {
+            return dependencies.floats;
+        }
+        static Value
+        value(const Var& variable) {
+            return variable.val();
+        }
+        /// Create the variables of the family of \a r in \a home (defined
+        /// in runtime.cpp, the only caller, so construction inlines it).
+        static inline VarArray variables(Space& home, const Records& r);
+    };
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     /// The set variable family.
     struct SetFamily {
@@ -2176,6 +2468,10 @@ namespace Gecode::ModelDetail {
 
     /// The enabled variable families, in family index order.
     using Families = FamilyList<IntFamily, BoolFamily
+#ifdef GECODE_HAS_FLOAT_VARS
+                                ,
+                                FloatFamily
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                 ,
                                 SetFamily
@@ -2450,6 +2746,9 @@ namespace Gecode::ModelDetail {
     inline bool
     has_expression_records(const Records& r) noexcept {
         return (r.core && (!r.core->int_expressions.empty() || !r.core->bool_expressions.empty()))
+#ifdef GECODE_HAS_FLOAT_VARS
+               || (r.floats && !r.floats->expressions.empty())
+#endif
 #ifdef GECODE_HAS_SET_VARS
                || (r.sets && !r.sets->expressions.empty())
 #endif

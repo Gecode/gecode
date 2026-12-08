@@ -56,6 +56,10 @@ namespace Gecode {
         /// The number of declared set dependencies.
         std::size_t set_count() const noexcept;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The number of declared float dependencies.
+        std::size_t float_count() const noexcept;
+#endif
     };
 
     /// Accessor of one AFC, action or CHB object declaration.

@@ -91,6 +91,12 @@ namespace Gecode::ModelDetail { namespace {
      */
     constexpr const char* const int_relation_names[] = {"==", "!=", "<=", "<", ">=", ">"};
     static_assert(std::size(int_relation_names) == enum_count(IRT_GR));
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(static_cast<int>(FRT_EQ) == static_cast<int>(IRT_EQ) &&
+                      static_cast<int>(FRT_LT) == static_cast<int>(IRT_LT) &&
+                      static_cast<int>(FRT_GR) == static_cast<int>(IRT_GR),
+                  "float relations share the integer relation names");
+#endif
 #ifdef GECODE_HAS_SET_VARS
     constexpr const char* const set_relation_names[] = {"==", "!=", "sub", "sup", "disj", "cmpl", "<=", "<", ">=", ">"};
     static_assert(std::size(set_relation_names) == enum_count(SRT_GR));
@@ -201,10 +207,28 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(std::size(level_names) == enum_count(ModelCompileLevel::Full));
     constexpr const char* const sense_names[] = {"minimize", "maximize"};
     static_assert(std::size(sense_names) == enum_count(Sense::Maximize));
-    constexpr const char* const output_names[] = {"text",       "int",           "bool",          "int-array",
-                                                  "bool-array", "set",           "set-array",     "int-grid",
-                                                  "callback",   "open-int-list", "open-bool-list"};
+    constexpr const char* const output_names[] = {"text",
+                                                  "int",
+                                                  "bool",
+                                                  "int-array",
+                                                  "bool-array",
+                                                  "set",
+                                                  "set-array",
+                                                  "int-grid",
+                                                  "callback",
+                                                  "open-int-list",
+                                                  "open-bool-list"
+#ifdef GECODE_HAS_FLOAT_VARS
+                                                  ,
+                                                  "float",
+                                                  "float-array"
+#endif
+    };
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(std::size(output_names) == enum_count(ModelOutputKind::FloatArray));
+#else
     static_assert(std::size(output_names) == enum_count(ModelOutputKind::OpenBoolList));
+#endif
 
     /// Variable selections, shared by every variable family.
     constexpr const char* const variable_selection_names[] = {
@@ -223,6 +247,11 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(static_cast<int>(SetVarBranch::SEL_CHB_SIZE_MAX) == static_cast<int>(IntVarBranch::SEL_CHB_SIZE_MAX),
                   "set selections share the integer selection names");
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(static_cast<int>(FloatVarBranch::SEL_CHB_SIZE_MAX) ==
+                      static_cast<int>(IntVarBranch::SEL_CHB_SIZE_MAX),
+                  "float selections share the integer selection names");
+#endif
     constexpr const char* const int_value_names[] = {"min",          "med",          "max",         "rnd",
                                                      "split-min",    "split-max",    "range-min",   "range-max",
                                                      "val-commit",   "values-min",   "values-max",  "solution-min",
@@ -235,6 +264,90 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(std::size(bool_value_names) == enum_count(BoolValBranch::SEL_SOLUTION_RND));
     constexpr const char* const bool_assign_names[] = {"min", "max", "rnd", "val-commit"};
     static_assert(std::size(bool_assign_names) == enum_count(BoolAssign::SEL_VAL_COMMIT));
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    constexpr const char* const float_value_names[] = {"split-min",         "split-max",          "split-rnd",
+                                                       "val-commit",        "solution-split-min", "solution-split-max",
+                                                       "solution-split-rnd"};
+    static_assert(std::size(float_value_names) == enum_count(FloatValBranch::SEL_SOLUTION_SPLIT_RND));
+    constexpr const char* const float_assign_names[] = {"min", "max", "rnd", "val-commit"};
+    static_assert(std::size(float_assign_names) == enum_count(FloatAssign::SEL_VAL_COMMIT));
+    constexpr const char* const float_arithmetic_names[] = {"plus",
+                                                            "times",
+                                                            "div",
+                                                            "min",
+                                                            "max",
+                                                            "abs",
+                                                            "sqr",
+                                                            "sqrt",
+                                                            "pow",
+                                                            "nroot",
+                                                            "ite"
+#ifdef GECODE_HAS_MPFR
+                                                            ,
+                                                            "exp",
+                                                            "ln",
+                                                            "log",
+                                                            "pow-base",
+                                                            "asin",
+                                                            "sin",
+                                                            "acos",
+                                                            "cos",
+                                                            "atan",
+                                                            "tan"
+#endif
+    };
+#ifdef GECODE_HAS_MPFR
+    static_assert(std::size(float_arithmetic_names) == enum_count(FloatArithmeticOpcode::Tan));
+#else
+    static_assert(std::size(float_arithmetic_names) == enum_count(FloatArithmeticOpcode::Ite));
+#endif
+    constexpr const char* const float_order_names[] = {"lex-less",   "lex-less-equal",
+                                                       "increasing", "strict-increasing",
+                                                       "decreasing", "strict-decreasing",
+                                                       "sort",       "argsort",
+                                                       "min",        "max",
+                                                       "argmin",     "argmax"};
+    static_assert(std::size(float_order_names) == enum_count(FloatOrderOpcode::ArgMaximum));
+    constexpr const char* const float_array_names[] = {"element-constants", "element-variables", "element-optional",
+                                                       "member-variables",  "member-optional",   "member-constants"};
+    static_assert(std::size(float_array_names) == enum_count(FloatArrayOpcode::MemberConstants));
+    constexpr const char* const piecewise_names[] = {"continuous", "non-continuous"};
+    static_assert(std::size(piecewise_names) == enum_count(FloatPiecewiseKind::NonContinuous));
+    constexpr const char* const conditional_names[] = {"literal", "variable", "optional-literal", "optional-variable"};
+    static_assert(std::size(conditional_names) == enum_count(FloatConditionalKind::OptionalVariable));
+    constexpr const char* const neuron_names[] = {"relu", "step", "linear", "softplus"};
+    static_assert(std::size(neuron_names) == enum_count(ModelNeuronType::Softplus));
+    constexpr const char* const float_expression_use_names[] = {"materialize", "relation", "reify"};
+    static_assert(std::size(float_expression_use_names) == enum_count(FloatExpressionUse::Reify));
+    constexpr const char* const float_node_names[] = {"sum",
+                                                      "times",
+                                                      "div",
+                                                      "abs",
+                                                      "min",
+                                                      "max",
+                                                      "sqr",
+                                                      "sqrt",
+                                                      "pow",
+                                                      "nroot"
+#ifdef GECODE_HAS_MPFR
+                                                      ,
+                                                      "exp",
+                                                      "log",
+                                                      "asin",
+                                                      "sin",
+                                                      "acos",
+                                                      "cos",
+                                                      "atan",
+                                                      "tan"
+#endif
+    };
+#ifdef GECODE_HAS_MPFR
+    static_assert(std::size(float_node_names) == enum_count(FloatExpressionNode::Kind::Tan));
+#else
+    static_assert(std::size(float_node_names) == enum_count(FloatExpressionNode::Kind::NRoot));
+#endif
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     constexpr const char* const set_value_names[] = {
@@ -268,6 +381,16 @@ namespace Gecode::ModelDetail { namespace {
 
     /// \name Scalars
     //@{
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Write \a value as one number, or as an interval when it is not a point.
+    void
+    write_scalar(std::ostream& out, const FloatVal& value) {
+        if (value.min() == value.max())
+            out << value.min();
+        else
+            out << '[' << value.min() << ", " << value.max() << ']';
+    }
+#endif
     /// Write an enumeration as its value, a character type as a number.
     template <class T>
     void
@@ -729,6 +852,29 @@ namespace Gecode::ModelDetail { namespace {
                 out << ')';
                 return;
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            case Kind::FloatRelation: {
+                const Model::FloatRelation& relation = n.as<BoolFloatRelationNode>().relation;
+                float_relation(Access::left(relation), Access::relation(relation), Access::right(relation));
+                return;
+            }
+            case Kind::FloatDomain: {
+                const auto& domain = n.as<BoolFloatDomainNode>();
+                out << "dom(";
+                floating(domain.floating);
+                out << ", ";
+                write_scalar(out, domain.value);
+                out << ')';
+                return;
+            }
+            case Kind::FloatRange: {
+                const auto& range = n.as<BoolFloatRangeNode>();
+                out << "dom(";
+                floating(range.floating);
+                out << ", " << range.min << ", " << range.max << ')';
+                return;
+            }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case Kind::SetRelation: {
                 const Model::SetRelation& relation = n.as<BoolSetRelationNode>().relation;
@@ -819,6 +965,116 @@ namespace Gecode::ModelDetail { namespace {
             out << ')';
         }
 #endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Write \a e as an operand, in parentheses as integer_operand() does.
+        void
+        floating_operand(const Model::FloatExpr& e) {
+            bool wrap = false;
+            if (!Access::compound(e) && Access::size(e) > 0) {
+                const FloatVal& constant = Access::constant(e);
+                const FloatVal& coefficient = Access::term(e, 0).coefficient;
+                wrap = Access::size(e) > 1 || constant.min() != 0.0 || constant.max() != 0.0 ||
+                       coefficient.min() != 1.0 || coefficient.max() != 1.0;
+            }
+            if (wrap)
+                out << '(';
+            floating(e);
+            if (wrap)
+                out << ')';
+        }
+
+        void
+        floating(const Model::FloatExpr& e) {
+            if (!Access::compound(e)) {
+                const std::uint32_t size = Access::size(e);
+                for (std::uint32_t i = 0; i < size; i++) {
+                    if (i == list_limit) {
+                        out << " + ... (" << size << " terms)";
+                        break;
+                    }
+                    const auto& t = Access::term(e, i);
+                    if (i > 0)
+                        out << " + ";
+                    if (t.coefficient.min() != 1.0 || t.coefficient.max() != 1.0) {
+                        write_scalar(out, t.coefficient);
+                        out << '*';
+                    }
+                    out << 'f' << handle_index(t.id);
+                }
+                const FloatVal& constant = Access::constant(e);
+                const bool zero = constant.min() == 0.0 && constant.max() == 0.0;
+                if (size == 0) {
+                    write_scalar(out, constant);
+                } else if (!zero) {
+                    out << " + ";
+                    write_scalar(out, constant);
+                }
+                return;
+            }
+            if (!enter())
+                return;
+            const FloatExpressionNode& n = *Access::spill(e)->node;
+            using Kind = FloatExpressionNode::Kind;
+            switch (n.kind) {
+            case Kind::Sum:
+                out << "sum(";
+                for (std::size_t i = 0; i < n.inputs.size(); i++) {
+                    if (i == list_limit) {
+                        out << ", ... (" << n.inputs.size() << " total)";
+                        break;
+                    }
+                    if (i > 0)
+                        out << ", ";
+                    if (i < n.weights.size()) {
+                        write_scalar(out, n.weights[i]);
+                        out << '*';
+                        floating_operand(n.inputs[i]);
+                    } else {
+                        floating(n.inputs[i]);
+                    }
+                }
+                out << ')';
+                return;
+            case Kind::Times:
+            case Kind::Div:
+                if (n.inputs.size() == 2) {
+                    out << '(';
+                    floating_operand(n.inputs[0]);
+                    out << (n.kind == Kind::Times ? " * " : " / ");
+                    floating_operand(n.inputs[1]);
+                    out << ')';
+                    return;
+                }
+                break;
+            default:
+                break;
+            }
+            out << name_of(float_node_names, n.kind) << '(';
+            for (std::size_t i = 0; i < n.inputs.size(); i++) {
+                if (i == list_limit) {
+                    out << ", ... (" << n.inputs.size() << " total)";
+                    break;
+                }
+                if (i > 0)
+                    out << ", ";
+                floating(n.inputs[i]);
+            }
+            if (n.kind == Kind::Pow || n.kind == Kind::NRoot)
+                out << ", " << n.parameter;
+            out << ')';
+        }
+
+        /// Write the relation \a left \a relation \a right in parentheses.
+        void
+        float_relation(const Model::FloatExpr& left, FloatRelType relation, const Model::FloatExpr& right) {
+            out << '(';
+            floating(left);
+            out << ' ' << name_of(int_relation_names, relation) << ' ';
+            floating(right);
+            out << ')';
+        }
+#endif
     };
 
     /// Write \a count local indexes of \a pool from \a first to \a list.
@@ -837,6 +1093,9 @@ namespace Gecode::ModelDetail { namespace {
         ListWriter list(out);
         add_indexes(list, out, 'i', s.int_dependencies, record.int_first, record.int_count);
         add_indexes(list, out, 'b', s.bool_dependencies, record.bool_first, record.bool_count);
+#ifdef GECODE_HAS_FLOAT_VARS
+        add_indexes(list, out, 'f', s.float_dependencies, record.float_first, record.float_count);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         add_indexes(list, out, 's', s.set_dependencies, record.set_first, record.set_count);
 #endif
@@ -851,6 +1110,9 @@ namespace Gecode::ModelDetail { namespace {
         const auto& pool = s.callback_dependencies;
         add_indexes(list, out, 'i', pool, record.int_first, record.int_count);
         add_indexes(list, out, 'b', pool, record.bool_first, record.bool_count);
+#ifdef GECODE_HAS_FLOAT_VARS
+        add_indexes(list, out, 'f', pool, record.float_first, record.float_count);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         add_indexes(list, out, 's', pool, record.set_first, record.set_count);
 #endif
@@ -864,6 +1126,9 @@ namespace Gecode::ModelDetail { namespace {
         ListWriter list(out);
         add_indexes(list, out, 'i', objective.integers, 0, objective.integers.size());
         add_indexes(list, out, 'b', objective.booleans, 0, objective.booleans.size());
+#ifdef GECODE_HAS_FLOAT_VARS
+        add_indexes(list, out, 'f', objective.floats, 0, objective.floats.size());
+#endif
 #ifdef GECODE_HAS_SET_VARS
         add_indexes(list, out, 's', objective.sets, 0, objective.sets.size());
 #endif
@@ -944,6 +1209,40 @@ namespace Gecode::ModelDetail { namespace {
     order_label(const Records& r, std::uint32_t i, LinePrinter& p) {
         p.label(name_of(order_names, r.globals->orders.records[i].opcode));
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    float_relation_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(int_relation_names, r.floats->relations[i].relation));
+    }
+    void
+    float_linear_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(int_relation_names, r.floats->linears[i].relation));
+    }
+    void
+    float_arithmetic_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(float_arithmetic_names, r.floats->arithmetic[i].opcode));
+    }
+    void
+    float_array_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(float_array_names, r.floats->arrays[i].opcode));
+    }
+    void
+    float_order_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(float_order_names, r.floats->orders[i].opcode));
+    }
+    void
+    piecewise_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(piecewise_names, r.floats->piecewise_records[i].kind));
+    }
+    void
+    conditional_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(conditional_names, r.floats->conditional_records[i].kind));
+    }
+    void
+    neural_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(neuron_names, r.floats->neural_records[i].activation));
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     void
     set_label(const Records& r, std::uint32_t i, LinePrinter& p) {
@@ -1909,6 +2208,10 @@ namespace Gecode::ModelDetail { namespace {
             return {"int", 'i'};
         case TraceKind::Boolean:
             return {"bool", 'b'};
+#ifdef GECODE_HAS_FLOAT_VARS
+        case TraceKind::Float:
+            return {"float", 'f'};
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case TraceKind::Set:
             return {"set", 's'};
@@ -1976,6 +2279,49 @@ namespace Gecode::ModelDetail { namespace {
             break;
         }
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    void
+    format_float_expression(const Records& r, std::uint32_t i, LinePrinter& p) {
+        const FloatExpressionRecord& e = r.floats->expressions[i];
+        std::ostream& out = p.stream();
+        ExpressionWriter writer(out);
+        p.label(name_of(float_expression_use_names, e.use));
+        out << ' ';
+        switch (e.use) {
+        case FloatExpressionUse::Materialize:
+            out << 'f' << e.result << " = ";
+            writer.floating(e.left);
+            break;
+        case FloatExpressionUse::Relation:
+            writer.float_relation(e.left, e.relation, e.right);
+            break;
+        case FloatExpressionUse::Reify:
+            writer.float_relation(e.left, e.relation, e.right);
+            out << ' ' << name_of(reify_mode_names, e.mode) << ' ';
+            write_control(out, e.literal, e.control);
+            break;
+        }
+    }
+
+    void
+    format_float_branch(const Records& r, std::uint32_t i, LinePrinter& p) {
+        const FloatModule& floats = *r.floats;
+        const FloatBranchRecord& b = floats.branches[i];
+        std::ostream& out = p.stream();
+        write_operands(out, 'f', floats.branch_variables, b.first, b.count);
+        std::uint32_t state = b.state_index;
+        write_selections(out, r, state, b.variable_selections, b.variable_count);
+        if (is_assignment(b.value_selection))
+            out << " assign=" << name_of(float_assign_names, value_code(b.value_selection));
+        else
+            out << " val=" << name_of(float_value_names, b.value_selection);
+        write_selector_state(out, r.branch_states, state, float_value_state(b.value_selection));
+        write_branch_functions(out, branch_functions<FloatVar>(r, i), b.variable_count);
+        if (b.completion)
+            out << " completion";
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     void
@@ -2082,6 +2428,9 @@ namespace Gecode::ModelDetail { namespace {
         {K::BoolRelation, "bool-relation", format_described<K::BoolRelation, bool_relation_label>},
         {K::BoolExpression, "bool-expr", format_bool_expression},
         {K::IntExpression, "int-expr", format_int_expression},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {K::FloatExpression, "float-expr", format_float_expression},
+#endif
         {K::BoolConnective, "bool-connective", format_described<K::BoolConnective, bool_connective_label>},
         {K::BoolAggregate, "bool-aggregate", format_described<K::BoolAggregate, bool_aggregate_label>},
         {K::RawBoolClause, "raw-clause", format_raw_clause},
@@ -2127,6 +2476,18 @@ namespace Gecode::ModelDetail { namespace {
         {K::BranchObject, "branch-object", format_branch_object},
         {K::Trace, "trace", format_trace},
         {K::OpenIntList, "open-int-list", format_open_int_list},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {K::FloatRelation, "float-relation", format_described<K::FloatRelation, float_relation_label>},
+        {K::FloatLinear, "float-linear", format_described<K::FloatLinear, float_linear_label>},
+        {K::FloatArithmetic, "float-arithmetic", format_described<K::FloatArithmetic, float_arithmetic_label>},
+        {K::FloatArray, "float-array", format_described<K::FloatArray, float_array_label>},
+        {K::FloatOrder, "float-order", format_described<K::FloatOrder, float_order_label>},
+        {K::FloatPiecewise, "float-piecewise", format_described<K::FloatPiecewise, piecewise_label>},
+        {K::FloatConditional, "float-conditional", format_described<K::FloatConditional, conditional_label>},
+        {K::FloatNeural, "float-neural", format_described<K::FloatNeural, neural_label>},
+        {K::FloatChannel, "float-channel", format_described<K::FloatChannel, no_summary>},
+        {K::FloatBranch, "branch-float", format_float_branch},
+#endif
 #ifdef GECODE_HAS_SET_VARS
         {K::Set, "set", format_described<K::Set, set_label>},
         {K::SetGlobal, "set-global", format_set_global},
@@ -2231,6 +2592,10 @@ namespace Gecode::ModelDetail { namespace {
     void
     write_variables(std::ostream& out, const Records& r) {
         std::size_t count = r.int_domains.size() + r.bool_domains.size();
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (r.floats)
+            count += r.floats->domains.size();
+#endif
 #ifdef GECODE_HAS_SET_VARS
         if (r.sets)
             count += r.sets->domains.size();
@@ -2248,6 +2613,13 @@ namespace Gecode::ModelDetail { namespace {
             out, 'b', r.bool_domains, r.bool_retained,
             [](const BoolDomain& a, const BoolDomain& b) { return a.min == b.min && a.max == b.max; },
             [&out](const BoolDomain& d) { out << +d.min << ".." << +d.max; });
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (r.floats)
+            write_variable_runs(
+                out, 'f', r.floats->domains, r.float_retained,
+                [](const FloatDomain& a, const FloatDomain& b) { return a.min == b.min && a.max == b.max; },
+                [&out](const FloatDomain& d) { out << '[' << d.min << ", " << d.max << ']'; });
+#endif
 #ifdef GECODE_HAS_SET_VARS
         if (r.sets) {
             const SetModule& sets = *r.sets;
@@ -2328,6 +2700,10 @@ namespace Gecode::ModelDetail { namespace {
         }
         case ObjectiveKind::Float:
             out << sense << " f" << objective.float_variable;
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (objective.float_step > 0.0)
+                out << " step " << objective.float_step;
+#endif
             break;
         case ObjectiveKind::Custom:
             out << "custom";
@@ -2374,6 +2750,11 @@ namespace Gecode::ModelDetail { namespace {
         case ModelOutputKind::SetScalar:
         case ModelOutputKind::SetArray:
             return 's';
+#ifdef GECODE_HAS_FLOAT_VARS
+        case ModelOutputKind::FloatScalar:
+        case ModelOutputKind::FloatArray:
+            return 'f';
+#endif
         default:
             return 'i';
         }
@@ -2398,6 +2779,9 @@ namespace Gecode::ModelDetail { namespace {
         case ModelOutputKind::IntScalar:
         case ModelOutputKind::BoolScalar:
         case ModelOutputKind::SetScalar:
+#ifdef GECODE_HAS_FLOAT_VARS
+        case ModelOutputKind::FloatScalar:
+#endif
             out << ' ' << output_letter(segment.kind) << segment.first;
             return;
         default:
@@ -2451,6 +2835,9 @@ namespace Gecode::ModelDetail { namespace {
     void
     write_counts(std::ostream& out, const Records& r) {
         out << ": " << r.int_domains.size() << " int, " << r.bool_domains.size() << " bool, ";
+#ifdef GECODE_HAS_FLOAT_VARS
+        out << (r.floats ? r.floats->domains.size() : 0U) << " float, ";
+#endif
 #ifdef GECODE_HAS_SET_VARS
         out << (r.sets ? r.sets->domains.size() : 0U) << " set, ";
 #endif

@@ -400,6 +400,11 @@ namespace Gecode {
             set(operand.set());
             break;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        case ExpressionFamily::Float:
+            floating(operand.floating());
+            break;
+#endif
         default:
             GECODE_NEVER;
         }
@@ -619,6 +624,27 @@ namespace Gecode {
             materialized_integer(element.index);
             break;
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        case Kind::FloatRelation: {
+            const auto& relation = node.as<BoolFloatRelationNode>().relation;
+            floating(Access::left(relation));
+            floating(Access::right(relation));
+            break;
+        }
+        case Kind::FloatDomain: {
+            const auto& domain = node.as<BoolFloatDomainNode>();
+            floating(domain.floating);
+            Float::Limits::check(domain.value, where);
+            break;
+        }
+        case Kind::FloatRange: {
+            const auto& range = node.as<BoolFloatRangeNode>();
+            floating(range.floating);
+            Float::Limits::check(range.min, where);
+            Float::Limits::check(range.max, where);
+            break;
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case Kind::SetRelation: {
             const auto& relation = node.as<BoolSetRelationNode>().relation;

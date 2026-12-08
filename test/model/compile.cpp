@@ -496,11 +496,20 @@ namespace Test::Model { namespace {
             set_group.sets = std::vector<SetRef>{set};
             variable_group(model, "set", set_group);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto floating = model.float_var(3.0, 3.0);
+            ModelDependencies float_group;
+            float_group.floats = std::vector<FloatRef>{floating};
+            variable_group(model, "float", float_group);
+#endif
             for (unsigned int level = 0; level < 4; level++) {
                 const CompiledModel compiled = model.compile(static_cast<ModelCompileLevel>(level));
                 const auto groups = compiled.variable_groups();
                 const std::size_t expected = 3U
 #ifdef GECODE_HAS_SET_VARS
+                                             + 1U
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
                                              + 1U
 #endif
                     ;
@@ -521,6 +530,16 @@ namespace Test::Model { namespace {
 #ifdef GECODE_HAS_SET_VARS
                 if (groups[3].type != ModelVariableType::Set || groups[3].variables.size() != 1U ||
                     !root->var(set).assigned())
+                    return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                const std::size_t fi = 3U
+#ifdef GECODE_HAS_SET_VARS
+                                       + 1U
+#endif
+                    ;
+                if (groups[fi].type != ModelVariableType::Float || groups[fi].variables.size() != 1U ||
+                    !root->var(floating).assigned())
                     return false;
 #endif
             }

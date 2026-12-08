@@ -137,6 +137,9 @@ namespace Gecode {
         static constexpr bool is_handle =
             std::is_same_v<Handle, Model::IntRef> || std::is_same_v<Handle, Model::IntAux> ||
             std::is_same_v<Handle, Model::BoolRef> || std::is_same_v<Handle, Model::BoolAux>
+#ifdef GECODE_HAS_FLOAT_VARS
+            || std::is_same_v<Handle, Model::FloatRef> || std::is_same_v<Handle, Model::FloatAux>
+#endif
 #ifdef GECODE_HAS_SET_VARS
             || std::is_same_v<Handle, Model::SetRef> || std::is_same_v<Handle, Model::SetAux>
 #endif
@@ -147,6 +150,10 @@ namespace Gecode {
         Model::IntExprArgs integers;
         /// Boolean dependencies
         Model::BoolExprArgs booleans;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Float dependencies
+        Model::FloatExprArgs floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Set dependencies
         Model::SetExprArgs sets;
@@ -156,12 +163,20 @@ namespace Gecode {
         ModelDependencies() = default;
         /// The collection of each family, in field order
         ModelDependencies(Model::IntExprArgs integers0, Model::BoolExprArgs booleans0 = {}
+#ifdef GECODE_HAS_FLOAT_VARS
+                          ,
+                          Model::FloatExprArgs floats0 = {}
+#endif
 #ifdef GECODE_HAS_SET_VARS
                           ,
                           Model::SetExprArgs sets0 = {}
 #endif
                           )
             : integers(std::move(integers0)), booleans(std::move(booleans0))
+#ifdef GECODE_HAS_FLOAT_VARS
+              ,
+              floats(std::move(floats0))
+#endif
 #ifdef GECODE_HAS_SET_VARS
               ,
               sets(std::move(sets0))
@@ -186,6 +201,13 @@ namespace Gecode {
         add(const Model::BoolExpr& x) {
             booleans << x;
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Add the float variable \a x
+        void
+        add(const Model::FloatExpr& x) {
+            floats << x;
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Add the set variable \a x
         void
@@ -212,6 +234,10 @@ namespace Gecode {
             std::span<const std::uint32_t> integers;
             /// Boolean variables
             std::span<const std::uint32_t> booleans;
+#ifdef GECODE_HAS_FLOAT_VARS
+            /// Float variables
+            std::span<const std::uint32_t> floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             /// Set variables
             std::span<const std::uint32_t> sets;
@@ -221,6 +247,10 @@ namespace Gecode {
         /// The native variable arrays of a ModelSpace, one per enabled
         /// family in the order of ModelDetail::Families.
         using SpaceVariables = std::tuple<IntVarArray, BoolVarArray
+#ifdef GECODE_HAS_FLOAT_VARS
+                                          ,
+                                          FloatVarArray
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                           ,
                                           SetVarArray
@@ -265,6 +295,10 @@ namespace Gecode {
         IntVarArgs int_vars() const;
         /// Return the declared Boolean dependencies in declaration order.
         BoolVarArgs bool_vars() const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the declared float dependencies in declaration order.
+        FloatVarArgs float_vars() const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return the declared set dependencies in declaration order.
         SetVarArgs set_vars() const;
@@ -273,6 +307,10 @@ namespace Gecode {
         IntVar int_var(std::size_t) const;
         /// Return a declared Boolean dependency by declaration index.
         BoolVar bool_var(std::size_t) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return a declared float dependency by declaration index.
+        FloatVar float_var(std::size_t) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return a declared set dependency by declaration index.
         SetVar set_var(std::size_t) const;
@@ -284,6 +322,10 @@ namespace Gecode {
         IntVar var(Model::IntExpr x) const;
         BoolVar var(BoolRef x) const;
         BoolVar var(Model::BoolExpr x) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatVar var(FloatRef x) const;
+        FloatVar var(Model::FloatExpr x) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         SetVar var(SetRef x) const;
         SetVar var(Model::SetExpr x) const;
@@ -304,6 +346,10 @@ namespace Gecode {
         IntVarArgs var(const Model::IntExprArgs& x) const;
         /// Return the declared Boolean dependencies \a x as native variables.
         BoolVarArgs var(const Model::BoolExprArgs& x) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the declared float dependencies \a x as native variables.
+        FloatVarArgs var(const Model::FloatExprArgs& x) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return the declared set dependencies \a x as native variables.
         SetVarArgs var(const Model::SetExprArgs& x) const;
@@ -346,6 +392,11 @@ namespace Gecode {
         Callback,    ///< An output callback
         OpenIntList, ///< The created positions of an open integer list
         OpenBoolList ///< The created positions of an open Boolean list
+#ifdef GECODE_HAS_FLOAT_VARS
+        ,
+        FloatScalar, ///< One float variable
+        FloatArray   ///< A float array
+#endif
     };
 
     /// Owned formatting metadata for array and grid output.
@@ -417,6 +468,12 @@ namespace Gecode {
         int int_value(std::size_t) const;
         /// Return a declared Boolean dependency by declaration index.
         bool bool_value(std::size_t) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the median of a declared float's domain, assigned or not.
+        FloatNum float_med(std::size_t) const;
+        /// Return a declared float dependency by declaration index.
+        FloatVal float_value(std::size_t) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return a declared set dependency by declaration index.
         IntSet set_value(std::size_t) const;
@@ -426,6 +483,9 @@ namespace Gecode {
         /// Return the value of the declared dependency \a x
         int value(IntRef x) const;
         bool value(BoolRef x) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatVal value(FloatRef x) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         IntSet value(SetRef x) const;
 #endif
@@ -830,6 +890,12 @@ namespace Gecode {
     GECODE_MODEL_EXPORT void trace(Model&, const Model::BoolExprArgs& x,
                                    int te = (TE_INIT | TE_PRUNE | TE_FIX | TE_FAIL | TE_DONE),
                                    BoolTracer& t = StdBoolTracer::def);
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Trace the float variables \a x
+    GECODE_MODEL_EXPORT void trace(Model&, const Model::FloatExprArgs& x,
+                                   int te = (TE_INIT | TE_PRUNE | TE_FIX | TE_FAIL | TE_DONE),
+                                   FloatTracer& t = StdFloatTracer::def);
+#endif
 #ifdef GECODE_HAS_SET_VARS
     /// Trace the set variables \a x
     GECODE_MODEL_EXPORT void trace(Model&, const Model::SetExprArgs& x,
@@ -866,9 +932,59 @@ namespace Gecode {
     GECODE_MODEL_EXPORT void output(Model&, OpenIntRefList x, const ModelOutputFormat& format = {});
     GECODE_MODEL_EXPORT void output(Model&, OpenBoolRefList x, const ModelOutputFormat& format = {});
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    GECODE_MODEL_EXPORT void output(Model&, FloatRef x, const ModelOutputFormat& format = {});
+#endif
+
     /// @}
 
     /// @}
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// \addtogroup TaskModelModelBranch
+    /// @{
+
+    /// Branch on \a variables, each a FloatRef or FloatAux identity, as the
+    /// integer branching does.
+    GECODE_MODEL_EXPORT void branch(Model&, const Model::FloatExprArgs& variables, const TieBreak<FloatVarBranch>&,
+                                    const FloatValBranch&, FloatBranchFilter filter = nullptr,
+                                    FloatVarValPrint print = nullptr);
+    /// Branch on \a variable, a FloatRef or FloatAux identity.
+    GECODE_MODEL_EXPORT void branch(Model&, Model::FloatExpr variable, const FloatValBranch&,
+                                    FloatVarValPrint print = nullptr);
+    /// Assign \a variables, each a FloatRef or FloatAux identity.
+    GECODE_MODEL_EXPORT void assign(Model&, const Model::FloatExprArgs& variables, const TieBreak<FloatVarBranch>&,
+                                    const FloatAssign&, FloatBranchFilter filter = nullptr,
+                                    FloatVarValPrint print = nullptr);
+    /// Assign \a variable, a FloatRef or FloatAux identity.
+    GECODE_MODEL_EXPORT void assign(Model&, Model::FloatExpr variable, const FloatAssign&,
+                                    FloatVarValPrint print = nullptr);
+    /// @}
+    /// Output the values of \a x with \a format
+    /// \ingroup TaskModelModelOutput
+    GECODE_MODEL_EXPORT void output(Model&, Model::FloatRefArray x, const ModelOutputFormat& format = {});
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /**
+     * \brief Minimize the float variable \a x
+     *
+     * Each solution must improve on the previous one by more than \a step,
+     * as for FloatMinimizeSpace. Throws ModelInvalidArgument if \a step is
+     * negative or not finite.
+     * \ingroup TaskModelModelRuntime
+     */
+    GECODE_MODEL_EXPORT void minimize(Model&, Model::FloatExpr x, FloatNum step = 0.0);
+    /**
+     * \brief Maximize the float variable \a x
+     *
+     * Each solution must improve on the previous one by more than \a step,
+     * as for FloatMaximizeSpace. Throws ModelInvalidArgument if \a step is
+     * negative or not finite.
+     * \ingroup TaskModelModelRuntime
+     */
+    GECODE_MODEL_EXPORT void maximize(Model&, Model::FloatExpr x, FloatNum step = 0.0);
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     /// \addtogroup TaskModelModelBranch
@@ -917,6 +1033,10 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
     /// Output the values of \a x as a grid, as above
     GECODE_MODEL_EXPORT void output(Model&, Model::SetRefMatrix x, const ModelOutputFormat& format = {});
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Output the values of \a x as a grid, as above
+    GECODE_MODEL_EXPORT void output(Model&, Model::FloatRefMatrix x, const ModelOutputFormat& format = {});
 #endif
 
     /// @}
@@ -1001,6 +1121,9 @@ namespace Gecode {
         /// Return the number of compiled variables or operations
         std::size_t int_var_count() const noexcept;
         std::size_t bool_var_count() const noexcept;
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::size_t float_var_count() const noexcept;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::size_t set_var_count() const noexcept;
 #endif
@@ -1171,6 +1294,26 @@ namespace Gecode {
          * ModelInvalidHandle, and CompiledModel::render rejects the space.
          */
         void finish_output_retention();
+#ifdef GECODE_HAS_FLOAT_VARS
+        /**
+         * \brief Replace the float BAB step declared by the objective
+         *
+         * For the Script driver's -step option. Does nothing unless the
+         * objective is a float objective, and then throws
+         * ModelInvalidArgument if \a step is negative or not finite.
+         */
+        void float_step(FloatNum step);
+        /**
+         * \brief Set the float BAB step relative to the incumbent objective
+         *
+         * For the Script driver's -rel-step option. A solution must then
+         * improve on the incumbent objective v by more than
+         * max(step, rel_step*|v|). Does nothing unless the objective is a
+         * float objective, and then throws ModelInvalidArgument unless
+         * 0 <= \a rel_step < 1.
+         */
+        void float_rel_step(FloatNum rel_step);
+#endif
         /// Return whether \a compiled is empty.
         static bool compiled_empty(const CompiledModel& compiled) noexcept;
         /// Return the variables that restart relaxation selects, each once, in
@@ -1180,7 +1323,12 @@ namespace Gecode {
         /// Render the declared output from this space's current, possibly
         /// partial state.
         void render(std::ostream&) const;
-
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Throw ModelInvalidArgument if a float objective of \a compiled cannot use \a step
+        static void check_float_step(const CompiledModel& compiled, FloatNum step);
+        /// Throw ModelInvalidArgument if a float objective of \a compiled cannot use \a rel_step
+        static void check_float_rel_step(const CompiledModel& compiled, FloatNum rel_step);
+#endif
     public:
         /// Constructor for cloning \a s
         ModelSpace(ModelSpace& s);
@@ -1220,6 +1368,9 @@ namespace Gecode {
          */
         IntVar var(IntRef x) const;
         BoolVar var(BoolRef x) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatVar var(FloatRef x) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         SetVar var(SetRef x) const;
 #endif
@@ -1268,6 +1419,21 @@ namespace Gecode {
         std::vector<int> int_values(const ModelVariableGroup&) const;
         /** Copy assigned values selected by a compiled Boolean group. */
         std::vector<unsigned char> bool_values(const ModelVariableGroup&) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the variables of the float handles \a x, in order.
+        FloatVarArgs var(const Model::FloatRefArgs& x) const;
+        /// Return the assigned intervals of the float handles \a x, in order
+        std::vector<FloatVal> values(const Model::FloatRefArgs& x) const;
+        /** Copy assigned intervals selected by a compiled float group. */
+        std::vector<FloatVal> float_values(const ModelVariableGroup&) const;
+        /**
+         * \brief Return the value of the float objective
+         *
+         * Throws ModelInvalidState without a float objective or if it is
+         * not assigned.
+         */
+        FloatVal float_objective_value() const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return the variables of the set handles \a x, in order.
         SetVarArgs var(const Model::SetRefArgs& x) const;

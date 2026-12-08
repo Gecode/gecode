@@ -155,6 +155,10 @@ namespace Gecode {
          */
         ModelSetDomain set_domain(std::uint32_t local_index) const;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The bounds of the float variables, by local index.
+        std::span<const ModelFloatDomain> float_domains() const;
+#endif
         /**
          * Call \a visit with the type and local index of each variable operand
          * of \a operation, once per stored occurrence. Custom actors, branching
@@ -180,6 +184,11 @@ namespace Gecode {
         Model::SetExpr set_expr(std::uint32_t local_index) const;
         Model::SetExpr set_expr(SetRef) const;
         Model::SetExpr set_expr(SetAux) const;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        Model::FloatExpr float_expr(std::uint32_t local_index) const;
+        Model::FloatExpr float_expr(FloatRef) const;
+        Model::FloatExpr float_expr(FloatAux) const;
 #endif
         //@}
         /**
@@ -211,6 +220,9 @@ namespace Gecode {
         void remove_bool_aux(std::uint32_t local_index);
 #ifdef GECODE_HAS_SET_VARS
         void remove_set_aux(std::uint32_t local_index);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        void remove_float_aux(std::uint32_t local_index);
 #endif
         //@}
         /// Run the built-in pass that this callback replaces

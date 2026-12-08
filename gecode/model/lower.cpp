@@ -214,6 +214,29 @@ namespace Gecode::ModelDetail {
             case OperationKind::OpenIntList:
                 lower_open_int_list(lowering, index);
                 break;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case OperationKind::FloatChannel:
+                lower_float_channel(lowering, index);
+                break;
+            case OperationKind::FloatRelation:
+                lower_float_relation(lowering, index);
+                break;
+            case OperationKind::FloatLinear:
+                lower_float_linear(lowering, index);
+                break;
+            case OperationKind::FloatArithmetic:
+                lower_float_arithmetic(lowering, index);
+                break;
+            case OperationKind::FloatArray:
+                lower_float_array(lowering, index);
+                break;
+            case OperationKind::FloatOrder:
+                lower_float_order(lowering, index);
+                break;
+            case OperationKind::FloatBranch:
+                lower_float_branch(lowering, index);
+                break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case OperationKind::Set:
                 lower_set(lowering, index);
@@ -244,6 +267,12 @@ namespace Gecode::ModelDetail {
             case OperationKind::WeightedTree:
             case OperationKind::Path:
             case OperationKind::Steiner:
+#ifdef GECODE_HAS_FLOAT_VARS
+            case OperationKind::FloatExpression:
+            case OperationKind::FloatPiecewise:
+            case OperationKind::FloatConditional:
+            case OperationKind::FloatNeural:
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case OperationKind::SetExpression:
             case OperationKind::SetGlobal:
@@ -432,6 +461,10 @@ namespace Gecode::ModelDetail {
         DependencySpans
         custom_dependencies(const CustomStore& custom, std::uint32_t index) noexcept {
             return dependency_spans(custom.records[index], custom.int_dependencies, custom.bool_dependencies
+#ifdef GECODE_HAS_FLOAT_VARS
+                                    ,
+                                    custom.float_dependencies
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                     ,
                                     custom.set_dependencies
@@ -524,6 +557,11 @@ namespace Gecode::ModelDetail {
             case TraceKind::Boolean:
                 spans.booleans = {custom.bool_dependencies.data() + record.first, record.count};
                 break;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case TraceKind::Float:
+                spans.floats = {custom.float_dependencies.data() + record.first, record.count};
+                break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case TraceKind::Set:
                 spans.sets = {custom.set_dependencies.data() + record.first, record.count};
@@ -549,6 +587,11 @@ namespace Gecode::ModelDetail {
             case TraceKind::Boolean:
                 Gecode::trace(home, context.bool_vars(), record.events, static_cast<BoolTracer&>(*record.tracer));
                 break;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case TraceKind::Float:
+                Gecode::trace(home, context.float_vars(), record.events, static_cast<FloatTracer&>(*record.tracer));
+                break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case TraceKind::Set:
                 Gecode::trace(home, context.set_vars(), record.events, static_cast<SetTracer&>(*record.tracer));

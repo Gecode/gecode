@@ -31,6 +31,9 @@
 #define GECODE_MODEL_CORE_HH
 
 #include <gecode/int.hh>
+#ifdef GECODE_HAS_FLOAT_VARS
+#include <gecode/float.hh>
+#endif
 #ifdef GECODE_HAS_SET_VARS
 #include <gecode/set.hh>
 #endif
@@ -88,6 +91,9 @@ namespace Gecode {
         struct IntExpressionStorage;
 #ifdef GECODE_HAS_SET_VARS
         struct SetExpressionNode;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        struct FloatExpressionStorage;
 #endif
     } // namespace ModelDetail
 
@@ -279,6 +285,18 @@ namespace Gecode {
         unsigned char min, max;
         //@}
     };
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// The bounds of a float variable.
+    /// \ingroup TaskModelModelCompile
+    struct ModelFloatDomain {
+        /// \name Bounds
+        //@{
+        /// Lower and upper bound
+        FloatNum min, max;
+        //@}
+    };
+#endif
 
     /**
      * Read-only non-owning sequence of record accessors over canonical
@@ -680,6 +698,103 @@ namespace Gecode {
         using BoolRefMatrix = ModelDetail::HandleMatrix<BoolRef>;
         /// Row-major view over auxiliary Boolean handles
         using BoolAuxMatrix = ModelDetail::HandleMatrix<BoolAux>;
+#ifdef GECODE_HAS_FLOAT_VARS
+        class FloatRef;
+        class FloatAux;
+        /// Consecutive float references
+        using FloatRefArray = ModelDetail::HandleArray<FloatRef>;
+        /// Consecutive auxiliary float handles
+        using FloatAuxArray = ModelDetail::HandleArray<FloatAux>;
+        /// Row-major view over float references
+        using FloatRefMatrix = ModelDetail::HandleMatrix<FloatRef>;
+        /// Row-major view over auxiliary float handles
+        using FloatAuxMatrix = ModelDetail::HandleMatrix<FloatAux>;
+        class FloatExpr;
+        /// Float handle with solution readback.
+        class FloatRef {
+            friend struct ModelDetail::Access;
+            std::uint64_t _id;
+            explicit FloatRef(std::uint64_t id) noexcept : _id(id) {}
+
+        public:
+            /// Construct an invalid handle
+            FloatRef() noexcept : _id(0) {}
+            /// Test whether the handle refers to a variable
+            bool
+            valid() const noexcept {
+                return _id != 0;
+            }
+            /// Return the identity of the variable, or 0 if invalid
+            std::uint64_t
+            id() const noexcept {
+                return _id;
+            }
+        };
+        /** Float handle without solution readback until explicitly kept. */
+        class FloatAux {
+            friend struct ModelDetail::Access;
+            std::uint64_t _id;
+            explicit FloatAux(std::uint64_t id) noexcept : _id(id) {}
+
+        public:
+            /// Construct an invalid handle
+            FloatAux() noexcept : _id(0) {}
+            /// Test whether the handle refers to a variable
+            bool
+            valid() const noexcept {
+                return _id != 0;
+            }
+            /// Return the identity of the variable, or 0 if invalid
+            std::uint64_t
+            id() const noexcept {
+                return _id;
+            }
+        };
+        /** Copyable float expression with a two-term affine fast path. */
+        class [[nodiscard]] FloatExpr {
+            friend struct ModelDetail::Access;
+            /// One term of an inline expression
+            struct Term {
+                /// The variable identity, 0 for an unused slot
+                std::uint64_t id = 0;
+                /// The coefficient
+                FloatVal coefficient;
+            };
+            Term _terms[2];
+            std::shared_ptr<ModelDetail::FloatExpressionStorage> _spill;
+            FloatVal _constant;
+            std::uint32_t _size;
+            bool _valid;
+            GECODE_MODEL_EXPORT explicit FloatExpr(std::uint64_t) noexcept;
+            GECODE_MODEL_EXPORT const Term& term(std::size_t) const noexcept;
+            GECODE_MODEL_EXPORT void append(const Term&);
+            GECODE_MODEL_EXPORT void detach();
+            GECODE_MODEL_EXPORT bool compound() const noexcept;
+
+        public:
+            /// Construct the constant zero
+            GECODE_MODEL_EXPORT FloatExpr() noexcept;
+            /// The variable \a value
+            GECODE_MODEL_EXPORT FloatExpr(FloatRef value) noexcept;
+            /// The variable \a value
+            GECODE_MODEL_EXPORT FloatExpr(FloatAux value) noexcept;
+            /// The constant \a value
+            GECODE_MODEL_EXPORT FloatExpr(const FloatVal& value) noexcept;
+            /// Return the identity of a single variable, or 0 otherwise
+            GECODE_MODEL_EXPORT std::uint64_t id() const noexcept;
+        };
+        /// A pending float relation, posted by rel() or reified as a BoolExpr.
+        class [[nodiscard]] FloatRelation {
+            friend struct ModelDetail::Access;
+            FloatExpr _left, _right;
+            FloatRelType _relation;
+
+        public:
+            /// The relation \a left \a relation \a right
+            FloatRelation(FloatExpr left, FloatRelType relation, FloatExpr right)
+                : _left(std::move(left)), _right(std::move(right)), _relation(relation) {}
+        };
+#endif
 #ifdef GECODE_HAS_SET_VARS
         class SetRef;
         class SetAux;
@@ -705,6 +820,10 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
         class SetExprArgs;
         class SetRefArgs;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        class FloatExprArgs;
+        class FloatRefArgs;
 #endif
 
         /** Origin-aware symbolic integer handle. */
@@ -960,6 +1079,10 @@ namespace Gecode {
             BoolExpr(BoolAux x) noexcept : _id(x.id()) {}
             /// The truth value of an integer relation
             GECODE_MODEL_EXPORT BoolExpr(const IntRelation&);
+#ifdef GECODE_HAS_FLOAT_VARS
+            /// The truth value of a float relation
+            GECODE_MODEL_EXPORT BoolExpr(const FloatRelation&);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             /// The truth value of a set relation
             GECODE_MODEL_EXPORT BoolExpr(const SetRelation&);
@@ -1074,6 +1197,24 @@ namespace Gecode {
         };
         class OptionalSetExprArgs;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Optional float: a FloatRef/FloatAux value with a Boolean presence
+        struct OptionalFloatExpr {
+            /// The value
+            FloatExpr value;
+            /// Whether the value is present
+            BoolExpr present;
+        };
+        /// Optional float constant that only counts when \a present is true
+        struct OptionalFloatVal {
+            /// The value
+            FloatVal value;
+            /// Whether the value is present
+            bool present;
+        };
+        class OptionalFloatExprArgs;
+        class OptionalFloatValArgs;
+#endif
 
     private:
         std::unique_ptr<ModelDetail::Store> _store;
@@ -1082,6 +1223,9 @@ namespace Gecode {
         IntRefArray int_vars_impl(std::size_t, int, int, bool, const char*);
         IntRefArray int_vars_impl(std::size_t, const IntSet&, bool, const char*);
         BoolRefArray bool_vars_impl(std::size_t, int, int, bool, const char*);
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatRefArray float_vars_impl(std::size_t, FloatNum, FloatNum, bool, const char*);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         SetRefArray set_vars_impl(std::size_t, const IntSet&, const IntSet&, unsigned int, unsigned int, bool,
                                   const char*);
@@ -1211,6 +1355,21 @@ namespace Gecode {
         [[nodiscard]] BoolAux bool_aux(int min = 0, int max = 1);
         [[nodiscard]] BoolAuxArray bool_auxs(std::size_t n, int min = 0, int max = 1);
         //@}
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// \name Float variables
+        //@{
+        /**
+         * \brief Create float variables with domain \a min to \a max
+         *
+         * Throws Float::OutOfLimits if \a min or \a max exceeds the float
+         * limits, and Float::VariableEmptyDomain if \a min > \a max.
+         */
+        [[nodiscard]] FloatRef float_var(FloatNum min, FloatNum max);
+        [[nodiscard]] FloatRefArray float_vars(std::size_t n, FloatNum min, FloatNum max);
+        [[nodiscard]] FloatAux float_aux(FloatNum min, FloatNum max);
+        [[nodiscard]] FloatAuxArray float_auxs(std::size_t n, FloatNum min, FloatNum max);
+        //@}
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// \name Set variables
         //@{
@@ -1237,6 +1396,9 @@ namespace Gecode {
         /// Retain the auxiliary variable and return its Ref handle
         IntRef keep(IntAux);
         BoolRef keep(BoolAux);
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatRef keep(FloatAux);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         SetRef keep(SetAux);
 #endif
@@ -1254,6 +1416,10 @@ namespace Gecode {
         [[nodiscard]] IntAuxMatrix matrix(IntAuxArray, std::size_t columns, std::size_t rows) const;
         [[nodiscard]] BoolRefMatrix matrix(BoolRefArray, std::size_t columns, std::size_t rows) const;
         [[nodiscard]] BoolAuxMatrix matrix(BoolAuxArray, std::size_t columns, std::size_t rows) const;
+#ifdef GECODE_HAS_FLOAT_VARS
+        [[nodiscard]] FloatRefMatrix matrix(FloatRefArray, std::size_t columns, std::size_t rows) const;
+        [[nodiscard]] FloatAuxMatrix matrix(FloatAuxArray, std::size_t columns, std::size_t rows) const;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         [[nodiscard]] SetRefMatrix matrix(SetRefArray, std::size_t columns, std::size_t rows) const;
         [[nodiscard]] SetAuxMatrix matrix(SetAuxArray, std::size_t columns, std::size_t rows) const;
@@ -1265,6 +1431,9 @@ namespace Gecode {
         /// Return the number of variables or operations, or 0 if consumed
         std::size_t int_var_count() const noexcept;
         std::size_t bool_var_count() const noexcept;
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::size_t float_var_count() const noexcept;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::size_t set_var_count() const noexcept;
 #endif
@@ -1289,6 +1458,16 @@ namespace Gecode {
     };
 
     namespace ModelDetail {
+#ifdef GECODE_HAS_FLOAT_VARS
+        template <>
+        struct HandleExpression<Model::FloatRef> {
+            using type = Model::FloatExpr;
+        };
+        template <>
+        struct HandleExpression<Model::FloatAux> {
+            using type = Model::FloatExpr;
+        };
+#endif
 #ifdef GECODE_HAS_SET_VARS
         template <>
         struct HandleExpression<Model::SetRef> {
@@ -1307,6 +1486,12 @@ namespace Gecode {
         extern template class HandleArray<Model::BoolAux>;
         extern template class HandleMatrix<Model::BoolRef>;
         extern template class HandleMatrix<Model::BoolAux>;
+#ifdef GECODE_HAS_FLOAT_VARS
+        extern template class HandleArray<Model::FloatRef>;
+        extern template class HandleArray<Model::FloatAux>;
+        extern template class HandleMatrix<Model::FloatRef>;
+        extern template class HandleMatrix<Model::FloatAux>;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         extern template class HandleArray<Model::SetRef>;
         extern template class HandleArray<Model::SetAux>;
@@ -1655,6 +1840,89 @@ namespace Gecode {
     };
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Traits of Model::FloatExprArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::FloatExpr>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::FloatExprArgs;
+        /// Type of the elements
+        using ValueType = Model::FloatExpr;
+        /// Type of argument arrays
+        using ArgsType = Model::FloatExprArgs;
+    };
+
+    /**
+     * \brief Argument array of float expressions
+     *
+     * Accepts vectors of FloatRef, FloatAux or FloatExpr, braced lists,
+     * FloatRefArray, FloatAuxArray, and a FloatRefMatrix or FloatAuxMatrix
+     * with its rows, columns and slices. Each operation states which entries
+     * it accepts.
+     */
+    class Model::FloatExprArgs : public ModelDetail::ExprArgArray<Model::FloatExpr> {
+    public:
+        /// Allocate empty array
+        FloatExprArgs() = default;
+        /// Allocate array with \a n default (constant zero) elements
+        explicit FloatExprArgs(int n) : ModelDetail::ExprArgArray<Model::FloatExpr>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        FloatExprArgs(const ArgArray<Model::FloatExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from expressions \a x
+        FloatExprArgs(const std::vector<Model::FloatExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        FloatExprArgs(std::initializer_list<Model::FloatExpr> x) {
+            construct(x);
+        }
+        /// Initialize from float references \a x
+        FloatExprArgs(const std::vector<FloatRef>& x) {
+            construct(x);
+        }
+        /// Initialize from float auxiliaries \a x
+        FloatExprArgs(const std::vector<FloatAux>& x) {
+            construct(x);
+        }
+        /// Initialize from reference array \a x
+        FloatExprArgs(FloatRefArray x) {
+            construct(x);
+        }
+        /// Initialize from auxiliary array \a x
+        FloatExprArgs(FloatAuxArray x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        FloatExprArgs(const FloatRefMatrix& x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        FloatExprArgs(const FloatAuxMatrix& x) {
+            construct(x);
+        }
+        /// Initialize from the values between iterators \a first and \a last
+        template <class InputIterator>
+            requires requires { typename std::iterator_traits<InputIterator>::iterator_category; }
+        FloatExprArgs(InputIterator first, InputIterator last)
+            : ModelDetail::ExprArgArray<Model::FloatExpr>(first, last) {}
+        /// Append \a x
+        FloatExprArgs&
+        operator<<(const Model::FloatExpr& x) {
+            ArgArray<Model::FloatExpr>::operator<<(x);
+            return *this;
+        }
+        /// Append the entries of \a x, which may be any accepted collection
+        FloatExprArgs&
+        operator<<(const FloatExprArgs& x) {
+            ArgArray<Model::FloatExpr>::operator<<(x);
+            return *this;
+        }
+    };
+#endif
+
     /// Traits of Model::IntRefArgs
     template <>
     class ArrayTraits<ArgArray<Model::IntRef>> {
@@ -1839,6 +2107,69 @@ namespace Gecode {
     };
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Traits of Model::FloatRefArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::FloatRef>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::FloatRefArgs;
+        /// Type of the elements
+        using ValueType = Model::FloatRef;
+        /// Type of argument arrays
+        using ArgsType = Model::FloatRefArgs;
+    };
+
+    /**
+     * \brief Argument array of retained float references
+     *
+     * An arbitrary ordered selection of FloatRef handles that keeps order and
+     * repeats, as Model::IntRefArgs does for integers. Accepts vectors of
+     * FloatRef, braced lists, FloatRefArray, and a FloatRefMatrix with its
+     * rows, columns and slices. FloatAux handles and expressions do not
+     * convert.
+     */
+    class Model::FloatRefArgs : public ModelDetail::ExprArgArray<Model::FloatRef> {
+    public:
+        /// Allocate empty array
+        FloatRefArgs() = default;
+        /// Allocate array with \a n default (invalid) elements
+        explicit FloatRefArgs(int n) : ModelDetail::ExprArgArray<Model::FloatRef>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        FloatRefArgs(const ArgArray<Model::FloatRef>& x) {
+            construct(x);
+        }
+        /// Initialize from references \a x
+        FloatRefArgs(const std::vector<FloatRef>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        FloatRefArgs(std::initializer_list<FloatRef> x) {
+            construct(x);
+        }
+        /// Initialize from reference array \a x
+        FloatRefArgs(FloatRefArray x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        FloatRefArgs(const FloatRefMatrix& x) {
+            construct(x);
+        }
+        /// Append \a x
+        FloatRefArgs&
+        operator<<(FloatRef x) {
+            ArgArray<Model::FloatRef>::operator<<(x);
+            return *this;
+        }
+        /// Append the entries of \a x, which may be any accepted collection
+        FloatRefArgs&
+        operator<<(const FloatRefArgs& x) {
+            ArgArray<Model::FloatRef>::operator<<(x);
+            return *this;
+        }
+    };
+#endif
+
     /// Traits of Model::OptionalIntExprArgs
     template <>
     class ArrayTraits<ArgArray<Model::OptionalIntExpr>> {
@@ -1872,6 +2203,30 @@ namespace Gecode {
         using ValueType = Model::OptionalSetExpr;
         /// Type of argument arrays
         using ArgsType = Model::OptionalSetExprArgs;
+    };
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Traits of Model::OptionalFloatExprArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::OptionalFloatExpr>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::OptionalFloatExprArgs;
+        /// Type of the elements
+        using ValueType = Model::OptionalFloatExpr;
+        /// Type of argument arrays
+        using ArgsType = Model::OptionalFloatExprArgs;
+    };
+    /// Traits of Model::OptionalFloatValArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::OptionalFloatVal>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::OptionalFloatValArgs;
+        /// Type of the elements
+        using ValueType = Model::OptionalFloatVal;
+        /// Type of argument arrays
+        using ArgsType = Model::OptionalFloatValArgs;
     };
 #endif
 
@@ -1970,6 +2325,70 @@ namespace Gecode {
     };
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /**
+     * \brief Argument array of optional floats
+     *
+     * Accepts vectors of entries, braced lists of entries such as
+     * {{x,p},{y,q}}, and iterator ranges.
+     */
+    class Model::OptionalFloatExprArgs : public ModelDetail::ExprArgArray<Model::OptionalFloatExpr> {
+    public:
+        /// Allocate empty array
+        OptionalFloatExprArgs() = default;
+        /// Allocate array with \a n default elements
+        explicit OptionalFloatExprArgs(int n) : ModelDetail::ExprArgArray<Model::OptionalFloatExpr>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        OptionalFloatExprArgs(const ArgArray<Model::OptionalFloatExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from entries \a x
+        OptionalFloatExprArgs(const std::vector<Model::OptionalFloatExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        OptionalFloatExprArgs(std::initializer_list<Model::OptionalFloatExpr> x) {
+            construct(x);
+        }
+        /// Initialize from the entries between iterators \a first and \a last
+        template <class InputIterator>
+            requires requires { typename std::iterator_traits<InputIterator>::iterator_category; }
+        OptionalFloatExprArgs(InputIterator first, InputIterator last)
+            : ModelDetail::ExprArgArray<Model::OptionalFloatExpr>(first, last) {}
+    };
+
+    /**
+     * \brief Argument array of optional float constants
+     *
+     * Accepts vectors of entries, braced lists of entries such as
+     * {{x,p},{y,q}}, and iterator ranges.
+     */
+    class Model::OptionalFloatValArgs : public ModelDetail::ExprArgArray<Model::OptionalFloatVal> {
+    public:
+        /// Allocate empty array
+        OptionalFloatValArgs() = default;
+        /// Allocate array with \a n default elements
+        explicit OptionalFloatValArgs(int n) : ModelDetail::ExprArgArray<Model::OptionalFloatVal>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        OptionalFloatValArgs(const ArgArray<Model::OptionalFloatVal>& x) {
+            construct(x);
+        }
+        /// Initialize from entries \a x
+        OptionalFloatValArgs(const std::vector<Model::OptionalFloatVal>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        OptionalFloatValArgs(std::initializer_list<Model::OptionalFloatVal> x) {
+            construct(x);
+        }
+        /// Initialize from the entries between iterators \a first and \a last
+        template <class InputIterator>
+            requires requires { typename std::iterator_traits<InputIterator>::iterator_category; }
+        OptionalFloatValArgs(InputIterator first, InputIterator last)
+            : ModelDetail::ExprArgArray<Model::OptionalFloatVal>(first, last) {}
+    };
+#endif
+
     /// \addtogroup TaskModelModelCore
     /// @{
 
@@ -1992,6 +2411,14 @@ namespace Gecode {
     using BoolAuxMatrix = Model::BoolAuxMatrix;
     using BoolAuxArray = Model::BoolAuxArray;
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    using FloatRef = Model::FloatRef;
+    using FloatRefArray = Model::FloatRefArray;
+    using FloatAux = Model::FloatAux;
+    using FloatAuxArray = Model::FloatAuxArray;
+    using FloatRefMatrix = Model::FloatRefMatrix;
+    using FloatAuxMatrix = Model::FloatAuxMatrix;
+#endif
 #ifdef GECODE_HAS_SET_VARS
     using SetRef = Model::SetRef;
     using SetRefArray = Model::SetRefArray;

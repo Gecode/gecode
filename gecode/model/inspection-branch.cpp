@@ -62,6 +62,9 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
         static_assert(same_branch_layout<ModelDetail::SetBranchRecord>);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        static_assert(same_branch_layout<ModelDetail::FloatBranchRecord>);
+#endif
 
         /// Return the field of type \a T at \a offset of the branch record at
         /// \a record, whatever its variable type.
@@ -98,6 +101,13 @@ namespace Gecode {
     ModelPassRecords<ModelBranchRecord>
     ModelSetBranch::records(const ModelPassContext& context) {
         return pass_records<ModelBranchRecord>(context, PassView::SetBranch);
+    }
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    ModelPassRecords<ModelBranchRecord>
+    ModelFloatBranch::records(const ModelPassContext& context) {
+        return pass_records<ModelBranchRecord>(context, PassView::FloatBranch);
     }
 #endif
 
@@ -156,6 +166,13 @@ namespace Gecode {
     std::size_t
     ModelCustomRecord::set_count() const noexcept {
         return stored<CustomRecord>(_record).set_count;
+    }
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    std::size_t
+    ModelCustomRecord::float_count() const noexcept {
+        return stored<CustomRecord>(_record).float_count;
     }
 #endif
 

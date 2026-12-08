@@ -65,6 +65,10 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
         explicit ExpressionOperand(const Model::SetExpr& e) noexcept : family(ExpressionFamily::Set), expression(&e) {}
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        explicit ExpressionOperand(const Model::FloatExpr& e) noexcept
+            : family(ExpressionFamily::Float), expression(&e) {}
+#endif
 
         const Model::IntExpr&
         integer() const noexcept {
@@ -83,6 +87,13 @@ namespace Gecode::ModelDetail {
             return *static_cast<const Model::SetExpr*>(expression);
         }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        const Model::FloatExpr&
+        floating() const noexcept {
+            assert(family == ExpressionFamily::Float);
+            return *static_cast<const Model::FloatExpr*>(expression);
+        }
+#endif
         /// Return the compound node of the expression, or nullptr for a leaf.
         const void*
         node() const noexcept {
@@ -94,6 +105,10 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
             case ExpressionFamily::Set:
                 return Access::node(set()).get();
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ExpressionFamily::Float:
+                return Access::compound(floating()) ? Access::spill(floating())->node.get() : nullptr;
 #endif
             default:
                 GECODE_NEVER;
@@ -143,10 +158,28 @@ namespace Gecode::ModelDetail {
             visit_compound(input, visit);
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Call \a visit with the compound operands of the float relation side
+    /// \a side that float_affine lowers.
+    template <class Visit>
+    void
+    for_each_lowered_float_side(const Model::FloatExpr& side, Visit& visit) {
+        if (!Access::compound(side))
+            return;
+        const auto& node = *Access::spill(side)->node;
+        if (node.kind != FloatExpressionNode::Kind::Sum) {
+            visit(ExpressionOperand(side));
+            return;
+        }
+        for (const auto& input : node.inputs)
+            visit_compound(input, visit);
+    }
+#endif
+
     /// Call \a visit with each compound operand of \a node, in walk order.
     template <class Visit>
     void
-    for_each_operand(const BoolExpressionNode& node, OperandView, Visit& visit) {
+    for_each_operand(const BoolExpressionNode& node, OperandView view, Visit& visit) {
         using Kind = BoolExpressionNode::Kind;
         switch (node.kind) {
         case Kind::Not:
@@ -180,6 +213,25 @@ namespace Gecode::ModelDetail {
             visit_compound(element.index, visit);
             break;
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        case Kind::FloatRelation: {
+            const auto& relation = node.as<BoolFloatRelationNode>().relation;
+            if (view == OperandView::Lowered) {
+                for_each_lowered_float_side(Access::left(relation), visit);
+                for_each_lowered_float_side(Access::right(relation), visit);
+            } else {
+                visit_compound(Access::left(relation), visit);
+                visit_compound(Access::right(relation), visit);
+            }
+            break;
+        }
+        case Kind::FloatDomain:
+            visit_compound(node.as<BoolFloatDomainNode>().floating, visit);
+            break;
+        case Kind::FloatRange:
+            visit_compound(node.as<BoolFloatRangeNode>().floating, visit);
+            break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case Kind::SetRelation: {
             const auto& relation = node.as<BoolSetRelationNode>().relation;
@@ -223,6 +275,16 @@ namespace Gecode::ModelDetail {
     }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Call \a visit with each compound operand of \a node, in walk order.
+    template <class Visit>
+    void
+    for_each_operand(const FloatExpressionNode& node, Visit& visit) {
+        for (const auto& input : node.inputs)
+            visit_compound(input, visit);
+    }
+#endif
+
     /// Call \a visit with each compound operand of the compound \a operand,
     /// in the order the walks recurse into them.
     template <class Visit>
@@ -238,6 +300,11 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
         case ExpressionFamily::Set:
             for_each_operand(*Access::node(operand.set()), visit);
+            break;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        case ExpressionFamily::Float:
+            for_each_operand(*Access::spill(operand.floating())->node, visit);
             break;
 #endif
         default:
@@ -456,6 +523,9 @@ namespace Gecode::ModelDetail {
         void boolean(const Model::BoolExpr&);
 #ifdef GECODE_HAS_SET_VARS
         void set(const Model::SetExpr&);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        void floating(const Model::FloatExpr&);
 #endif
         /// Validate the expression \a operand.
         void validate(ExpressionOperand operand);

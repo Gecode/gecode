@@ -46,6 +46,7 @@
 #include <gecode/model/records/element.hh>
 #include <gecode/model/records/expression.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/records/float.hh>
 #include <gecode/model/records/flow.hh>
 #include <gecode/model/records/global.hh>
 #include <gecode/model/records/graph.hh>
@@ -147,6 +148,19 @@ namespace Test::Model {
                            {"set-array", ModelSetArray::records(context).size()},
                            {"set-channel", ModelSetChannel::records(context).size()},
                            {"set-expression", ModelSetExpression::records(context).size()}});
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            counts.insert({{"float-branch", ModelFloatBranch::records(context).size()},
+                           {"float-relation", ModelFloatRelation::records(context).size()},
+                           {"float-linear", ModelFloatLinear::records(context).size()},
+                           {"float-arithmetic", ModelFloatArithmetic::records(context).size()},
+                           {"float-array", ModelFloatArray::records(context).size()},
+                           {"float-order", ModelFloatOrder::records(context).size()},
+                           {"float-piecewise", ModelFloatPiecewise::records(context).size()},
+                           {"float-conditional", ModelFloatConditional::records(context).size()},
+                           {"float-neural", ModelFloatNeural::records(context).size()},
+                           {"float-channel", ModelFloatChannel::records(context).size()},
+                           {"float-expression", ModelFloatExpression::records(context).size()}});
 #endif
             return counts;
         }
@@ -352,6 +366,21 @@ namespace Test::Model {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The float variables of a family fixture with their local indexes.
+        struct Floats {
+            Gecode::Model::FloatRefArray refs;
+            std::uint32_t first;
+        };
+
+        Operand
+        float_variable(const Floats& x, std::uint32_t i) {
+            return {ModelVariableType::Float, x.first + i};
+        }
+
+        using FloatExprs = Gecode::Model::FloatExprArgs;
+#endif
+
         /// Post one operation of every family with a public view.
         class FamilyModel {
         public:
@@ -383,6 +412,15 @@ namespace Test::Model {
             sets(std::size_t n, int max) {
                 Sets result{model.set_vars(n, IntSet::empty, IntSet(0, max)), _sets};
                 _sets += static_cast<std::uint32_t>(n);
+                return result;
+            }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            std::uint32_t _floats = 0;
+            Floats
+            floats(std::size_t n, FloatNum min, FloatNum max) {
+                Floats result{model.float_vars(n, min, max), _floats};
+                _floats += static_cast<std::uint32_t>(n);
                 return result;
             }
 #endif
@@ -601,6 +639,14 @@ namespace Test::Model {
                 watched_operands.push_back(set_variable(set, 0));
                 ++survivors;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                const Floats value = floats(1, 0, 1);
+                branch(model, FloatExprs{value.refs[0]}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+                expect_row("float-branch", {float_variable(value, 0)});
+                dependencies.floats = FloatExprs{value.refs[0]};
+                watched_operands.push_back(float_variable(value, 0));
+                ++survivors;
+#endif
                 post(model, "propagator", dependencies, ModelPropagatorCallback([](ModelPropagatorContext&) {}));
                 expect_row("custom-propagator", std::move(watched_operands));
                 ++survivors;
@@ -618,6 +664,11 @@ namespace Test::Model {
                 const Sets united = sets(3, 2);
                 rel(model, united.refs[0] == (united.refs[1] | united.refs[2]));
                 ++posted["set-expression"];
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                const Floats summed = floats(3, 0, 2);
+                rel(model, summed.refs[0] + summed.refs[1] == summed.refs[2]);
+                ++posted["float-expression"];
 #endif
             }
 #ifdef GECODE_HAS_SET_VARS
@@ -650,6 +701,52 @@ namespace Test::Model {
                         Gecode::Model::SetExprArgs{channel_sets.refs[0], channel_sets.refs[1]});
                 expect_row("set-channel", {integer(channeled, 0), integer(channeled, 1), set_variable(channel_sets, 0),
                                            set_variable(channel_sets, 1)});
+            }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            /// Post one operation of each float family except the expressions.
+            void
+            post_float_families() {
+                const Floats related = floats(2, 0, 2);
+                const Bools related_control = bools(1);
+                rel(model, related.refs[0], FRT_LQ, related.refs[1], eqv(related_control.refs[0]));
+                expect_row("float-relation",
+                           {boolean(related_control, 0), float_variable(related, 0), float_variable(related, 1)});
+                const Floats terms = floats(2, 0, 2);
+                linear(model, FloatValArgs({1, 2}), FloatExprs{terms.refs[0], terms.refs[1]}, FRT_LQ, 3);
+                expect_row("float-linear", {float_variable(terms, 0), float_variable(terms, 1)});
+                const Floats product = floats(3, 0, 4);
+                mult(model, product.refs[0], product.refs[1], product.refs[2]);
+                expect_row("float-arithmetic",
+                           {float_variable(product, 0), float_variable(product, 1), float_variable(product, 2)});
+                const Floats entries = floats(3, 0, 2);
+                const Ints selector = ints(1, 0, 1);
+                element(model, FloatExprs{entries.refs[0], entries.refs[1]}, selector.refs[0], 0, entries.refs[2]);
+                expect_row("float-array", {float_variable(entries, 0), float_variable(entries, 1),
+                                           float_variable(entries, 2), integer(selector, 0)});
+                const Floats ordered = floats(2, 0, 2);
+                const Ints position = ints(1, 0, 1);
+                argmin(model, FloatExprs{ordered.refs[0], ordered.refs[1]}, 0, position.refs[0]);
+                expect_row("float-order",
+                           {float_variable(ordered, 0), float_variable(ordered, 1), integer(position, 0)});
+                const Floats function = floats(2, 0, 2);
+                piecewise_linear(model, function.refs[0], function.refs[1], FloatValArgs({0, 2}), FloatValArgs({0, 2}));
+                expect_row("float-piecewise", {float_variable(function, 0), float_variable(function, 1)});
+                const Bools conditions = bools(2);
+                const Floats branches = floats(3, 0, 2);
+                ite(model, BoolExprs{conditions.refs[0], conditions.refs[1]},
+                    FloatExprs{branches.refs[0], branches.refs[1]}, branches.refs[2]);
+                expect_with_bools(
+                    "float-conditional", conditions, 2,
+                    {float_variable(branches, 0), float_variable(branches, 1), float_variable(branches, 2)});
+                const Floats network = floats(2, 0, 1);
+                neural_net(model, FloatExprs{network.refs[0]}, IntArgs({0}), FloatExprs{network.refs[1]}, IntArgs({1}),
+                           FloatValArgs({0, 0}), FloatValArgs{FloatVal(1)}, IntArgs({0}), IntArgs({0, 0}));
+                expect_row("float-neural", {float_variable(network, 0), float_variable(network, 1)});
+                const Ints channeled = ints(1, 0, 2);
+                const Floats channel_float = floats(1, 0, 2);
+                channel(model, channeled.refs[0], channel_float.refs[0]);
+                expect_row("float-channel", {integer(channeled, 0), float_variable(channel_float, 0)});
             }
 #endif
 
@@ -718,6 +815,9 @@ namespace Test::Model {
                 post_scheduling_families();
 #ifdef GECODE_HAS_SET_VARS
                 post_set_families();
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                post_float_families();
 #endif
                 post_uneditable_families();
                 std::ranges::sort(expected);
@@ -795,6 +895,18 @@ namespace Test::Model {
             add_rows(context, "set-array", ModelSetArray::records(context), rows);
             add_rows(context, "set-channel", ModelSetChannel::records(context), rows);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            add_rows(context, "float-branch", ModelFloatBranch::records(context), rows);
+            add_rows(context, "float-relation", ModelFloatRelation::records(context), rows);
+            add_rows(context, "float-linear", ModelFloatLinear::records(context), rows);
+            add_rows(context, "float-arithmetic", ModelFloatArithmetic::records(context), rows);
+            add_rows(context, "float-array", ModelFloatArray::records(context), rows);
+            add_rows(context, "float-order", ModelFloatOrder::records(context), rows);
+            add_rows(context, "float-piecewise", ModelFloatPiecewise::records(context), rows);
+            add_rows(context, "float-conditional", ModelFloatConditional::records(context), rows);
+            add_rows(context, "float-neural", ModelFloatNeural::records(context), rows);
+            add_rows(context, "float-channel", ModelFloatChannel::records(context), rows);
+#endif
             add_rows(context, "custom-propagator", ModelCustom::records(context), rows);
             add_rows(context, "custom-brancher", ModelCustom::brancher_records(context), rows);
             add_rows(context, "branch-object", ModelCustom::branch_object_records(context), rows);
@@ -853,6 +965,11 @@ namespace Test::Model {
             same = same && propagator.set_count() == 1 && sets.size() == 1 && sets[0].record.size() == 1 &&
                    !sets[0].record.assignment();
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const auto floats = ModelFloatBranch::records(context);
+            same = same && propagator.float_count() == 1 && floats.size() == 1 && floats[0].record.size() == 1 &&
+                   !floats[0].record.assignment();
+#endif
             return same;
         }
 
@@ -904,6 +1021,9 @@ namespace Test::Model {
                                              opaque(context, ModelBoolExpression::records(context));
 #ifdef GECODE_HAS_SET_VARS
                                expressions = expressions && opaque(context, ModelSetExpression::records(context));
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                               expressions = expressions && opaque(context, ModelFloatExpression::records(context));
 #endif
                                assignments = opaque(context, ModelPackingAssign::records(context));
                                foreign = rejects([&context] {
@@ -991,6 +1111,31 @@ namespace Test::Model {
                    expect(out_of_range, "index past the integers accepted");
         }
     } holey_domain;
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// float_domains reads the declared bounds of each float.
+    class FloatDomains : public Test::Base {
+    public:
+        FloatDomains() : Test::Base("Model::Pass::FloatDomains") {}
+        bool
+        run() override {
+            Gecode::Model m;
+            const FloatRef f = m.float_var(-1.5, 2), g = m.float_var(0, 1);
+            rel(m, f <= g);
+            std::vector<ModelFloatDomain> seen;
+            ModelCompileOptions options(ModelCompileLevel::Direct);
+            model_add_pass(options, "test/float-domains", ModelPassPlacement::before("graph-legalization"),
+                           [&](ModelPassContext& context) {
+                               const auto domains = context.float_domains();
+                               seen.assign(domains.begin(), domains.end());
+                           });
+            (void)m.compile(options);
+            return expect(seen.size() == 2 && seen[0].min == -1.5 && seen[0].max == 2 && seen[1].min == 0 &&
+                              seen[1].max == 1,
+                          "float bounds differ from the declared");
+        }
+    } float_domains;
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     /**
@@ -1165,6 +1310,18 @@ namespace Test::Model {
             erase_all(context, ModelSetChannel::records(context));
             erase_all(context, ModelSetExpression::records(context));
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            erase_all(context, ModelFloatRelation::records(context));
+            erase_all(context, ModelFloatLinear::records(context));
+            erase_all(context, ModelFloatArithmetic::records(context));
+            erase_all(context, ModelFloatArray::records(context));
+            erase_all(context, ModelFloatOrder::records(context));
+            erase_all(context, ModelFloatPiecewise::records(context));
+            erase_all(context, ModelFloatConditional::records(context));
+            erase_all(context, ModelFloatNeural::records(context));
+            erase_all(context, ModelFloatChannel::records(context));
+            erase_all(context, ModelFloatExpression::records(context));
+#endif
         }
 
         /// Return whether \a call throws ModelInvalidArgument with a message
@@ -1209,6 +1366,9 @@ namespace Test::Model {
                             rejects_edits(context, ModelOpenIntList::records(context), "open integer list");
 #ifdef GECODE_HAS_SET_VARS
             rejected = rejected && rejects_edits(context, ModelSetBranch::records(context), "set branching");
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            rejected = rejected && rejects_edits(context, ModelFloatBranch::records(context), "float branching");
 #endif
             return rejected;
         }
@@ -2090,6 +2250,268 @@ namespace Test::Model {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return a float channeled to each integer of \a replace, in order,
+        /// so that branching on the integers fixes the floats.
+        std::vector<FloatRef>
+        channeled_floats(ReplaceModel& replace) {
+            std::vector<FloatRef> result;
+            for (IntRef x : replace.ints) {
+                const FloatRef f = replace.model.float_var(-10, 10);
+                channel(replace.model, x, f);
+                result.push_back(f);
+            }
+            return result;
+        }
+
+        /// Return \a count floats of \a variables from \a first.
+        FloatExprs
+        float_block(const ModelPassContext& context, std::span<const std::uint32_t> variables, std::size_t first,
+                    std::size_t count) {
+            std::vector<Gecode::Model::FloatExpr> result;
+            result.reserve(count);
+            for (std::size_t i = 0; i < count; i++)
+                result.push_back(context.float_expr(variables[first + i]));
+            return FloatExprs(result);
+        }
+
+        /// Return \a count values of \a values from \a first.
+        FloatValArgs
+        float_vals(std::span<const FloatVal> values, std::size_t first, std::size_t count) {
+            FloatValArgs result(static_cast<int>(count));
+            for (std::size_t i = 0; i < count; i++)
+                result[static_cast<int>(i)] = values[first + i];
+            return result;
+        }
+
+        /// Replace each float relation reified by a variable by the one its
+        /// view reads back.
+        std::size_t
+        replace_float_relations(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatRelation::records(context)) {
+                const auto& r = entry.record;
+                if (!r.reification().reified() || r.constant_right())
+                    continue;
+                const Gecode::Model::FloatExpr left = context.float_expr(r.left());
+                const Gecode::Model::FloatExpr right = context.float_expr(r.right());
+                const FloatRelType relation = r.relation();
+                const Gecode::Model::Reify control = reification(context, r.reification());
+                context.replace(entry.operation,
+                                [=](Gecode::Model& builder) { rel(builder, left, relation, right, control); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each float linear that is not reified by the one its view
+        /// reads back.
+        std::size_t
+        replace_float_linears(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatLinear::records(context)) {
+                const auto& r = entry.record;
+                if (r.reification().reified())
+                    continue;
+                std::vector<FloatVal> coefficients;
+                std::vector<Gecode::Model::FloatExpr> variables;
+                for (const ModelFloatTerm& term : ModelFloatLinear::terms(context, entry.index)) {
+                    coefficients.push_back(term.coefficient());
+                    variables.push_back(context.float_expr(term.variable()));
+                }
+                const FloatValArgs a(coefficients);
+                const FloatExprs x(variables);
+                const FloatRelType relation = r.relation();
+                const FloatVal constant = r.constant();
+                context.replace(entry.operation,
+                                [=](Gecode::Model& builder) { linear(builder, a, x, relation, constant); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each float product by the one its view reads back.
+        std::size_t
+        replace_float_arithmetic(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatArithmetic::records(context)) {
+                const auto& r = entry.record;
+                if (r.opcode() != ModelFloatArithmeticOpcode::Times)
+                    continue;
+                const Gecode::Model::FloatExpr x = context.float_expr(r.x());
+                const Gecode::Model::FloatExpr y = context.float_expr(r.y());
+                const Gecode::Model::FloatExpr result = context.float_expr(r.result());
+                context.replace(entry.operation, [=](Gecode::Model& builder) { mult(builder, x, y, result); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each float element over constants or variables by the one
+        /// its view reads back.
+        std::size_t
+        replace_float_arrays(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatArray::records(context)) {
+                const auto& r = entry.record;
+                const ModelFloatArrayOpcode opcode = r.opcode();
+                if (opcode != ModelFloatArrayOpcode::ElementConstants &&
+                    opcode != ModelFloatArrayOpcode::ElementVariables)
+                    continue;
+                const Gecode::Model::IntExpr selector = context.int_expr(r.selector());
+                const int offset = r.offset();
+                const Gecode::Model::FloatExpr result = context.float_expr(r.result());
+                if (opcode == ModelFloatArrayOpcode::ElementConstants) {
+                    const FloatValArgs values =
+                        float_vals(ModelFloatArray::constants(context, entry.index), 0, r.size());
+                    context.replace(entry.operation, [=](Gecode::Model& builder) {
+                        element(builder, values, selector, offset, result);
+                    });
+                } else {
+                    const FloatExprs x =
+                        float_block(context, ModelFloatArray::variables(context, entry.index), 0, r.size());
+                    context.replace(entry.operation,
+                                    [=](Gecode::Model& builder) { element(builder, x, selector, offset, result); });
+                }
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each argmin of non-optional floats by the one its view
+        /// reads back.
+        std::size_t
+        replace_float_orders(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatOrder::records(context)) {
+                const auto& r = entry.record;
+                if (r.opcode() != ModelFloatOrderOpcode::ArgMinimum || r.optional() || r.weak())
+                    continue;
+                const FloatExprs x = float_block(context, ModelFloatOrder::first(context, entry.index), 0, r.size());
+                const int offset = r.offset();
+                const Gecode::Model::IntExpr result = context.int_expr(r.result());
+                const bool tiebreak = r.tiebreak();
+                context.replace(entry.operation,
+                                [=](Gecode::Model& builder) { argmin(builder, x, offset, result, tiebreak); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each continuous piecewise linear function by the one its
+        /// view reads back.
+        std::size_t
+        replace_float_piecewise(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatPiecewise::records(context)) {
+                const auto& r = entry.record;
+                if (r.kind() != ModelFloatPiecewiseKind::Continuous)
+                    continue;
+                const std::span<const FloatVal> values = ModelFloatPiecewise::values(context, entry.index);
+                const FloatValArgs xs = float_vals(values, 0, r.size());
+                const FloatValArgs ys = float_vals(values, r.size(), r.size());
+                const Gecode::Model::FloatExpr x = context.float_expr(r.x());
+                const Gecode::Model::FloatExpr y = context.float_expr(r.y());
+                context.replace(entry.operation,
+                                [=](Gecode::Model& builder) { piecewise_linear(builder, x, y, xs, ys); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each conditional over float variables by the one its view
+        /// reads back.
+        std::size_t
+        replace_float_conditionals(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatConditional::records(context)) {
+                const auto& r = entry.record;
+                if (r.kind() != ModelFloatConditionalKind::Variable)
+                    continue;
+                const BoolExprs controls(bool_exprs(context, ModelFloatConditional::controls(context, entry.index)));
+                const FloatExprs branches =
+                    float_block(context, ModelFloatConditional::branches(context, entry.index), 0, r.size());
+                const Gecode::Model::FloatExpr result = context.float_expr(r.result());
+                context.replace(entry.operation,
+                                [=](Gecode::Model& builder) { ite(builder, controls, branches, result); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Return \a count identifiers of \a ids from \a first.
+        IntArgs
+        id_block(std::span<const int> ids, std::size_t first, std::size_t count) {
+            return IntArgs(std::vector<int>(ids.begin() + first, ids.begin() + first + count));
+        }
+
+        /// Replace each neural network by the one its view reads back.
+        std::size_t
+        replace_float_neural(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatNeural::records(context)) {
+                const auto& r = entry.record;
+                const std::size_t inputs = r.input_count();
+                const std::size_t outputs = r.output_count();
+                const std::size_t nodes = r.node_count();
+                const std::size_t edges = r.edge_count();
+                const std::span<const std::uint32_t> variables = ModelFloatNeural::variables(context, entry.index);
+                const std::span<const FloatVal> values = ModelFloatNeural::values(context, entry.index);
+                const std::span<const int> ids = ModelFloatNeural::ids(context, entry.index);
+                if (values.size() != nodes + edges)
+                    throw std::logic_error("neural values are not the biases and weights");
+                const FloatExprs x = float_block(context, variables, 0, inputs);
+                const FloatExprs y = float_block(context, variables, inputs, outputs);
+                const IntArgs input_ids = id_block(ids, 0, inputs);
+                const IntArgs output_ids = id_block(ids, inputs, outputs);
+                const IntArgs parents = id_block(ids, inputs + outputs, edges);
+                const IntArgs first_edges = id_block(ids, inputs + outputs + edges, nodes);
+                const FloatValArgs biases = float_vals(values, 0, nodes);
+                const FloatValArgs weights = float_vals(values, nodes, edges);
+                const ModelNeuronType activation = r.activation();
+                const int node_offset = r.node_offset();
+                const int edge_offset = r.edge_offset();
+                context.replace(entry.operation, [=](Gecode::Model& builder) {
+                    neural_net(builder, x, input_ids, y, output_ids, biases, weights, parents, first_edges, activation,
+                               node_offset, edge_offset);
+                });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each channel between an integer and a float by the one its
+        /// view reads back.
+        std::size_t
+        replace_float_channels(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatChannel::records(context)) {
+                const Gecode::Model::IntExpr x = context.int_expr(entry.record.integer());
+                const Gecode::Model::FloatExpr f = context.float_expr(entry.record.floating());
+                context.replace(entry.operation, [=](Gecode::Model& builder) { channel(builder, x, f); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace the posted float expression f0 + f1 = f2 of the float
+        /// expression model by the same expression.
+        std::size_t
+        replace_float_expressions(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelFloatExpression::records(context)) {
+                if (entry.record.use() != ModelFloatExpressionUse::Relation || entry.record.relation() != FRT_EQ)
+                    continue;
+                const Gecode::Model::FloatExpr f0 = context.float_expr(0);
+                const Gecode::Model::FloatExpr f1 = context.float_expr(1);
+                const Gecode::Model::FloatExpr f2 = context.float_expr(2);
+                context.replace(entry.operation, [=](Gecode::Model& builder) { rel(builder, f0 + f1 == f2); });
+                ++replaced;
+            }
+            return replaced;
+        }
+#endif
+
         /// Return \a variables as optional integers with \a presences.
         Gecode::Model::OptionalIntExprArgs
         optional_ints(const ModelPassContext& context, std::span<const std::uint32_t> variables,
@@ -2362,7 +2784,53 @@ namespace Test::Model {
          */
         static bool
         floats_replaced() {
+#ifdef GECODE_HAS_FLOAT_VARS
+            ReplaceModel relation_model(2, 0, 2, 1);
+            const std::vector<FloatRef> rf = channeled_floats(relation_model);
+            rel(relation_model.model, rf[0], FRT_LQ, rf[1], imp(relation_model.bools[0]));
+            ReplaceModel linear_model(2, 0, 2, 0);
+            const std::vector<FloatRef> lf = channeled_floats(linear_model);
+            linear(linear_model.model, FloatValArgs({1, 2}), FloatExprs{lf[0], lf[1]}, FRT_LQ, 3);
+            ReplaceModel product_model(3, 0, 2, 0);
+            const std::vector<FloatRef> pf = channeled_floats(product_model);
+            mult(product_model.model, pf[0], pf[1], pf[2]);
+            ReplaceModel array_model(6, 0, 3, 0);
+            const std::vector<FloatRef> af = channeled_floats(array_model);
+            element(array_model.model, FloatValArgs({1, 3}), array_model.ints[0], 0, af[2]);
+            element(array_model.model, FloatExprs{af[3], af[4]}, array_model.ints[1], 0, af[5]);
+            ReplaceModel order_model(3, 0, 2, 0);
+            const std::vector<FloatRef> of = channeled_floats(order_model);
+            argmin(order_model.model, FloatExprs{of[0], of[1]}, 0, order_model.ints[2]);
+            ReplaceModel piecewise_model(2, 0, 2, 0);
+            const std::vector<FloatRef> wf = channeled_floats(piecewise_model);
+            piecewise_linear(piecewise_model.model, wf[0], wf[1], FloatValArgs({0, 2}), FloatValArgs({2, 0}));
+            ReplaceModel conditional_model(3, 0, 2, 2);
+            const std::vector<FloatRef> cf = channeled_floats(conditional_model);
+            ite(conditional_model.model, BoolExprs{conditional_model.bools[0], conditional_model.bools[1]},
+                FloatExprs{cf[0], cf[1]}, cf[2]);
+            ReplaceModel neural_model(2, 0, 3, 0);
+            const std::vector<FloatRef> nf = channeled_floats(neural_model);
+            neural_net(neural_model.model, FloatExprs{nf[0]}, IntArgs({0}), FloatExprs{nf[1]}, IntArgs({1}),
+                       FloatValArgs({0, 1}), FloatValArgs{FloatVal(1)}, IntArgs({0}), IntArgs({0, 0}));
+            ReplaceModel channel_model(2, 0, 2, 0);
+            const std::vector<FloatRef> hf = channeled_floats(channel_model);
+            rel(channel_model.model, hf[0], FRT_LQ, hf[1]);
+            ReplaceModel expression_model(3, 0, 2, 0);
+            const std::vector<FloatRef> ef = channeled_floats(expression_model);
+            rel(expression_model.model, ef[0] + ef[1] == ef[2]);
+            return same_after_replace(relation_model, "a reified float relation", 1, {replace_float_relations}) &&
+                   same_after_replace(linear_model, "a float linear", 1, {replace_float_linears}) &&
+                   same_after_replace(product_model, "a float product", 1, {replace_float_arithmetic}) &&
+                   same_after_replace(array_model, "float elements", 2, {replace_float_arrays}) &&
+                   same_after_replace(order_model, "a float argmin", 1, {replace_float_orders}) &&
+                   same_after_replace(piecewise_model, "a piecewise linear", 1, {replace_float_piecewise}) &&
+                   same_after_replace(conditional_model, "a float conditional", 1, {replace_float_conditionals}) &&
+                   same_after_replace(neural_model, "a neural network", 1, {replace_float_neural}) &&
+                   same_after_replace(channel_model, "float channels", 2, {replace_float_channels}) &&
+                   same_after_replace(expression_model, "a float expression", 1, {replace_float_expressions});
+#else
             return true;
+#endif
         }
 
         /**

@@ -2176,6 +2176,20 @@ namespace Test::Model { namespace {
                     !check(solution_count(bool_compiled) == 8, "Boolean ite solutions"))
                     return false;
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (int condition = 0; condition <= 1; condition++) {
+                Gecode::Model floats;
+                const BoolRef b = floats.bool_var(condition, condition);
+                const FloatRef x = floats.float_var(1.0, 1.0);
+                const FloatRef y = floats.float_var(2.0, 2.0);
+                const FloatRef z = floats.float_var(1.5, 3.0);
+                ite(floats, b, x, y, z);
+                if (!check((floats.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED) ==
+                               (condition == 1),
+                           "float ite selects its branch"))
+                    return false;
+            }
+#endif
             return true;
         }
         static bool
@@ -3008,6 +3022,9 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             std::vector<IntRef> ints;
             std::vector<BoolRef> bools;
+#ifdef GECODE_HAS_FLOAT_VARS
+            std::vector<FloatRef> floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             std::vector<SetRef> sets;
 #endif
@@ -3022,6 +3039,13 @@ namespace Test::Model { namespace {
                 bools.push_back(model.bool_var());
                 return bools.back();
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRef
+            float_var(double min, double max) {
+                floats.push_back(model.float_var(min, max));
+                return floats.back();
+            }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             SetRef
             set_var(const IntSet& lub) {
@@ -3088,6 +3112,36 @@ namespace Test::Model { namespace {
             RefOnlyShape shape("set-global");
             const SetRef s0 = shape.set_var(IntSet(1, 3)), s1 = shape.set_var(IntSet(1, 3));
             count(shape.model, {s0, s1}, IntSet(1, 2), IRT_EQ, 1);
+            return shape;
+        }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        static RefOnlyShape
+        float_piecewise_shape() {
+            RefOnlyShape shape("float-piecewise");
+            const FloatRef x = shape.float_var(0, 2), y = shape.float_var(0, 4);
+            FloatValArgs xs(3);
+            xs[0] = 0;
+            xs[1] = 1;
+            xs[2] = 2;
+            FloatValArgs ys(3);
+            ys[0] = 0;
+            ys[1] = 1;
+            ys[2] = 4;
+            piecewise_linear(shape.model, x, y, xs, ys);
+            return shape;
+        }
+        static RefOnlyShape
+        float_neural_shape() {
+            RefOnlyShape shape("float-neural");
+            const FloatRef x = shape.float_var(-1, 1), y = shape.float_var(-1, 1);
+            FloatValArgs bias(2);
+            bias[0] = 0;
+            bias[1] = 0;
+            FloatValArgs weights(1);
+            weights[0] = 1;
+            neural_net(shape.model, {x}, IntArgs({0}), {y}, IntArgs({1}), bias, weights, IntArgs({0}), IntArgs({0, 0}),
+                       ModelNeuronType::Relu);
             return shape;
         }
 #endif
@@ -3162,6 +3216,9 @@ namespace Test::Model { namespace {
         static std::size_t
         compiled_variables(const CompiledModel& compiled) {
             std::size_t n = compiled.int_var_count() + compiled.bool_var_count();
+#ifdef GECODE_HAS_FLOAT_VARS
+            n += compiled.float_var_count();
+#endif
 #ifdef GECODE_HAS_SET_VARS
             n += compiled.set_var_count();
 #endif
@@ -3172,6 +3229,9 @@ namespace Test::Model { namespace {
         retained_variables(const ModelSpace& root) {
             std::size_t n = static_cast<std::size_t>(Inspector::retained_ints(root).size()) +
                             static_cast<std::size_t>(Inspector::retained_bools(root).size());
+#ifdef GECODE_HAS_FLOAT_VARS
+            n += static_cast<std::size_t>(Inspector::retained_floats(root).size());
+#endif
 #ifdef GECODE_HAS_SET_VARS
             n += static_cast<std::size_t>(Inspector::retained_sets(root).size());
 #endif
@@ -3186,6 +3246,9 @@ namespace Test::Model { namespace {
             const std::string where = std::string(shape.legalizer) + " at O" + std::to_string(static_cast<int>(level));
             bool user_slots = holds_only(*root, Inspector::retained_ints(*root), shape.ints) &&
                               holds_only(*root, Inspector::retained_bools(*root), shape.bools);
+#ifdef GECODE_HAS_FLOAT_VARS
+            user_slots = user_slots && holds_only(*root, Inspector::retained_floats(*root), shape.floats);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             user_slots = user_slots && holds_only(*root, Inspector::retained_sets(*root), shape.sets);
 #endif
@@ -3199,13 +3262,16 @@ namespace Test::Model { namespace {
         bool
         run() override {
             using Shape = RefOnlyShape (*)();
-            const Shape shapes[] = {sort_by_shape,        array_update_shape,         span_shape,
-                                    int_global_shape,     count_global_shape,         count_matches_shape,
+            const Shape shapes[] = {sort_by_shape,         array_update_shape,         span_shape,
+                                    int_global_shape,      count_global_shape,         count_matches_shape,
 #ifdef GECODE_HAS_SET_VARS
                                     set_global_shape,
 #endif
-                                    flexible_unary_shape, optional_cumulatives_shape, compact_cumulative_shape,
-                                    packing_shape,        graph_tree_shape,           graph_reachable_shape};
+#ifdef GECODE_HAS_FLOAT_VARS
+                                    float_piecewise_shape, float_neural_shape,
+#endif
+                                    flexible_unary_shape,  optional_cumulatives_shape, compact_cumulative_shape,
+                                    packing_shape,         graph_tree_shape,           graph_reachable_shape};
             bool retained_only = true;
             for (Shape shape : shapes)
                 for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic})
@@ -3655,6 +3721,27 @@ namespace Test::Model { namespace {
                                          "aliased arg_sort");
         }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Check float arg_sort over fixed values whose first two
+        /// permutation entries are equal, by Basic aliasing or by a user pass.
+        static bool
+        aliased_float_arg_sort(bool user_pass) {
+            Gecode::Model m;
+            const Tuple values = {2, 0, 1};
+            std::vector<FloatRef> a;
+            for (int v : values)
+                a.push_back(m.float_var(v, v));
+            const auto q = variables(m, 3);
+            arg_sort(m, a, q);
+            if (!user_pass)
+                rel(m, q[0] == q[1]);
+            branch(m, q, INT_VAR_NONE(), INT_VAL_MIN());
+            const Tuples tuples =
+                expected(3, [&values](const Tuple& t) { return t[0] == t[1] && sorts_stably(values, t); });
+            return solves_at_every_level(m, user_pass ? aliasing(0, 1) : ModelCompileOptions(), q, tuples,
+                                         "aliased float arg_sort");
+        }
+#endif
     public:
         DistinctSharedVariables() : Test::Base("Model::Compile::Legalize::DistinctSharedVariables") {}
         bool
@@ -3666,6 +3753,10 @@ namespace Test::Model { namespace {
                 for (bool user_pass : {false, true}) {
                     if (!aliased_distinct_except(user_pass) || !aliased_arg_sort(user_pass))
                         return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+                    if (!aliased_float_arg_sort(user_pass))
+                        return false;
+#endif
                 }
                 return true;
             } catch (const std::exception& error) {

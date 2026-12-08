@@ -135,6 +135,17 @@ Module: model
 What:   new
 Rank:   minor
 [DESCRIPTION]
+Add the float variable family to Model: float variables, expressions,
+constraints, branching and float objectives, enabled when Gecode is built
+with float variables. A float objective accepts an absolute and a relative
+improvement step, and its cut excludes the incumbent as in
+FloatMinimizeSpace and FloatMaximizeSpace.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
 Add the optional Model compilation levels O2 (Advanced) and O3 (Full) with
 the passes implication-chain, cse, auto-table, distinct-clique and
 lifted-cumulative. Each pass can also be enabled by name at any level.

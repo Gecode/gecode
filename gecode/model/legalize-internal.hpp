@@ -84,6 +84,10 @@ namespace Gecode::ModelDetail {
 
     /// Return the relation that holds exactly when \a relation does not.
     IntRelType complement(IntRelType relation);
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Return the relation that holds exactly when \a relation does not.
+    FloatRelType complement(FloatRelType relation);
+#endif
 
 } // namespace Gecode::ModelDetail
 

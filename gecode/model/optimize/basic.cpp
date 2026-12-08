@@ -59,11 +59,17 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
             PointerMap<SetExpressionNode, Model::SetExpr> sets;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            PointerMap<FloatExpressionNode, Model::FloatExpr> floats;
+#endif
             ExpressionRemapper(Mapping f, bool r) : mapping(std::move(f)), rewrite(r) {}
             Model::IntExpr integer(Model::IntExpr);
             Model::BoolExpr boolean(Model::BoolExpr);
 #ifdef GECODE_HAS_SET_VARS
             Model::SetExpr set(Model::SetExpr);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            Model::FloatExpr floating(Model::FloatExpr);
 #endif
             /// Return \a type variable \a index of \a s after the mapping.
             std::uint32_t
@@ -113,6 +119,10 @@ namespace Gecode {
             case ExpressionFamily::Set:
                 return sets.find(static_cast<const SetExpressionNode*>(operand.node())) != nullptr;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ExpressionFamily::Float:
+                return floats.find(static_cast<const FloatExpressionNode*>(operand.node())) != nullptr;
+#endif
             default:
                 GECODE_NEVER;
                 return false;
@@ -131,6 +141,11 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
             case ExpressionFamily::Set:
                 (void)set(operand.set());
+                break;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ExpressionFamily::Float:
+                (void)floating(operand.floating());
                 break;
 #endif
             default:
@@ -264,6 +279,30 @@ namespace Gecode {
                     remapped = BoolExpressionBuilder::domain(std::move(input), domain.domain);
                 break;
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            case Kind::FloatRelation: {
+                auto relation = source->as<BoolFloatRelationNode>().relation;
+                Access::left(relation) = floating(Access::left(relation));
+                Access::right(relation) = floating(Access::right(relation));
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::float_relation(relation);
+                break;
+            }
+            case Kind::FloatDomain: {
+                const auto& domain = source->as<BoolFloatDomainNode>();
+                auto input = floating(domain.floating);
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::float_domain(std::move(input), domain.value);
+                break;
+            }
+            case Kind::FloatRange: {
+                const auto& range = source->as<BoolFloatRangeNode>();
+                auto input = floating(range.floating);
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::float_range(std::move(input), range.min, range.max);
+                break;
+            }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case Kind::SetRelation: {
                 auto relation = source->as<BoolSetRelationNode>().relation;
@@ -328,6 +367,45 @@ namespace Gecode {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        Model::FloatExpr
+        ExpressionRemapper::floating(Model::FloatExpr value) {
+            if (Access::compound(value)) {
+                const auto* source = Access::spill(value)->node.get();
+                const auto* found = floats.find(source);
+                if (found)
+                    return *found;
+                remap_deep_operands(ExpressionOperand(value));
+                DepthScope scope(depth);
+                auto node = rewrite ? std::make_shared<FloatExpressionNode>(*source) : nullptr;
+                for (std::size_t i = 0; i < source->inputs.size(); ++i) {
+                    auto input = floating(source->inputs[i]);
+                    if (rewrite)
+                        node->inputs[i] = std::move(input);
+                }
+                if (rewrite) {
+                    Access::spill(value) = std::make_shared<FloatExpressionStorage>(*Access::spill(value));
+                    Access::spill(value)->node = std::move(node);
+                }
+                floats.insert(source, value);
+                return value;
+            }
+            if (rewrite && Access::spill(value))
+                Access::spill(value) = std::make_shared<FloatExpressionStorage>(*Access::spill(value));
+            for (std::uint32_t i = 0; i < Access::size(value); ++i) {
+                auto term = Access::term(value, i);
+                term.id = mapping(ModelVariableType::Float, term.id);
+                if (rewrite) {
+                    if (Access::spill(value))
+                        Access::spill(value)->terms[i] = term;
+                    else
+                        Access::terms(value)[i] = term;
+                }
+            }
+            return value;
+        }
+#endif
+
         void
         ExpressionRemapper::store(Store& s) {
             // Records keep local indexes; the mapping translates their handles.
@@ -351,6 +429,12 @@ namespace Gecode {
                     }
                     break;
                 }
+#ifdef GECODE_HAS_FLOAT_VARS
+                case OperationKind::FloatExpression:
+                    binary(s, s.floats->expressions[operation.index], ModelVariableType::Float,
+                           &ExpressionRemapper::floating);
+                    break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 case OperationKind::SetExpression:
                     binary(s, s.sets->expressions[operation.index], ModelVariableType::Set, &ExpressionRemapper::set);
@@ -927,6 +1011,9 @@ namespace Gecode {
         struct BasicRemapping {
             /// Whether each variable of each family survives.
             FamilyArray<Pool<unsigned char>> live;
+#ifdef GECODE_HAS_FLOAT_VARS
+            ModelDetail::Pool<ModelDetail::FloatDomain> float_domains;
+#endif
             ModelDetail::Pool<ModelDetail::IntDomain> int_domains;
             ModelDetail::Pool<ModelDetail::BoolDomain> bool_domains;
         };
@@ -1033,6 +1120,16 @@ namespace Gecode {
             if (s.restart_relaxation)
                 for (std::uint32_t index : *s.restart_relaxation)
                     marks.template mark<int_family>(pass_local_index(previous, ModelVariableType::Integer, index));
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (s.custom)
+                for (std::uint32_t index : s.custom->float_dependencies)
+                    marks.template mark<float_family>(pass_local_index(previous, ModelVariableType::Float, index));
+            if (s.objective.custom)
+                for (std::uint32_t index : s.objective.custom->floats)
+                    marks.template mark<float_family>(pass_local_index(previous, ModelVariableType::Float, index));
+            if (s.objective.kind == ModelDetail::ObjectiveKind::Float)
+                marks.template mark<float_family>(s.objective.float_variable);
+#endif
             if (s.output)
                 for (const auto& segment : s.output->segments) {
                     if (segment.kind == ModelOutputKind::IntScalar || segment.kind == ModelOutputKind::IntArray) {
@@ -1049,6 +1146,12 @@ namespace Gecode {
                         for (std::uint32_t col = 0; col < segment.columns; col++)
                             marks.template mark<set_family>(segment.first + col);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                    } else if (segment.kind == ModelOutputKind::FloatScalar ||
+                               segment.kind == ModelOutputKind::FloatArray) {
+                        for (std::uint32_t col = 0; col < segment.columns; col++)
+                            marks.template mark<float_family>(segment.first + col);
+#endif
                     }
                 }
             if (s.output)
@@ -1061,6 +1164,12 @@ namespace Gecode {
                         marks.template mark<bool_family>(
                             pass_local_index(previous, ModelVariableType::Boolean,
                                              s.output->callback_dependencies[callback.bool_first + i]));
+#ifdef GECODE_HAS_FLOAT_VARS
+                    for (unsigned int i = 0; i < callback.float_count; i++)
+                        marks.template mark<float_family>(
+                            pass_local_index(previous, ModelVariableType::Float,
+                                             s.output->callback_dependencies[callback.float_first + i]));
+#endif
 #ifdef GECODE_HAS_SET_VARS
                     for (unsigned int i = 0; i < callback.set_count; i++)
                         marks.template mark<set_family>(pass_local_index(
@@ -1219,6 +1328,11 @@ namespace Gecode {
                     kept[family] = remapping.bool_domains.size();
                 else
                     kept[family] = number_live(map, family, remapping.live[family]);
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (s.floats)
+                remapping.float_domains =
+                    live_entries(s.floats->domains, remapping.live[float_family], kept[float_family]);
+#endif
             for_each_family([&]<class F>(std::type_identity<F>) {
                 constexpr std::size_t family = family_index<F>();
                 if (auto& retained = F::retained(s))
@@ -1605,6 +1719,11 @@ namespace Gecode {
                 } else if (segment.kind == ModelOutputKind::BoolScalar ||
                            (segment.kind == ModelOutputKind::BoolArray && segment.columns)) {
                     segment.first = mapped_variable<bool_family>(mapping, segment.first);
+#ifdef GECODE_HAS_FLOAT_VARS
+                } else if (segment.kind == ModelOutputKind::FloatScalar ||
+                           (segment.kind == ModelOutputKind::FloatArray && segment.columns)) {
+                    segment.first = mapped_variable<float_family>(mapping, segment.first);
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 } else if (segment.kind == ModelOutputKind::SetScalar ||
                            (segment.kind == ModelOutputKind::SetArray && segment.columns)) {
@@ -1772,6 +1891,9 @@ namespace Gecode {
             decltype(Store::graphs) graphs;
             decltype(Store::scheduling) scheduling;
             decltype(Store::automata) automata;
+#ifdef GECODE_HAS_FLOAT_VARS
+            decltype(Store::floats) floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             decltype(Store::sets) sets;
 #endif
@@ -1797,6 +1919,10 @@ namespace Gecode {
                   preserve_map(preserve_map0), table(region, cse0 ? keyed_operations(s0.operations) : 0),
                   stored_key(heap), int_branch_repeats(region, remapping.int_domains.size()),
                   bool_branch_repeats(region, remapping.bool_domains.size())
+#ifdef GECODE_HAS_FLOAT_VARS
+                  ,
+                  float_branch_repeats(region, s0.floats ? s0.floats->domains.size() : 0)
+#endif
 #ifdef GECODE_HAS_SET_VARS
                   ,
                   set_branch_repeats(region, s0.sets ? s0.sets->domains.size() : 0)
@@ -1840,6 +1966,9 @@ namespace Gecode {
                 source.globals = exchange(s.globals, {});
                 source.graphs = exchange(s.graphs, {});
                 source.scheduling = exchange(s.scheduling, {});
+#ifdef GECODE_HAS_FLOAT_VARS
+                source.floats = exchange(s.floats, {});
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 source.sets = exchange(s.sets, {});
 #endif
@@ -1867,6 +1996,10 @@ namespace Gecode {
                     globals.array_updates = std::move(source.globals->array_updates);
                     globals.symmetries = std::move(source.globals->symmetries);
                 }
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (source.floats)
+                    ensure_module(s.floats).expressions = std::move(source.floats->expressions);
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 if (source.sets) {
                     auto& sets = ensure_module(s.sets);
@@ -1881,6 +2014,10 @@ namespace Gecode {
             install_remapped_domains(BasicRemapping& remapping) {
                 s.int_domains = std::move(remapping.int_domains);
                 s.bool_domains = std::move(remapping.bool_domains);
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (source.floats)
+                    ensure_module(s.floats).domains = std::move(remapping.float_domains);
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 auto& sets = ensure_module(s.sets);
                 if (source.sets)
@@ -2012,6 +2149,10 @@ namespace Gecode {
                             term.variable = map<int_family>(term.variable);
                     s.objective.records = std::move(objectives);
                 }
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (s.objective.kind == ModelDetail::ObjectiveKind::Float)
+                    s.objective.float_variable = map<float_family>(s.objective.float_variable);
+#endif
             }
 
             /// Remap the output layouts, where \a grids are the affine grids.
@@ -2099,6 +2240,9 @@ namespace Gecode {
             /// Target index of each copied multidimensional packing record.
             Pool<std::uint32_t> packing_producers;
             RepeatFilter int_branch_repeats, bool_branch_repeats;
+#ifdef GECODE_HAS_FLOAT_VARS
+            RepeatFilter float_branch_repeats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             RepeatFilter set_branch_repeats;
 #endif
@@ -2314,6 +2458,41 @@ namespace Gecode {
                 case K::BoolExpression:
                     copy_expression(operation, ensure_module(s.core).bool_expressions, source.core->bool_expressions);
                     return;
+#ifdef GECODE_HAS_FLOAT_VARS
+                case K::FloatExpression:
+                    copy_expression(operation, ensure_module(s.floats).expressions, source.floats->expressions);
+                    return;
+                case K::FloatRelation:
+                    copy_flat(operation, s.floats->relations, source.floats->relations);
+                    return;
+                case K::FloatLinear:
+                    copy_float_linear(operation);
+                    return;
+                case K::FloatArithmetic:
+                    copy_flat(operation, s.floats->arithmetic, source.floats->arithmetic);
+                    return;
+                case K::FloatArray:
+                    copy_float_array(operation);
+                    return;
+                case K::FloatOrder:
+                    copy_float_order(operation);
+                    return;
+                case K::FloatPiecewise:
+                    copy_float_piecewise(operation);
+                    return;
+                case K::FloatConditional:
+                    copy_float_conditional(operation);
+                    return;
+                case K::FloatNeural:
+                    copy_float_neural(operation);
+                    return;
+                case K::FloatChannel:
+                    copy_flat(operation, s.floats->int_float_channels, source.floats->int_float_channels);
+                    return;
+                case K::FloatBranch:
+                    copy_float_branch(operation);
+                    return;
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 case K::SetExpression:
                     copy_expression(operation, ensure_module(s.sets).expressions, source.sets->expressions);
@@ -3010,6 +3189,187 @@ namespace Gecode {
                 to.push_back(from[operation.index]);
                 (void)retain({index, operation.kind});
             }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+
+            void
+            copy_float_linear(const Operation& operation) {
+                const auto& from = *source.floats;
+                const auto& old = from.linears[operation.index];
+                auto& target = *s.floats;
+                auto record = old;
+                record.first = append_span(target.terms, from.terms, old.first, old.count);
+                const Operation copied{static_cast<std::uint32_t>(target.linears.size()), operation.kind};
+                target.linears.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.linears.pop_back();
+                    target.terms.resize(record.first);
+                }
+            }
+
+            void
+            copy_float_array(const Operation& operation) {
+                const auto& from = *source.floats;
+                const auto& old = from.arrays[operation.index];
+                auto& target = *s.floats;
+                auto record = old;
+                const auto variables = target.array_variables.size();
+                const auto constants = target.array_constants.size();
+                const auto presences = target.array_presences.size();
+                record.first = ModelDetail::has_constants(old.opcode)
+                                   ? append_span(target.array_constants, from.array_constants, old.first, old.count)
+                                   : append_span(target.array_variables, from.array_variables, old.first, old.count);
+                record.presence_first = static_cast<std::uint32_t>(presences);
+                if (ModelDetail::has_presences(old.opcode))
+                    append_span(target.array_presences, from.array_presences, old.presence_first, old.count);
+                const Operation copied{static_cast<std::uint32_t>(target.arrays.size()), operation.kind};
+                target.arrays.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.arrays.pop_back();
+                    target.array_variables.resize(variables);
+                    target.array_constants.resize(constants);
+                    target.array_presences.resize(presences);
+                }
+            }
+
+            void
+            copy_float_order(const Operation& operation) {
+                using ModelDetail::FloatOrderOpcode;
+                const auto& from = *source.floats;
+                const auto& old = from.orders[operation.index];
+                auto& target = *s.floats;
+                auto record = old;
+                const auto variables = target.array_variables.size();
+                const auto integers = target.array_integers.size();
+                const auto presences = target.array_presences.size();
+                record.first = append_span(target.array_variables, from.array_variables, old.first, old.count);
+                switch (old.opcode) {
+                case FloatOrderOpcode::LexLess:
+                case FloatOrderOpcode::LexLessEqual:
+                case FloatOrderOpcode::Sort:
+                    record.second_first =
+                        append_span(target.array_variables, from.array_variables, old.second_first, old.second_count);
+                    break;
+                case FloatOrderOpcode::ArgSort:
+                    record.second_first =
+                        append_span(target.array_integers, from.array_integers, old.second_first, old.second_count);
+                    break;
+                default:
+                    break;
+                }
+                record.presence_first = static_cast<std::uint32_t>(presences);
+                if (old.optional)
+                    append_span(target.array_presences, from.array_presences, old.presence_first, old.count);
+                const Operation copied{static_cast<std::uint32_t>(target.orders.size()), operation.kind};
+                target.orders.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.orders.pop_back();
+                    target.array_variables.resize(variables);
+                    target.array_integers.resize(integers);
+                    target.array_presences.resize(presences);
+                }
+            }
+
+            void
+            copy_float_piecewise(const Operation& operation) {
+                const auto& from = *source.floats;
+                auto& target = *s.floats;
+                auto record = from.piecewise_records[operation.index];
+                const auto values = target.piecewise_values.size();
+                const auto width = record.kind == ModelDetail::FloatPiecewiseKind::Continuous ? 2U : 4U;
+                record.first =
+                    append_span(target.piecewise_values, from.piecewise_values, record.first, width * record.count);
+                const Operation copied{static_cast<std::uint32_t>(target.piecewise_records.size()), operation.kind};
+                target.piecewise_records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.piecewise_records.pop_back();
+                    target.piecewise_values.resize(values);
+                }
+            }
+
+            void
+            copy_float_conditional(const Operation& operation) {
+                using ModelDetail::FloatConditionalKind;
+                const auto& from = *source.floats;
+                auto& target = *s.floats;
+                const auto& old = from.conditional_records[operation.index];
+                auto record = old;
+                const auto controls = target.conditional_controls.size();
+                const auto literals = target.conditional_literals.size();
+                const auto branches = target.conditional_branches.size();
+                const auto presences = target.conditional_presences.size();
+                const bool literal =
+                    old.kind == FloatConditionalKind::Literal || old.kind == FloatConditionalKind::OptionalLiteral;
+                record.control_first =
+                    append_span(target.conditional_controls, from.conditional_controls, old.control_first, old.count);
+                record.branch_first = literal ? append_span(target.conditional_literals, from.conditional_literals,
+                                                            old.branch_first, old.count)
+                                              : append_span(target.conditional_branches, from.conditional_branches,
+                                                            old.branch_first, old.count);
+                record.presence_first = static_cast<std::uint32_t>(presences);
+                if (old.kind == FloatConditionalKind::OptionalVariable ||
+                    old.kind == FloatConditionalKind::OptionalLiteral)
+                    append_span(target.conditional_presences, from.conditional_presences, old.presence_first,
+                                old.count);
+                const Operation copied{static_cast<std::uint32_t>(target.conditional_records.size()), operation.kind};
+                target.conditional_records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.conditional_records.pop_back();
+                    target.conditional_controls.resize(controls);
+                    target.conditional_literals.resize(literals);
+                    target.conditional_branches.resize(branches);
+                    target.conditional_presences.resize(presences);
+                }
+            }
+
+            void
+            copy_float_neural(const Operation& operation) {
+                const auto& from = *source.floats;
+                auto& target = *s.floats;
+                auto record = from.neural_records[operation.index];
+                const auto neural_variables = target.neural_variables.size();
+                const auto neural_values = target.neural_values.size();
+                const auto neural_ids = target.neural_ids.size();
+                const std::size_t variables = static_cast<std::size_t>(record.input_count) + record.output_count;
+                record.variable_first =
+                    append_span(target.neural_variables, from.neural_variables, record.variable_first, variables);
+                record.value_first = append_span(target.neural_values, from.neural_values, record.value_first,
+                                                 3U * static_cast<std::size_t>(record.node_count) + record.edge_count);
+                record.id_first = append_span(target.neural_ids, from.neural_ids, record.id_first,
+                                              variables + record.edge_count + record.node_count);
+                const Operation copied{static_cast<std::uint32_t>(target.neural_records.size()), operation.kind};
+                target.neural_records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.neural_records.pop_back();
+                    target.neural_variables.resize(neural_variables);
+                    target.neural_values.resize(neural_values);
+                    target.neural_ids.resize(neural_ids);
+                }
+            }
+
+            void
+            copy_float_branch(const Operation& operation) {
+                const auto& r = source.floats->branches[operation.index];
+                auto record = r;
+                record.first =
+                    append_span(s.floats->branch_variables, source.floats->branch_variables, r.first, r.count);
+                const Operation copied{static_cast<std::uint32_t>(s.floats->branches.size()), operation.kind};
+                s.floats->branches.push_back(record);
+                remap(copied);
+                // Functions see the variables at their posted positions.
+                const auto* functions = ModelDetail::branch_functions<FloatVar>(s, operation.index);
+                if (!(functions && functions->positional()))
+                    s.floats->branches.back().count =
+                        float_branch_repeats.keep_first(s.floats->branch_variables, record.first);
+                (void)retain(copied);
+            }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
             void
