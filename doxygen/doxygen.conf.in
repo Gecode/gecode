@@ -494,7 +494,8 @@ RECURSIVE              = YES
 # excluded from the INPUT source files. This way you can easily exclude a
 # subdirectory from a directory tree whose root is specified with the INPUT tag.
 
-EXCLUDE                = @top_srcdir@/gecode.framework
+EXCLUDE                = @top_srcdir@/gecode.framework \
+                         @GECODE_DOXYGEN_MODEL_EXCLUDES@
 
 # The EXCLUDE_SYMLINKS tag can be used select whether or not files or
 # directories that are symbolic links (a Unix filesystem feature) are excluded
@@ -510,7 +511,8 @@ EXCLUDE_PATTERNS       = \
 	*/.git/* \
 	*/CMakeFiles/* \
 	*/_deps/* \
-	*/build/* \
+	@top_srcdir@/build/* \
+	@GECODE_DOXYGEN_BINARY_EXCLUDE@ \
 	*/doc/* \
 	@top_srcdir@/gecode/*.cpp \
 	@top_srcdir@/gecode/*/*.cpp \

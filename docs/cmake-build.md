@@ -94,6 +94,7 @@ Other configuration options:
 | `GECODE_ENABLE_MINIMODEL` | `ON` | Direct modelling support |
 | `GECODE_ENABLE_INSTANCE` | `ON` | Instance file reader (enabled with driver) |
 | `GECODE_ENABLE_DRIVER` | `ON` | Command-line script driver |
+| `GECODE_ENABLE_MODEL` | `ON` | Model component (CMake-only); requires search and int |
 | `GECODE_ENABLE_FLATZINC` | `ON` | FlatZinc interpreter and MiniZinc library |
 | `GECODE_ENABLE_MPFR` | `ON` | MPFR backend for float constraints (`find_package(MPFR)`) |
 | `GECODE_ENABLE_QT` | `AUTO` | Qt 6 support (`AUTO`, `ON`, or `OFF`) |
@@ -134,6 +135,8 @@ Notes on specific options:
   `gecode_` prefix and stay hidden in shared libraries. Requires
   `GECODE_ENABLE_ALLOCATOR=ON`, is incompatible with `GECODE_SANITIZER` and
   `GECODE_PEAKHEAP`, and requires rebuilding downstream consumers when toggled.
+- **Model (`GECODE_ENABLE_MODEL`)**: Model uses set and float support when
+  those components are enabled.
 - **Deprecated aliases**: `ENABLE_THREADS`, `ENABLE_GIST`, `BUILD_EXAMPLES`,
   and `ENABLE_CPPROFILER` still work with a warning; use the `GECODE_*` names
   above.
@@ -216,15 +219,24 @@ target_link_libraries(app PRIVATE Gecode::gecode)
 ```
 
 For explicit module linkage, request components from `support`, `kernel`,
-`search`, `int`, `set`, `float`, `minimodel`, `instance`, `driver`, `flatzinc`,
-`gist`, and `test` (legacy `gecode*` component names such as `gecodedriver` are
-also accepted):
+`search`, `int`, `set`, `float`, `minimodel`, `model`, `instance`, `driver`,
+`flatzinc`, `gist`, and `test` (legacy `gecode*` component names such as
+`gecodedriver` are also accepted). `model` exists when Gecode was built with
+`GECODE_ENABLE_MODEL=ON`, the default:
 
 ```cmake
 find_package(Gecode CONFIG REQUIRED COMPONENTS driver)
 add_executable(app main.cpp)
 target_link_libraries(app PRIVATE Gecode::gecodedriver)
 ```
+
+The installed package resolves dependencies from the requested component
+closure. `COMPONENTS model` always imports model, search, int, kernel, and
+support. It also imports set and float when those were enabled for the
+installed build, and MPFR when the installed float component uses it. Model
+does not import MiniModel. Link it as `Gecode::gecodemodel` (`gecodemodel`
+inside the build tree). The variant targets `gecodemodel_shared` and
+`gecodemodel_static` are only for building that library artifact explicitly.
 
 Check the installed version via `Gecode_VERSION` from `find_package(Gecode)`
 rather than parsing `gecode/support/config.hpp`. Packagers wanting no Qt

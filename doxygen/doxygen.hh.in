@@ -110,6 +110,274 @@
  */
 
 /**
+ * \defgroup TaskModelModel Symbolic models
+ *
+ * A Gecode::Model records variables and constraints independently of a
+ * space. Compiling it gives a Gecode::CompiledModel, whose root() creates
+ * the Gecode::ModelSpace to search.
+ *
+ * Functions that record into a model report invalid use with the Model
+ * exceptions; see \ref FuncThrowModel.
+ *
+ * Requires \code #include <gecode/model.hh> \endcode
+ * \ingroup TaskModel
+ */
+
+/**
+ * \defgroup TaskModelModelCore Variables and expressions
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelInt Integer and Boolean constraints
+ *
+ * Constraints over integer and Boolean model variables. Most of them
+ * mirror a native constraint of the same name in \ref TaskModelInt.
+ *
+ * A variable position takes a Model::IntExpr or Model::BoolExpr, so that
+ * it accepts both a Ref and an Aux identity, and a variable collection
+ * takes Model::IntExprArgs or Model::BoolExprArgs. Unless a function says
+ * otherwise, these positions reject constants and compound expressions;
+ * expr() turns a compound expression into an Aux identity.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelIntExpr Expressions and relations
+ *
+ * Factories that build integer and Boolean expressions without posting,
+ * and the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntRel Simple relations
+ *
+ * Relations, Boolean operations, domain and membership constraints, and
+ * if-then-else.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntArith Arithmetic constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntLinear Linear constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntCount Distinct, distance, and counting
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntElement Element, channel, and sorting
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntExt Extensional constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntSched Scheduling and packing
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntGraph Graph and flow constraints
+ *
+ * Circuits and Hamiltonian paths over successor variables, constraints on
+ * Boolean node and edge selections of a fixed graph, and network flow.
+ *
+ * In the graph constraints, edge i joins from[i] and to[i], nodes are
+ * numbered from 0, and the Boolean nodes and edges select them. A root,
+ * source, sink, cost or weight is an IntRef/IntAux identity or an int.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntRecords Integer and Boolean record inspection
+ *
+ * Typed access to the canonical records of integer and Boolean constraint
+ * families during a pass callback. Each family has its own header, such as
+ * \c <gecode/model/records/element.hh>.
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelSet Set constraints
+ *
+ * Constraints over set model variables and their links to integer and
+ * Boolean variables. Most of them mirror a native constraint of the same
+ * name in \ref TaskModelSet. They exist when Gecode is built with set
+ * variables.
+ *
+ * A set position takes a Model::SetExpr, so that it accepts both a SetRef
+ * and a SetAux identity, and a set collection takes Model::SetExprArgs.
+ * Integer and Boolean positions take Model::IntExpr and Model::BoolExpr in
+ * the same way. Unless a function says otherwise, these positions reject
+ * constants and compound expressions; expr() turns a compound expression
+ * into an Aux identity.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelSetExpr Expressions and relations
+ *
+ * Factories that build set expressions and relations without posting, and
+ * the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetRel Relations and operations
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetArray Constraints over set arrays
+ *
+ * Order, distinctness, counting, membership, precedence, element,
+ * sequence, and intersection constraints over collections of sets.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetChannel Channels and weights
+ *
+ * Constraints that link sets to integer and Boolean variables.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetRecords Set record inspection
+ *
+ * Typed access to the set records during a pass callback.
+ *
+ * Requires \code #include <gecode/model/records/set.hh> \endcode
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelFloat Float constraints
+ *
+ * Constraints over float model variables and their links to integer
+ * variables. Most of them mirror a native constraint of the same name in
+ * \ref TaskModelFloat. They exist when Gecode is built with float
+ * variables, and the transcendental functions only with MPFR as well.
+ *
+ * A float position takes a Model::FloatExpr, so that it accepts both a
+ * FloatRef and a FloatAux identity, and a float collection takes
+ * Model::FloatExprArgs. Integer and Boolean positions take Model::IntExpr
+ * and Model::BoolExpr in the same way. Unless a function says otherwise,
+ * these positions reject constants and compound expressions; expr() turns
+ * a compound expression into an Aux identity. A FloatVal or FloatValArgs
+ * position takes constants. As for native float constraints, no float
+ * posting takes a propagation level.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelFloatExpr Expressions and relations
+ *
+ * Factories that build float expressions and relations without posting,
+ * and the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatRel Relations, linear constraints, and channels
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatArith Arithmetic and conditional constraints
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatArray Element, order, and extrema
+ * \ingroup TaskModelModelFloat
+ */
+
+/**
+ * \defgroup TaskModelModelFloatRecords Float record inspection
+ *
+ * Typed access to the float records during a pass callback.
+ *
+ * Requires \code #include <gecode/model/records/float.hh> \endcode
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelCompile Compilation
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelRuntime Solving compiled models
+ *
+ * The callbacks of a model, such as outputs, custom posts, objectives and
+ * branching functions, are shared by its copies, its compiled artifacts and
+ * the spaces built from them. They may run concurrently, so shared external
+ * state needs synchronization. Exceptions propagate to the caller of the
+ * operation that ran the callback. Objects captured by reference must
+ * outlive every artifact and space that can run the callback.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelBranch Branching and symmetries
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelOutput Solution output
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelPasses Compilation passes
+ *
+ * Local passes inspect and rewrite a model during compilation.
+ *
+ * The pass and record API stays source-compatible through Gecode 7.x.
+ * Later 7.x releases may add record families, record kinds and opcode or
+ * kind enumerators, so a switch over one needs a default branch. A pass
+ * leaves the records it does not recognize unchanged.
+ *
+ * A record payload accessor takes the ModelPassRecord::index of an entry of
+ * the family's records(context). A variable is given by its local index
+ * among the variables of its type. Payload spans borrow from the pass
+ * context until the callback returns, and indexing a span out of range is
+ * undefined.
+ *
+ * Requires \code #include <gecode/model/passes.hh> \endcode
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelDriver Script driver
+ *
+ * Requires \code #include <gecode/model/driver.hh> \endcode
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskDriver Script commandline driver
  * \ingroup TaskModel
  */

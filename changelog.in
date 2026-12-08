@@ -53,7 +53,7 @@
 #   [ENTRY]
 #   Module:
 #     kernel|search|int|set|float|cpltset|scheduling|graph|minimodel|
-#     driver|instance|iter|support|example|test|gist|flatzinc|other
+#     driver|instance|model|iter|support|example|test|gist|flatzinc|other
 #   What:   bug|documentation|performance|new|removed|change
 #   Rank:   minor|major
 #   Experimental: true|false <optional, defaults to false>
@@ -89,6 +89,47 @@ save/restore.
 Float variables now use a native %Gecode interval library instead of the
 bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
+
+The new Model component records a model as data and compiles it into spaces
+for search, so a model needs no Space subclass.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   major
+[DESCRIPTION]
+Add the Model component, which records integer and Boolean variables,
+constraints, branching, output and an optional objective as data. A Model
+compiles into a CompiledModel whose root produces a ModelSpace for Gecode's
+search engines, so a model needs no Space subclass, clone constructor,
+copy(), constrain() or print(). Model is enabled by default through
+GECODE_ENABLE_MODEL and requires the search and int components. See
+docs/model/README.md and docs/model/migration.md.
+[MORE]
+The component provides the gecodemodel library (CMake target
+Gecode::gecodemodel, with gecodemodel_shared and gecodemodel_static
+variants), the CMake package component model and the header gecode/model.hh.
+Models cover integer and Boolean expressions, the global, extensional,
+graph, flow, scheduling and packing constraints, branching with symmetry
+breaking (LDSB), and inspection of the recorded model. Branchings accept
+last-conflict variable selection and solution-guided value selection where
+native posting does. Compilation runs
+named passes at the levels O0 (Direct) and O1 (Basic, the default), and user
+passes can be added. The pass and record API is stable through Gecode 7.x:
+later releases may add record families, kinds and enumerators, and a pass
+leaves records it does not recognize unchanged.
+Passes read integer linears through the ModelIntLinear family, the
+reification of any reified record through one ModelReification, and the
+branchings of every variable type through ModelBranchRecord.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add the optional Model compilation levels O2 (Advanced) and O3 (Full) with
+the passes implication-chain, cse, auto-table, distinct-clique and
+lifted-cumulative. Each pass can also be enabled by name at any level.
 
 [ENTRY]
 Module: other

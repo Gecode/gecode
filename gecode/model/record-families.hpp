@@ -1,0 +1,1494 @@
+/*
+ *  Main authors:
+ *     The Gecode team
+ *
+ *  Copyright:
+ *     The Gecode team, 2026
+ *
+ *  This file is part of Gecode, the generic constraint
+ *  development environment.
+ *
+ *  Permission is hereby granted, free of charge, to any person obtaining
+ *  a copy of this software and associated documentation files (the
+ *  "Software"), to deal in the Software without restriction, including
+ *  without limitation the rights to use, copy, modify, merge, publish,
+ *  distribute, sublicense, and/or sell copies of the Software, and to
+ *  permit persons to whom the Software is furnished to do so, subject to
+ *  the following conditions:
+ *
+ *  The above copyright notice and this permission notice shall be
+ *  included in all copies or substantial portions of the Software.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ *  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ *  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ *  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+#ifndef GECODE_MODEL_RECORD_FAMILIES_HPP
+#define GECODE_MODEL_RECORD_FAMILIES_HPP
+
+#include <gecode/model/store.hpp>
+#include <gecode/model/model-internal.hpp>
+#include <gecode/model/records/arithmetic.hh>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
+
+/*
+ * One description per operation family names the fields of its record in a
+ * fixed order and the role of each field. CSE keys, liveness, implication
+ * incidences, auto-table incidences and signatures, and operand remapping
+ * are visitors over these descriptions.
+ *
+ * A description calls these describer methods:
+ *  - scalar(value) for an integer, enumeration, flag or float constant;
+ *  - scalars(first,count) for a span of such constants in a payload pool;
+ *  - integer, boolean, set and floating(field,bias) for a variable operand
+ *    stored as index+bias, with bias defaulting to 0.
+ * Descriptions over a non-const store pass mutable fields, which is how
+ * remapping rewrites operands in place. Pool offsets are not fields: a
+ * description reaches the pooled elements through them instead.
+ *
+ * A keyed family lists every field that decides record equality, so equal
+ * description words mean equal records. It lists a field that decides how
+ * later fields are read (flags, kinds, opcodes, terminals, literal, mode or
+ * a count) before those fields. Other families list operands only and must
+ * list all fields before they become keyed.
+ */
+
+namespace Gecode::ModelDetail {
+
+    /// Which compilation runs see the operands of a family.
+    enum class OperandScope : unsigned char {
+        /// Constraint operands that every run observes.
+        Constraint,
+        /// Raw forms that mandatory legalization removes; only staged runs,
+        /// which carry a previous handle map, may still contain them.
+        EarlyForm,
+        /// Branching operands.
+        Branch,
+        /// Operands owned outside the record pools.
+        Opaque
+    };
+
+    /// Variable family of an operand.
+    enum class OperandRole : unsigned char { Integer = 1, Boolean, Set, Float };
+
+    /// Description of the records of operation family \a kind.
+    template <OperationKind kind>
+    struct RecordFamily;
+
+    /// Traits shared by the descriptions of one kind of family.
+    template <OperandScope scope0, bool keyed0, bool replayable0>
+    struct FamilyTraits {
+        static constexpr OperandScope scope = scope0;
+        /// Whether CSE may merge records whose descriptions are equal.
+        static constexpr bool keyed = keyed0;
+        /// Whether auto-table may absorb the record into a table.
+        static constexpr bool replayable = replayable0;
+    };
+    using ReplayableFamily = FamilyTraits<OperandScope::Constraint, true, true>;
+    using KeyedFamily = FamilyTraits<OperandScope::Constraint, true, false>;
+    using ConstraintFamily = FamilyTraits<OperandScope::Constraint, false, false>;
+    using EarlyFormFamily = FamilyTraits<OperandScope::EarlyForm, false, false>;
+    using BranchFamily = FamilyTraits<OperandScope::Branch, false, false>;
+    struct OpaqueFamily : FamilyTraits<OperandScope::Opaque, false, false> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT&, std::uint32_t, Describer&) {}
+    };
+
+    /// The public pass view, the records(context) range of a family header,
+    /// that yields the entry operations of a family.
+    enum class PassView : unsigned char {
+        IntLinear,
+        Table,
+        Element,
+        Element2D,
+        IntArithmetic,
+        IntFactor,
+        Extrema,
+        Distance,
+        Automaton,
+        CostRegular,
+        Flow,
+        Distinct,
+        ReifiedLinear,
+        BoolLinear,
+        BoolRelation,
+        BoolConnective,
+        BoolAggregate,
+        Clause,
+        RawClause,
+        Channel,
+        ArrayChannel,
+        Ite,
+        IntGlobal,
+        CountGlobal,
+        Order,
+        Symmetry,
+        ArrayUpdate,
+        IntExpression,
+        BoolExpression,
+        Regular,
+        RegularNfa,
+        Reachability,
+        Tree,
+        WeightedTree,
+        GraphPath,
+        Steiner,
+        Unary,
+        Cumulative,
+        Span,
+        Packing,
+        PackingAssign,
+        OpenIntList,
+        IntBranch,
+        BoolBranch,
+        CustomPropagator,
+        CustomBrancher,
+        BranchObject,
+        Trace
+        /// Not a view: one past the last view, read only by pass_view_count.
+        ,
+        End
+    };
+    /// The number of PassView values in this configuration.
+    constexpr std::size_t pass_view_count = static_cast<std::size_t>(PassView::End);
+
+    /**
+     * The tag that every description inherits to name the public pass view
+     * of its family. pass_view() reads the tag of every family, so a family
+     * without a view does not compile.
+     */
+    template <PassView view0>
+    struct PublicView {
+        static_assert(view0 != PassView::End, "a public pass view tag must name a view");
+        static constexpr PassView view = view0;
+    };
+
+    /// \name Operand spans of one role in a pool
+    //@{
+    template <class Describer, class Operands>
+    forceinline void
+    integer_span(Describer& d, Operands& pool, std::size_t first, std::size_t count) {
+        for (std::size_t i = 0; i < count; i++)
+            d.integer(pool[first + i]);
+    }
+    template <class Describer, class Operands>
+    forceinline void
+    boolean_span(Describer& d, Operands& pool, std::size_t first, std::size_t count) {
+        for (std::size_t i = 0; i < count; i++)
+            d.boolean(pool[first + i]);
+    }
+    template <class Describer, class Operands>
+    forceinline void
+    set_span(Describer& d, Operands& pool, std::size_t first, std::size_t count) {
+        for (std::size_t i = 0; i < count; i++)
+            d.set(pool[first + i]);
+    }
+    template <class Describer, class Operands>
+    forceinline void
+    float_span(Describer& d, Operands& pool, std::size_t first, std::size_t count) {
+        for (std::size_t i = 0; i < count; i++)
+            d.floating(pool[first + i]);
+    }
+    //@}
+
+    template <class Describer, class Record, class StoreT>
+    forceinline void
+    describe_linear(StoreT& s, Record& r, Describer& d) {
+        d.scalar(r.count);
+        d.scalar(r.relation);
+        d.scalar(r.ipl);
+        d.scalar(r.right);
+        for (std::uint32_t i = 0; i < r.count; i++) {
+            auto& term = s.linear_terms[r.first + i];
+            d.integer(term.variable);
+            d.scalar(term.coefficient);
+        }
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::Linear> : ReplayableFamily, PublicView<PassView::IntLinear> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_linear(s, s.linears[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Reified> : ReplayableFamily, PublicView<PassView::ReifiedLinear> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.core->reifications[index];
+            d.scalar(r.mode);
+            d.scalar(r.literal);
+            if (r.literal)
+                d.scalar(r.control);
+            else
+                d.boolean(r.control);
+            describe_linear(s, s.linears[r.linear], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::BoolLinear> : ReplayableFamily, PublicView<PassView::BoolLinear> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.bool_linears[index];
+            d.scalar(r.count);
+            d.scalar(r.relation);
+            d.scalar(r.mode);
+            d.scalar(r.literal);
+            d.scalar(r.ipl);
+            d.scalar(r.controlled);
+            d.scalar(r.right_variable);
+            if (!r.literal && r.controlled)
+                d.boolean(r.control);
+            else
+                d.scalar(r.control);
+            if (r.right_variable)
+                d.integer(r.right);
+            else
+                d.scalar(r.right);
+            for (std::uint32_t i = 0; i < r.count; i++) {
+                auto& term = core.bool_linear_terms[r.first + i];
+                d.boolean(term.variable);
+                d.scalar(term.coefficient);
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::BoolRelation> : ReplayableFamily, PublicView<PassView::BoolRelation> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.core->bool_relations[index];
+            d.scalar(r.opcode);
+            d.scalar(r.terminals);
+            d.scalar(r.mode);
+            d.scalar(r.ipl);
+            if (r.terminals & BoolRelationTerminal::left_literal)
+                d.scalar(r.left);
+            else
+                d.boolean(r.left);
+            if (r.terminals & BoolRelationTerminal::right_literal)
+                d.scalar(r.right);
+            else
+                d.boolean(r.right);
+            if (bool_relation_has_variable_control(r))
+                d.boolean(r.control);
+            else
+                d.scalar(r.control);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::BoolConnective> : ReplayableFamily, PublicView<PassView::BoolConnective> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.core->connectives[index];
+            d.scalar(r.opcode);
+            d.scalar(r.terminals);
+            d.scalar(r.ipl);
+            if (r.terminals & BoolConnectiveTerminal::left_literal)
+                d.scalar(r.left);
+            else
+                d.boolean(r.left);
+            if (r.terminals & BoolConnectiveTerminal::right_literal)
+                d.scalar(r.right);
+            else
+                d.boolean(r.right);
+            if (r.terminals & BoolConnectiveTerminal::result_literal)
+                d.scalar(r.result);
+            else
+                d.boolean(r.result);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::BoolAggregate> : ReplayableFamily, PublicView<PassView::BoolAggregate> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.aggregates[index];
+            d.scalar(r.count);
+            d.scalar(r.opcode);
+            d.scalar(r.result_literal);
+            d.scalar(r.ipl);
+            if (r.result_literal)
+                d.scalar(r.result);
+            else
+                d.boolean(r.result);
+            boolean_span(d, core.bool_arrays, r.first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::RawBoolClause> : EarlyFormFamily, PublicView<PassView::RawClause> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.raw_clauses[index];
+            for (std::uint32_t i = 0; i < r.positive_count + r.negative_count; i++) {
+                auto& term = core.clause_terms[r.first + i];
+                if (!term.literal)
+                    d.boolean(term.value);
+            }
+            if (!r.control_literal)
+                d.boolean(r.control);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Clause> : ReplayableFamily, PublicView<PassView::Clause> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.clauses[index];
+            d.scalar(r.positive_count);
+            d.scalar(r.negative_count);
+            d.scalar(r.operation);
+            d.scalar(r.value);
+            d.scalar(r.ipl);
+            d.scalar(r.opcode);
+            if (clause_has_control(r))
+                d.boolean(r.control);
+            boolean_span(d, s.bool_variables, r.positive_first, r.positive_count);
+            boolean_span(d, s.bool_variables, r.negative_first, r.negative_count);
+        }
+    };
+
+    template <class Describer, class Record>
+    forceinline void
+    describe_bool_int(Record& r, Describer& d) {
+        d.scalar(r.opcode);
+        d.scalar(r.operands);
+        d.scalar(r.ipl);
+        if (r.operands & BoolIntOperand::bool_literal)
+            d.scalar(r.boolean);
+        else
+            d.boolean(r.boolean);
+        if (r.operands & BoolIntOperand::int_literal)
+            d.scalar(r.integer);
+        else
+            d.integer(r.integer);
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::Bool2Int> : EarlyFormFamily, PublicView<PassView::Channel> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_bool_int(s.core->bool_ints[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Channel> : ReplayableFamily, PublicView<PassView::Channel> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_bool_int(s.core->bool_ints[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::ArrayChannel> : ReplayableFamily, PublicView<PassView::ArrayChannel> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.array_channels[index];
+            d.scalar(r.count);
+            d.scalar(r.opcode);
+            d.scalar(r.first_offset);
+            d.scalar(r.second_offset);
+            d.scalar(r.ipl);
+            if (r.opcode == ArrayChannelOpcode::Boolean) {
+                boolean_span(d, core.bool_arrays, r.first, r.count);
+                d.integer(r.second);
+            } else {
+                integer_span(d, core.int_arrays, r.first, r.count);
+                integer_span(d, core.int_arrays, r.second, r.count);
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Distinct> : ReplayableFamily, PublicView<PassView::Distinct> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.distincts[index];
+            d.scalar(r.count);
+            d.scalar(r.ipl);
+            for (std::uint32_t i = 0; i < r.count; i++) {
+                auto& term = s.distinct_terms[r.first + i];
+                d.integer(term.variable);
+                d.scalar(term.offset);
+            }
+        }
+    };
+
+    /// Whether element payload kind \a kind holds Booleans.
+    inline bool
+    boolean_element_payload(ModelElementPayloadKind kind) noexcept {
+        return kind == ModelElementPayloadKind::ConstantBool || kind == ModelElementPayloadKind::BoolVariables;
+    }
+
+    template <class Describer, class Lookups>
+    forceinline void
+    describe_element_payload(Lookups& lookups, ModelElementPayloadKind kind, std::uint32_t first, std::uint32_t count,
+                             Describer& d) {
+        switch (kind) {
+        case ModelElementPayloadKind::ConstantInt:
+        case ModelElementPayloadKind::ConstantBool:
+            d.scalars(lookups.element_constants.data() + first, count);
+            break;
+        case ModelElementPayloadKind::IntVariables:
+            integer_span(d, lookups.variables, first, count);
+            break;
+        case ModelElementPayloadKind::BoolVariables:
+            boolean_span(d, lookups.variables, first, count);
+            break;
+        }
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::Element> : ReplayableFamily, PublicView<PassView::Element> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& lookups = *s.lookups;
+            auto& r = lookups.elements[index];
+            d.scalar(r.payload_count);
+            d.scalar(r.offset);
+            d.scalar(r.payload_kind);
+            d.scalar(r.ipl);
+            d.scalar(r.flags);
+            d.integer(r.selector);
+            if (r.flags & ElementFlag::constant_result)
+                d.scalar(r.result);
+            else if (boolean_element_payload(r.payload_kind))
+                d.boolean(r.result);
+            else
+                d.integer(r.result);
+            describe_element_payload(lookups, r.payload_kind, r.payload_first, r.payload_count, d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Element2D> : ReplayableFamily, PublicView<PassView::Element2D> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& lookups = *s.lookups;
+            auto& r = lookups.elements2d[index];
+            d.scalar(r.payload_count);
+            d.scalar(r.column_offset);
+            d.scalar(r.width);
+            d.scalar(r.row_offset);
+            d.scalar(r.height);
+            d.scalar(r.payload_kind);
+            d.scalar(r.ipl);
+            d.integer(r.column);
+            d.integer(r.row);
+            if (boolean_element_payload(r.payload_kind))
+                d.boolean(r.result);
+            else
+                d.integer(r.result);
+            describe_element_payload(lookups, r.payload_kind, r.payload_first, r.payload_count, d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Table> : ReplayableFamily, PublicView<PassView::Table> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& lookups = *s.lookups;
+            auto& r = lookups.tables[index];
+            d.scalar(r.variable_count);
+            d.scalar(r.tuple_count);
+            d.scalar(r.kind);
+            d.scalar(r.mode);
+            d.scalar(r.flags);
+            d.scalar(r.opcode);
+            d.scalar(r.ipl);
+            d.scalar(r.representation);
+            const bool boolean = r.kind == ModelTableKind::BooleanTable || r.kind == ModelTableKind::BooleanMember;
+            if (boolean)
+                boolean_span(d, lookups.variables, r.variable_first, r.variable_count);
+            else
+                integer_span(d, lookups.variables, r.variable_first, r.variable_count);
+            d.scalars(lookups.tuples.data() + r.tuple_first, r.tuple_count);
+            switch (r.kind) {
+            case ModelTableKind::IntegerMember:
+                d.integer(r.value);
+                break;
+            case ModelTableKind::BooleanMember:
+                d.boolean(r.value);
+                break;
+            case ModelTableKind::IntegerTable:
+            case ModelTableKind::BooleanTable:
+            case ModelTableKind::IntegerDomain:
+                d.scalar(r.value);
+                break;
+            }
+            if ((r.flags & TableFlag::reified) && !(r.flags & TableFlag::control_literal))
+                d.boolean(r.control);
+            else
+                d.scalar(r.control);
+            if (r.flags & TableFlag::optional)
+                boolean_span(d, lookups.table_presences, r.presence_first, r.variable_count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::IntArithmetic> : ReplayableFamily, PublicView<PassView::IntArithmetic> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.core->int_arithmetic[index];
+            d.scalar(r.opcode);
+            d.scalar(r.terminals);
+            d.scalar(r.ipl);
+            const unsigned int arity = model_int_arithmetic_arity(r.opcode);
+            for (unsigned int i = 0; i < 3; i++)
+                if (i < arity && !(r.terminals & IntArithmeticTerminal::constant(i)))
+                    d.integer(r.operands[i]);
+                else
+                    d.scalar(r.operands[i]);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::IntIte> : ReplayableFamily, PublicView<PassView::Ite> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.core->ites[index];
+            d.scalar(r.ipl);
+            d.scalar(r.flags);
+            d.boolean(r.condition);
+            if (r.flags & IteFlag::boolean) {
+                d.boolean(r.yes);
+                d.boolean(r.no);
+                d.boolean(r.result);
+            } else {
+                d.integer(r.yes);
+                d.integer(r.no);
+                d.integer(r.result);
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::IntFactor> : ReplayableFamily, PublicView<PassView::IntFactor> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& core = *s.core;
+            auto& r = core.int_factors[index];
+            d.scalar(r.opcode);
+            d.scalar(r.flags);
+            d.scalar(r.mode);
+            d.scalar(r.ipl);
+            d.scalar(r.count);
+            integer_span(d, core.int_factor_variables, r.first, r.count);
+            if (r.opcode == ModelIntFactorOpcode::ProductMod && !(r.flags & IntFactorFlag::constant_modulus))
+                d.integer(r.modulus);
+            else
+                d.scalar(r.modulus);
+            if (int_factor_has_result(r.opcode))
+                d.integer(r.result);
+            else
+                d.scalar(r.result);
+            if ((r.flags & IntFactorFlag::reified) && !(r.flags & IntFactorFlag::control_literal))
+                d.boolean(r.control);
+            else
+                d.scalar(r.control);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Extrema> : ReplayableFamily, PublicView<PassView::Extrema> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& extrema = s.globals->extrema;
+            auto& r = extrema.records[index];
+            d.scalar(r.count);
+            d.scalar(r.offset);
+            d.scalar(r.opcode);
+            d.scalar(r.kind);
+            d.scalar(r.flags);
+            d.scalar(r.ipl);
+            const bool integer = r.kind == ModelExtremaKind::Integer;
+            if (integer)
+                integer_span(d, extrema.variables, r.first, r.count);
+            else
+                boolean_span(d, extrema.variables, r.first, r.count);
+            if (r.flags & ExtremaFlag::optional)
+                boolean_span(d, extrema.presences, r.first, r.count);
+            bool selector = false, result = false;
+            switch (r.opcode) {
+            case ModelExtremaOpcode::Minimum:
+            case ModelExtremaOpcode::Maximum:
+                result = true;
+                break;
+            case ModelExtremaOpcode::ArgMinimum:
+            case ModelExtremaOpcode::ArgMaximum:
+                selector = true;
+                break;
+            case ModelExtremaOpcode::ArgValue:
+                selector = result = true;
+                break;
+            }
+            if (selector)
+                d.integer(r.selector);
+            else
+                d.scalar(r.selector);
+            if (!result)
+                d.scalar(r.result);
+            else if (integer)
+                d.integer(r.result);
+            else
+                d.boolean(r.result);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Distance> : ConstraintFamily, PublicView<PassView::Distance> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& distances = s.globals->distances;
+            auto& r = distances.records[index];
+            integer_span(d, distances.variables, r.first, r.count);
+            if (!(r.flags & DistanceFlag::constant_separation))
+                d.integer(r.operand);
+        }
+    };
+
+    template <class Describer, class Record, class StoreT>
+    forceinline void
+    describe_regular(StoreT& s, Record& r, Describer& d) {
+        integer_span(d, s.automata->variables, r.variable_first, r.variable_count);
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::Regular> : EarlyFormFamily, PublicView<PassView::Regular> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_regular(s, s.automata->regular_records[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::RegularNfa> : EarlyFormFamily, PublicView<PassView::RegularNfa> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_regular(s, s.automata->regular_records[index], d);
+        }
+    };
+
+    // The total cost is also the last element of the variable span.
+    template <class Describer, class StoreT>
+    forceinline void
+    describe_cost_regular(StoreT& s, std::uint32_t index, Describer& d) {
+        auto& automata = *s.automata;
+        auto& r = automata.cost_regular_records[index];
+        integer_span(d, automata.variables, r.variable_first, r.variable_count + 1U);
+        d.integer(r.total_cost);
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::RawCostRegular> : EarlyFormFamily, PublicView<PassView::CostRegular> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_cost_regular(s, index, d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::CostRegular> : ConstraintFamily, PublicView<PassView::CostRegular> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            describe_cost_regular(s, index, d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Extensional> : ConstraintFamily, PublicView<PassView::Automaton> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& automata = *s.automata;
+            auto& r = automata.records[index];
+            if (r.boolean)
+                boolean_span(d, automata.variables, r.variable_first, r.variable_count);
+            else
+                integer_span(d, automata.variables, r.variable_first, r.variable_count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::IntBranch> : BranchFamily, PublicView<PassView::IntBranch> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.int_branches[index];
+            integer_span(d, s.int_branch_variables, r.first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::BoolBranch> : BranchFamily, PublicView<PassView::BoolBranch> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& r = s.bool_branches[index];
+            boolean_span(d, s.bool_branch_variables, r.first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::IntGlobal> : ConstraintFamily, PublicView<PassView::IntGlobal> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& globals = s.globals->int_globals;
+            auto& r = globals.records[index];
+            if (r.kind == IntGlobalKind::SequenceBool)
+                boolean_span(d, globals.variables, r.variable_first, r.variable_count);
+            else
+                integer_span(d, globals.variables, r.variable_first, r.variable_count);
+            // Presence spans start at result-1 when result is nonzero.
+            switch (r.kind) {
+            case IntGlobalKind::NValue:
+                d.integer(r.result);
+                break;
+            case IntGlobalKind::CircuitCost:
+            case IntGlobalKind::PathCost:
+                d.integer(r.result, 1);
+                break;
+            case IntGlobalKind::CircuitCostArray:
+            case IntGlobalKind::PathCostArray:
+                d.integer(r.result, 1);
+                integer_span(d, globals.variables, static_cast<std::size_t>(r.variable_first) + r.variable_count,
+                             r.variable_count);
+                break;
+            case IntGlobalKind::DistinctOptional:
+                boolean_span(d, globals.presences, r.auxiliary_first, r.auxiliary_count);
+                break;
+            case IntGlobalKind::PrecedeOptional:
+            case IntGlobalKind::SequenceInt:
+            case IntGlobalKind::Circuit:
+            case IntGlobalKind::Subcircuit:
+                if (r.result)
+                    boolean_span(d, globals.presences, r.result - 1, r.variable_count);
+                break;
+            case IntGlobalKind::AllEqual:
+            case IntGlobalKind::DistinctExcept:
+            case IntGlobalKind::SequenceBool:
+            case IntGlobalKind::Precede:
+            case IntGlobalKind::SeqPrecedeChain:
+            case IntGlobalKind::Path:
+            case IntGlobalKind::NotAllEqual:
+                break;
+            }
+            if (is_path(r.kind))
+                integer_span(d, globals.variables, path_ends_first(r), 2);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::CountGlobal> : ConstraintFamily, PublicView<PassView::CountGlobal> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& globals = s.globals->count_globals;
+            auto& r = globals.records[index];
+            integer_span(d, globals.variables, r.variable_first, r.variable_count);
+            if (r.flags & CountGlobalFlag::optional)
+                boolean_span(d, globals.presences, r.presence_first, r.variable_count);
+            switch (r.kind) {
+            case CountGlobalKind::Gcc:
+                integer_span(d, globals.auxiliaries, r.auxiliary_first, r.auxiliary_count);
+                break;
+            case CountGlobalKind::Count:
+                if (!(r.flags & CountGlobalFlag::constant_value))
+                    d.integer(r.value);
+                if (!(r.flags & CountGlobalFlag::constant_result))
+                    d.integer(r.result);
+                if (r.flags & CountGlobalFlag::reified)
+                    d.boolean(r.auxiliary_first);
+                break;
+            case CountGlobalKind::Among:
+            case CountGlobalKind::GccBounds:
+            case CountGlobalKind::CountMatches:
+                if (!(r.flags & CountGlobalFlag::constant_result))
+                    d.integer(r.result);
+                break;
+            case CountGlobalKind::GccSets:
+                // Cardinalities have no variable dependencies.
+                break;
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::NetworkFlow> : EarlyFormFamily, PublicView<PassView::Flow> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& flows = s.graphs->flows;
+            auto& r = flows.records[index];
+            integer_span(d, flows.variables, r.arc_first, r.arc_count);
+            if (r.flags & FlowFlag::cost)
+                d.integer(r.cost);
+        }
+    };
+
+    /// Describe the node selectors of \a r and the selectors of its \a edges.
+    template <class Describer, class Graph, class Edges, class Record>
+    forceinline void
+    describe_graph_selectors(Graph& graph, Edges& edges, Record& r, Describer& d) {
+        boolean_span(d, graph.nodes, r.node_first, r.node_count);
+        for (std::uint32_t i = 0; i < r.edge_count; i++)
+            d.boolean(edges[r.edge_first + i].selector);
+    }
+
+    /// Describe the rooted graph \a r of a Reachability or Tree record.
+    template <class Describer, class Graph, class Record>
+    forceinline void
+    describe_rooted_graph(Graph& graph, Record& r, Describer& d) {
+        describe_graph_selectors(graph, graph.edges, r, d);
+        if (r.root_kind == GraphTerminalKind::Variable)
+            d.integer(r.root);
+    }
+
+    template <>
+    struct RecordFamily<OperationKind::Reachability> : ConstraintFamily, PublicView<PassView::Reachability> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& graph = *s.graphs;
+            describe_rooted_graph(graph, graph.reachability[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Tree> : EarlyFormFamily, PublicView<PassView::Tree> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& graph = *s.graphs;
+            describe_rooted_graph(graph, graph.trees[index], d);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::WeightedTree> : EarlyFormFamily, PublicView<PassView::WeightedTree> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& graph = *s.graphs;
+            auto& r = graph.weighted_trees[index];
+            for (std::uint32_t i = 0; i < r.edge_count; i++)
+                d.boolean(graph.weighted_edges[r.edge_first + i].selector);
+            if (r.directed && !r.root_literal)
+                d.integer(r.root);
+            if (!r.cost_literal)
+                d.integer(r.cost);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Path> : EarlyFormFamily, PublicView<PassView::GraphPath> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& graph = *s.graphs;
+            auto& r = graph.paths[index];
+            if (r.weighted)
+                describe_graph_selectors(graph, graph.weighted_edges, r, d);
+            else
+                describe_graph_selectors(graph, graph.edges, r, d);
+            if (!r.source_literal)
+                d.integer(r.source);
+            if (!r.sink_literal)
+                d.integer(r.sink);
+            if (r.weighted && !r.cost_literal)
+                d.integer(r.cost);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Steiner> : EarlyFormFamily, PublicView<PassView::Steiner> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& graph = *s.graphs;
+            auto& r = graph.steiners[index];
+            describe_graph_selectors(graph, graph.weighted_edges, r, d);
+            if (r.directed && !r.root_literal)
+                d.integer(r.root);
+            if (!r.cost_literal)
+                d.integer(r.cost);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Packing> : KeyedFamily, PublicView<PassView::Packing> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& packing = s.scheduling->packing;
+            auto& r = packing.records[index];
+            d.scalar(r.kind);
+            d.scalar(r.first_count);
+            d.scalar(r.second_count);
+            d.scalar(r.offset);
+            d.scalar(r.ipl);
+            d.scalar(r.flags);
+            integer_span(d, packing.variables, r.variable_first, packing_variable_width(r));
+            d.scalars(packing.values.data() + r.value_first, packing_value_width(r));
+            boolean_span(d, packing.presences, r.presence_first, packing_presence_width(r));
+        }
+    };
+
+    /// The producer reference of an assignment is remapped by its owner.
+    template <>
+    struct RecordFamily<OperationKind::PackingAssign> : OpaqueFamily, PublicView<PassView::PackingAssign> {};
+    /// Open-list operations read positions that exist only at runtime.
+    template <>
+    struct RecordFamily<OperationKind::OpenIntList> : OpaqueFamily, PublicView<PassView::OpenIntList> {};
+
+    template <>
+    struct RecordFamily<OperationKind::ArrayUpdate> : EarlyFormFamily, PublicView<PassView::ArrayUpdate> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& updates = s.globals->array_updates;
+            auto& r = updates.records[index];
+            integer_span(d, updates.variables, r.variable_first,
+                         2U * (static_cast<std::size_t>(r.input_count) + r.update_count));
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::UnaryScheduling> : KeyedFamily, PublicView<PassView::Unary> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& scheduling = *s.scheduling;
+            auto& r = scheduling.unary_records[index];
+            d.scalar(r.count);
+            d.scalar(r.optional);
+            d.scalar(r.ipl);
+            integer_span(d, scheduling.starts, r.first, r.count);
+            d.scalars(scheduling.durations.data() + r.first, r.count);
+            if (r.optional)
+                boolean_span(d, scheduling.presences, r.presence_first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::CumulativeScheduling> : KeyedFamily, PublicView<PassView::Cumulative> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& scheduling = *s.scheduling;
+            auto& r = scheduling.cumulative_records[index];
+            d.scalar(r.kind);
+            d.scalar(r.flags);
+            d.scalar(r.count);
+            d.scalar(r.capacity_count);
+            d.scalar(r.upper);
+            d.scalar(r.ipl);
+            integer_span(d, scheduling.cumulative_variables, r.variable_first, cumulative_variable_width(r));
+            d.scalars(scheduling.cumulative_values.data() + r.value_first, cumulative_value_width(r));
+            if (has_capacity_variable(r))
+                d.integer(r.capacity);
+            else
+                d.scalar(r.capacity);
+            if (has_task_presences(r.kind))
+                boolean_span(d, scheduling.presences, r.presence_first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::SpanScheduling> : EarlyFormFamily, PublicView<PassView::Span> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& scheduling = *s.scheduling;
+            auto& r = scheduling.span_records[index];
+            const std::size_t tasks = static_cast<std::size_t>(r.count) + 1U;
+            integer_span(d, scheduling.span_variables, r.variable_first, 2U * tasks);
+            boolean_span(d, scheduling.span_presences, r.presence_first, tasks);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Order> : KeyedFamily, PublicView<PassView::Order> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& orders = s.globals->orders;
+            auto& r = orders.records[index];
+            d.scalar(r.opcode);
+            d.scalar(r.kind);
+            d.scalar(r.flags);
+            d.scalar(r.ipl);
+            d.scalar(r.offset);
+            d.scalar(r.second_duration);
+            d.scalar(r.count);
+            d.scalar(r.second_count);
+            d.scalar(r.third_count);
+            d.scalar(r.presence_count);
+            switch (r.kind) {
+            case OrderKind::Integer:
+                integer_span(d, orders.integers, r.first, r.count);
+                integer_span(d, orders.integers, r.second_first, r.second_count);
+                integer_span(d, orders.integers, r.third_first, r.third_count);
+                break;
+            case OrderKind::Boolean:
+                boolean_span(d, orders.booleans, r.first, r.count);
+                boolean_span(d, orders.booleans, r.second_first, r.second_count);
+                boolean_span(d, orders.booleans, r.third_first, r.third_count);
+                break;
+            case OrderKind::Set:
+                set_span(d, orders.sets, r.first, r.count);
+                set_span(d, orders.sets, r.second_first, r.second_count);
+                set_span(d, orders.sets, r.third_first, r.third_count);
+                break;
+            }
+            boolean_span(d, orders.presences, r.presence_first, r.presence_count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Symmetry> : EarlyFormFamily, PublicView<PassView::Symmetry> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& symmetries = s.globals->symmetries;
+            auto& r = symmetries.records[index];
+            integer_span(d, symmetries.variables, r.variable_first, r.variable_count);
+        }
+    };
+
+    /// Expression records are remapped by ExpressionRemapper.
+    template <>
+    struct RecordFamily<OperationKind::BoolExpression> : OpaqueFamily, PublicView<PassView::BoolExpression> {};
+    template <>
+    struct RecordFamily<OperationKind::IntExpression> : OpaqueFamily, PublicView<PassView::IntExpression> {};
+    /// Custom records declare their dependencies in the custom store.
+    template <>
+    struct RecordFamily<OperationKind::CustomPropagator> : OpaqueFamily, PublicView<PassView::CustomPropagator> {};
+    template <>
+    struct RecordFamily<OperationKind::CustomBrancher> : OpaqueFamily, PublicView<PassView::CustomBrancher> {};
+    /// Branching object declarations keep their variables as custom dependencies.
+    template <>
+    struct RecordFamily<OperationKind::BranchObject> : OpaqueFamily, PublicView<PassView::BranchObject> {};
+    /// Trace declarations keep their variables as custom dependencies.
+    template <>
+    struct RecordFamily<OperationKind::Trace> : OpaqueFamily, PublicView<PassView::Trace> {};
+
+    /**
+     * Call \a f with the description of \a kind and return its result. This
+     * is the one per-kind switch for operand roles: an unlisted kind triggers
+     * -Wswitch and fails the assertion, and a listed kind without a
+     * description does not compile. The switch and the descriptions are
+     * inlined into each visitor, which keeps visitor state in registers as a
+     * hand-written switch per visitor would.
+     */
+    template <class F>
+    forceinline decltype(auto)
+    with_family(OperationKind kind, F&& f) {
+        using K = OperationKind;
+        switch (kind) {
+        case K::Linear:
+            return std::forward<F>(f)(RecordFamily<K::Linear>{});
+        case K::BoolLinear:
+            return std::forward<F>(f)(RecordFamily<K::BoolLinear>{});
+        case K::BoolRelation:
+            return std::forward<F>(f)(RecordFamily<K::BoolRelation>{});
+        case K::BoolExpression:
+            return std::forward<F>(f)(RecordFamily<K::BoolExpression>{});
+        case K::IntExpression:
+            return std::forward<F>(f)(RecordFamily<K::IntExpression>{});
+        case K::BoolConnective:
+            return std::forward<F>(f)(RecordFamily<K::BoolConnective>{});
+        case K::BoolAggregate:
+            return std::forward<F>(f)(RecordFamily<K::BoolAggregate>{});
+        case K::RawBoolClause:
+            return std::forward<F>(f)(RecordFamily<K::RawBoolClause>{});
+        case K::Distinct:
+            return std::forward<F>(f)(RecordFamily<K::Distinct>{});
+        case K::Clause:
+            return std::forward<F>(f)(RecordFamily<K::Clause>{});
+        case K::Reified:
+            return std::forward<F>(f)(RecordFamily<K::Reified>{});
+        case K::Bool2Int:
+            return std::forward<F>(f)(RecordFamily<K::Bool2Int>{});
+        case K::Channel:
+            return std::forward<F>(f)(RecordFamily<K::Channel>{});
+        case K::ArrayChannel:
+            return std::forward<F>(f)(RecordFamily<K::ArrayChannel>{});
+        case K::Regular:
+            return std::forward<F>(f)(RecordFamily<K::Regular>{});
+        case K::RegularNfa:
+            return std::forward<F>(f)(RecordFamily<K::RegularNfa>{});
+        case K::RawCostRegular:
+            return std::forward<F>(f)(RecordFamily<K::RawCostRegular>{});
+        case K::CostRegular:
+            return std::forward<F>(f)(RecordFamily<K::CostRegular>{});
+        case K::Extensional:
+            return std::forward<F>(f)(RecordFamily<K::Extensional>{});
+        case K::IntBranch:
+            return std::forward<F>(f)(RecordFamily<K::IntBranch>{});
+        case K::BoolBranch:
+            return std::forward<F>(f)(RecordFamily<K::BoolBranch>{});
+        case K::Element:
+            return std::forward<F>(f)(RecordFamily<K::Element>{});
+        case K::Element2D:
+            return std::forward<F>(f)(RecordFamily<K::Element2D>{});
+        case K::Table:
+            return std::forward<F>(f)(RecordFamily<K::Table>{});
+        case K::IntArithmetic:
+            return std::forward<F>(f)(RecordFamily<K::IntArithmetic>{});
+        case K::IntIte:
+            return std::forward<F>(f)(RecordFamily<K::IntIte>{});
+        case K::IntFactor:
+            return std::forward<F>(f)(RecordFamily<K::IntFactor>{});
+        case K::Extrema:
+            return std::forward<F>(f)(RecordFamily<K::Extrema>{});
+        case K::Distance:
+            return std::forward<F>(f)(RecordFamily<K::Distance>{});
+        case K::IntGlobal:
+            return std::forward<F>(f)(RecordFamily<K::IntGlobal>{});
+        case K::CountGlobal:
+            return std::forward<F>(f)(RecordFamily<K::CountGlobal>{});
+        case K::NetworkFlow:
+            return std::forward<F>(f)(RecordFamily<K::NetworkFlow>{});
+        case K::Reachability:
+            return std::forward<F>(f)(RecordFamily<K::Reachability>{});
+        case K::Tree:
+            return std::forward<F>(f)(RecordFamily<K::Tree>{});
+        case K::WeightedTree:
+            return std::forward<F>(f)(RecordFamily<K::WeightedTree>{});
+        case K::Path:
+            return std::forward<F>(f)(RecordFamily<K::Path>{});
+        case K::Steiner:
+            return std::forward<F>(f)(RecordFamily<K::Steiner>{});
+        case K::Packing:
+            return std::forward<F>(f)(RecordFamily<K::Packing>{});
+        case K::PackingAssign:
+            return std::forward<F>(f)(RecordFamily<K::PackingAssign>{});
+        case K::OpenIntList:
+            return std::forward<F>(f)(RecordFamily<K::OpenIntList>{});
+        case K::ArrayUpdate:
+            return std::forward<F>(f)(RecordFamily<K::ArrayUpdate>{});
+        case K::UnaryScheduling:
+            return std::forward<F>(f)(RecordFamily<K::UnaryScheduling>{});
+        case K::CumulativeScheduling:
+            return std::forward<F>(f)(RecordFamily<K::CumulativeScheduling>{});
+        case K::SpanScheduling:
+            return std::forward<F>(f)(RecordFamily<K::SpanScheduling>{});
+        case K::Order:
+            return std::forward<F>(f)(RecordFamily<K::Order>{});
+        case K::Symmetry:
+            return std::forward<F>(f)(RecordFamily<K::Symmetry>{});
+        case K::CustomPropagator:
+            return std::forward<F>(f)(RecordFamily<K::CustomPropagator>{});
+        case K::CustomBrancher:
+            return std::forward<F>(f)(RecordFamily<K::CustomBrancher>{});
+        case K::BranchObject:
+            return std::forward<F>(f)(RecordFamily<K::BranchObject>{});
+        case K::Trace:
+            return std::forward<F>(f)(RecordFamily<K::Trace>{});
+        case K::End:
+            break;
+        }
+        GECODE_NEVER;
+        // Unreachable; the call only gives the deduced return type a value.
+        return std::forward<F>(f)(RecordFamily<K::Linear>{});
+    }
+
+    inline OperandScope
+    operand_scope(OperationKind kind) {
+        return with_family(kind, [](auto family) { return decltype(family)::scope; });
+    }
+    inline bool
+    keyed(OperationKind kind) {
+        return with_family(kind, [](auto family) { return decltype(family)::keyed; });
+    }
+    inline bool
+    replayable(OperationKind kind) {
+        return with_family(kind, [](auto family) { return decltype(family)::replayable; });
+    }
+    /// Return the public pass view of \a kind.
+    inline PassView
+    pass_view(OperationKind kind) {
+        return with_family(kind, [](auto family) { return decltype(family)::view; });
+    }
+
+    /// Call that describes one record with the description it receives.
+    template <class StoreT, class Describer>
+    struct RecordDescription {
+        StoreT& s;
+        std::uint32_t index;
+        Describer& d;
+        template <class Family>
+        forceinline void
+        operator()(Family) const {
+            Family::describe(s, index, d);
+        }
+    };
+
+    /// Describe the record of \a op in \a s to \a d.
+    template <class StoreT, class Describer>
+    forceinline void
+    describe(StoreT& s, Operation op, Describer& d) {
+        with_family(op.kind, RecordDescription<StoreT, Describer>{s, op.index, d});
+    }
+
+    /// Describer that passes each operand, without its bias, to the sink of
+    /// its role and ignores scalars.
+    template <class Int, class Bool, class Set, class Float>
+    class OperandVisitor {
+        Int& integers;
+        Bool& booleans;
+        Set& sets;
+        Float& floats;
+
+    public:
+        OperandVisitor(Int& i, Bool& b, Set& s, Float& f) : integers(i), booleans(b), sets(s), floats(f) {}
+        template <class T>
+        forceinline void
+        scalar(const T&) {}
+        template <class T>
+        forceinline void
+        scalars(const T*, std::size_t) {}
+        template <class F>
+        forceinline void
+        integer(const F& field, std::uint32_t bias = 0) {
+            integers(static_cast<std::uint32_t>(field) - bias);
+        }
+        template <class F>
+        forceinline void
+        boolean(const F& field, std::uint32_t bias = 0) {
+            booleans(static_cast<std::uint32_t>(field) - bias);
+        }
+        template <class F>
+        forceinline void
+        set(const F& field, std::uint32_t bias = 0) {
+            sets(static_cast<std::uint32_t>(field) - bias);
+        }
+        template <class F>
+        forceinline void
+        floating(const F& field, std::uint32_t bias = 0) {
+            floats(static_cast<std::uint32_t>(field) - bias);
+        }
+    };
+
+    /// Pass every operand of \a op to the sink of its role.
+    template <class Int, class Bool, class Set, class Float>
+    void
+    for_each_operand(const Store& s, Operation op, Int integer, Bool boolean, Set set, Float floating) {
+        OperandVisitor<Int, Bool, Set, Float> visitor(integer, boolean, set, floating);
+        describe(s, op, visitor);
+    }
+
+    /// Describer that rewrites each operand field as map(field-bias)+bias.
+    template <class Int, class Bool, class Set, class Float>
+    class OperandRemapper {
+        Int& integers;
+        Bool& booleans;
+        Set& sets;
+        Float& floats;
+        template <class F, class Map>
+        forceinline static void
+        rewrite(F& field, std::uint32_t bias, Map& map) {
+            field = static_cast<F>(map(static_cast<std::uint32_t>(field) - bias) + bias);
+        }
+
+    public:
+        OperandRemapper(Int& i, Bool& b, Set& s, Float& f) : integers(i), booleans(b), sets(s), floats(f) {}
+        template <class T>
+        forceinline void
+        scalar(const T&) {}
+        template <class T>
+        forceinline void
+        scalars(const T*, std::size_t) {}
+        template <class F>
+        forceinline void
+        integer(F& field, std::uint32_t bias = 0) {
+            rewrite(field, bias, integers);
+        }
+        template <class F>
+        forceinline void
+        boolean(F& field, std::uint32_t bias = 0) {
+            rewrite(field, bias, booleans);
+        }
+        template <class F>
+        forceinline void
+        set(F& field, std::uint32_t bias = 0) {
+            rewrite(field, bias, sets);
+        }
+        template <class F>
+        forceinline void
+        floating(F& field, std::uint32_t bias = 0) {
+            rewrite(field, bias, floats);
+        }
+    };
+
+    /**
+     * Rewrite the operands of \a op in \a s through the maps of their roles.
+     * Every operand span must belong to \a op alone.
+     */
+    template <class Int, class Bool, class Set, class Float>
+    void
+    remap_operands(Store& s, Operation op, Int integer, Bool boolean, Set set, Float floating) {
+        OperandRemapper<Int, Bool, Set, Float> remapper(integer, boolean, set, floating);
+        describe(s, op, remapper);
+    }
+
+    /**
+     * Describer that passes the description as 64-bit words to \a put.
+     * Operand words are (role<<32)|number(role,index); float constants are
+     * written as bit patterns, so differing constants never compare equal.
+     */
+    template <class Put, class Number>
+    class KeyWriter {
+        Put& put;
+        Number& number;
+        template <class F>
+        forceinline void
+        operand(OperandRole role, const F& field, std::uint32_t bias) {
+            put((static_cast<std::uint64_t>(role) << 32) |
+                static_cast<std::uint64_t>(number(role, static_cast<std::uint32_t>(field) - bias)));
+        }
+
+    public:
+        KeyWriter(Put& p, Number& n) : put(p), number(n) {}
+        template <class T>
+        forceinline void
+        scalar(const T& value) {
+            if constexpr (std::is_enum_v<T>)
+                put(static_cast<std::uint64_t>(static_cast<std::underlying_type_t<T>>(value)));
+            else
+                put(static_cast<std::uint64_t>(value));
+        }
+        forceinline void
+        scalar(double value) {
+            std::uint64_t bits;
+            static_assert(sizeof(bits) == sizeof(value), "doubles must have 64 bits");
+            std::memcpy(&bits, &value, sizeof(bits));
+            put(bits);
+        }
+        template <class T>
+        forceinline void
+        scalars(const T* first, std::size_t count) {
+            for (std::size_t i = 0; i < count; i++)
+                scalar(first[i]);
+        }
+        template <class F>
+        forceinline void
+        integer(const F& field, std::uint32_t bias = 0) {
+            operand(OperandRole::Integer, field, bias);
+        }
+        template <class F>
+        forceinline void
+        boolean(const F& field, std::uint32_t bias = 0) {
+            operand(OperandRole::Boolean, field, bias);
+        }
+        template <class F>
+        forceinline void
+        set(const F& field, std::uint32_t bias = 0) {
+            operand(OperandRole::Set, field, bias);
+        }
+        template <class F>
+        forceinline void
+        floating(const F& field, std::uint32_t bias = 0) {
+            operand(OperandRole::Float, field, bias);
+        }
+    };
+
+    /// Words of a CSE key.
+    using KeyWords = Support::DynamicStack<std::uint64_t, Heap>;
+
+    /// Numbers operands by their store indexes.
+    struct StoreIndex {
+        std::uint32_t
+        operator()(OperandRole, std::uint32_t variable) const {
+            return variable;
+        }
+    };
+
+    /// Return the hash of the CSE key of \a op, seeded by its kind.
+    inline std::size_t
+    key_hash(const Store& s, Operation op) {
+        std::size_t hash = static_cast<unsigned char>(op.kind) + 1;
+        auto mix = [&](std::uint64_t word) { hash = mix_hash(hash, static_cast<std::size_t>(word)); };
+        StoreIndex index;
+        KeyWriter<decltype(mix), StoreIndex> writer(mix, index);
+        describe(s, op, writer);
+        return hash;
+    }
+
+    /// Replace \a key by the CSE key of \a op.
+    inline void
+    write_key(const Store& s, Operation op, KeyWords& key) {
+        while (!key.empty())
+            (void)key.pop();
+        auto put = [&](std::uint64_t word) { key.push(word); };
+        StoreIndex index;
+        KeyWriter<decltype(put), StoreIndex> writer(put, index);
+        describe(s, op, writer);
+    }
+
+    /// Whether the CSE key of \a op equals \a key; the key of \a op is
+    /// matched word by word rather than written.
+    inline bool
+    has_key(const Store& s, Operation op, const KeyWords& key) {
+        int position = 0;
+        bool equal = true;
+        auto match = [&](std::uint64_t word) {
+            equal = equal && position < key.entries() && key[position] == word;
+            ++position;
+        };
+        StoreIndex index;
+        KeyWriter<decltype(match), StoreIndex> matcher(match, index);
+        describe(s, op, matcher);
+        return equal && position == key.entries();
+    }
+
+} // namespace Gecode::ModelDetail
+
+#endif
+
+// STATISTICS: model-any

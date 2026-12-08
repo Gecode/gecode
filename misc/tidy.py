@@ -35,6 +35,7 @@ MODULES = {
     "graph",
     "scheduling",
     "instance",
+    "model",
     "driver",
     "iter",
     "support",
