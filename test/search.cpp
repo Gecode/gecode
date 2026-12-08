@@ -5425,6 +5425,46 @@ namespace Test::Search {
 
     PBSRestartCutoffDeleted pbs_restart_cutoff_deleted;
 
+    /// An RBS builder deletes its cutoff if it builds no engine
+    class RBSBuilderCutoffDeleted : public Base {
+        /// How the builder is used before it is deleted
+        enum class Use : unsigned char { None, Build, WrongSpace };
+        /// Whether the cutoff of an RBS builder used as \a use is deleted exactly once
+        static bool
+        deleted_once(Use use) {
+            std::atomic<unsigned int> deleted{0U};
+            {
+                Gecode::Search::Options o;
+                o.cutoff = new CountingCutoff(deleted);
+                std::unique_ptr<Gecode::Search::Builder> b(Gecode::rbs<NoSolution, Gecode::DFS>(o));
+                if (use == Use::Build) {
+                    NoSolution root;
+                    std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+                    if (e->next() != nullptr)
+                        return false;
+                } else if (use == Use::WrongSpace) {
+                    SolveImmediate root(HTB_NONE, HTB_NONE, HTB_NONE);
+                    try {
+                        std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+                        return false;
+                    } catch (const Gecode::Search::WrongSpaceType&) {
+                        // Expected: the builder keeps the cutoff
+                    }
+                }
+            }
+            return deleted == 1U;
+        }
+
+    public:
+        RBSBuilderCutoffDeleted() : Base("Search::RBS::Builder::CutoffDeleted") {}
+        bool
+        run() override {
+            return deleted_once(Use::None) && deleted_once(Use::Build) && deleted_once(Use::WrongSpace);
+        }
+    };
+
+    RBSBuilderCutoffDeleted rbs_builder_cutoff_deleted;
+
     /// Iterator for branching types
     class BranchTypes {
     private:

@@ -734,6 +734,53 @@ namespace Test::Fault {
         return false;
     }
 
+    /// Cutoff counting its deletions
+    class CountingCutoff : public Search::CutoffConstant {
+    public:
+        unsigned int& deleted;
+        explicit CountingCutoff(unsigned int& d) : Search::CutoffConstant(1000), deleted(d) {}
+        ~CountingCutoff() override {
+            deleted++;
+        }
+        CountingCutoff(const CountingCutoff&) = delete;
+        CountingCutoff& operator=(const CountingCutoff&) = delete;
+    };
+
+    /// An RBS builder deletes its cutoff exactly once, also when building the engine fails
+    static bool
+    rbs_build_heap_failures_delete_cutoff() {
+        FaultScope scope;
+        bool saw_failure = false;
+        for (unsigned long long budget = 0; budget < 64; budget++) {
+            unsigned int deleted = 0U;
+            bool built = false;
+            {
+                Search::Options o;
+                o.threads = 1;
+                o.cutoff = new CountingCutoff(deleted);
+                std::unique_ptr<Search::Builder> b(rbs<DeepBranchSpace, DFS>(o));
+                DeepBranchSpace root;
+                Support::FailPoint::fail_after(Phase::Heap, budget);
+                try {
+                    std::unique_ptr<Search::Engine> e((*b)(&root));
+                    Support::FailPoint::reset();
+                    built = true;
+                } catch (const MemoryExhausted&) {
+                    Support::FailPoint::reset();
+                    saw_failure = true;
+                } catch (...) {
+                    Support::FailPoint::reset();
+                    return false;
+                }
+            }
+            if (deleted != 1U)
+                return false;
+            if (built)
+                return saw_failure;
+        }
+        return false;
+    }
+
     static bool
     deep_search_heap_failures_release_path() {
         FaultScope scope;
@@ -1274,6 +1321,15 @@ namespace Test::Fault {
         }
     };
 
+    class RBSBuildHeapFailures : public Base {
+    public:
+        RBSBuildHeapFailures() : Base("Fault::Search::RBSBuildHeapFailures") {}
+        bool
+        run() override {
+            return rbs_build_heap_failures_delete_cutoff();
+        }
+    };
+
     class DfaHeapFailures : public Base {
     public:
         DfaHeapFailures() : Base("Fault::DFA::HeapFailures") {}
@@ -1517,6 +1573,7 @@ namespace Test::Fault {
     CloneDerivedSpaceUpdate clone_derived_space_update;
     CloneHeapFailures clone_heap_failures;
     DeepSearchHeapFailures deep_search_heap_failures;
+    RBSBuildHeapFailures rbs_build_heap_failures;
     DfaHeapFailures dfa_heap_failures;
     DisposeNoticeArray dispose_notice_array;
     DisposeNoticeArrayResize dispose_notice_array_resize;
