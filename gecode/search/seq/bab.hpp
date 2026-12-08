@@ -161,8 +161,10 @@ namespace Gecode::Search::Seq {
     BAB<Tracer>::constrain(const Space& b) {
         if ((best != nullptr) && !Search::better(b, *best, "BAB::constrain"))
             return;
+        // Clone first, so that best stays valid if cloning throws
+        Space* c = b.clone();
         delete best;
-        best = b.clone();
+        best = c;
         if (cur != nullptr)
             cur->constrain(b);
         mark = path.entries();

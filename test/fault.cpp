@@ -805,6 +805,76 @@ namespace Test::Fault {
         return false;
     }
 
+    /// Minimize x, trying the largest value first
+    class MinimizeSpace : public IntMinimizeSpace {
+    public:
+        IntVar x;
+        MinimizeSpace() : x(*this, 0, 3) {
+            branch(*this, x, INT_VAL_MAX());
+        }
+        MinimizeSpace(MinimizeSpace& s) : IntMinimizeSpace(s) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new MinimizeSpace(*this);
+        }
+        IntVar
+        cost() const override {
+            return x;
+        }
+    };
+
+    /// Engine keeping an incumbent
+    enum class Incumbent : unsigned char { BAB, RBS };
+
+    /// Return a sequential builder for an engine of kind \a kind
+    static std::unique_ptr<Search::Builder>
+    incumbent_builder(Incumbent kind) {
+        Search::Options o;
+        o.threads = 1;
+        if (kind == Incumbent::BAB)
+            return std::unique_ptr<Search::Builder>(bab<MinimizeSpace>(o));
+        o.cutoff = Search::Cutoff::constant(1000);
+        return std::unique_ptr<Search::Builder>(rbs<MinimizeSpace, BAB>(o));
+    }
+
+    /// A failed clone of a new incumbent keeps the old one in an engine of kind \a kind
+    static bool
+    constrain_heap_failures_keep_incumbent(Incumbent kind) {
+        FaultScope scope;
+        bool saw_failure = false;
+        for (unsigned long long budget = 0; budget < 64; budget++) {
+            MinimizeSpace root;
+            std::unique_ptr<Search::Builder> b(incumbent_builder(kind));
+            std::unique_ptr<Search::Engine> e((*b)(&root));
+            std::unique_ptr<MinimizeSpace> first(static_cast<MinimizeSpace*>(e->next()));
+            if ((first == nullptr) || (first->x.val() != 3))
+                return false;
+            MinimizeSpace better;
+            rel(better, better.x, IRT_EQ, 1);
+            if (better.status() != SS_SOLVED)
+                return false;
+            Support::FailPoint::fail_after(Phase::Heap, budget);
+            try {
+                e->constrain(better);
+                Support::FailPoint::reset();
+                std::unique_ptr<MinimizeSpace> s(static_cast<MinimizeSpace*>(e->next()));
+                return saw_failure && (s != nullptr) && (s->x.val() == 0);
+            } catch (const MemoryExhausted&) {
+                Support::FailPoint::reset();
+                saw_failure = true;
+                std::unique_ptr<MinimizeSpace> s(static_cast<MinimizeSpace*>(e->next()));
+                if ((s == nullptr) || (s->x.val() >= 3))
+                    return false;
+            } catch (...) {
+                Support::FailPoint::reset();
+                return false;
+            }
+        }
+        return false;
+    }
+
     static void
     build_dfa() {
         DFA::Transition t[] = {{0, 0, 1}, {0, 1, 0}, {1, 0, 0}, {1, 1, 1}, {-1, 0, 0}};
@@ -1272,6 +1342,24 @@ namespace Test::Fault {
         }
     };
 
+    class BABConstrainHeapFailures : public Base {
+    public:
+        BABConstrainHeapFailures() : Base("Fault::Search::BABConstrainHeapFailures") {}
+        bool
+        run() override {
+            return constrain_heap_failures_keep_incumbent(Incumbent::BAB);
+        }
+    };
+
+    class RBSConstrainHeapFailures : public Base {
+    public:
+        RBSConstrainHeapFailures() : Base("Fault::Search::RBSConstrainHeapFailures") {}
+        bool
+        run() override {
+            return constrain_heap_failures_keep_incumbent(Incumbent::RBS);
+        }
+    };
+
     class DeepSearchHeapFailures : public Base {
     public:
         DeepSearchHeapFailures() : Base("Fault::Search::DeepHeapFailures") {}
@@ -1526,6 +1614,8 @@ namespace Test::Fault {
         }
     } random_clone_failures;
 
+    BABConstrainHeapFailures bab_constrain_heap_failures;
+    RBSConstrainHeapFailures rbs_constrain_heap_failures;
     BranchActionHeapFailures branch_action_heap_failures;
     BranchChbHeapFailures branch_chb_heap_failures;
     BranchLastConflictHeapFailures branch_last_conflict_heap_failures;

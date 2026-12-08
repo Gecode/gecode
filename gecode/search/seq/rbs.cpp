@@ -156,12 +156,14 @@ namespace Gecode::Search::Seq {
         while (true) {
             Space* n = e->next();
             if (n != nullptr) {
-                // The engine found a solution
+                // The engine found a solution; clone first, so that last stays valid if cloning throws
+                std::unique_ptr<Space> s(n);
+                Space* c = n->clone();
                 solution = true;
                 delete last;
-                last = n->clone();
+                last = c;
                 end = EndReason::NotEnded;
-                return n;
+                return s.release();
             }
             MetaEvent ev;
             switch (e->end_reason()) {
@@ -217,8 +219,10 @@ namespace Gecode::Search::Seq {
             return;
         if ((last != nullptr) && !Search::better(b, *last, "RBS::constrain"))
             return;
+        // Clone first, so that last stays valid if cloning throws
+        Space* c = b.clone();
         delete last;
-        last = b.clone();
+        last = c;
         hub->constrain(b);
         e->constrain(b);
     }
