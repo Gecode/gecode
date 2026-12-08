@@ -159,6 +159,7 @@ namespace Gecode::Search {
         Statistics start;
         HubContext hc = MetaContextAccess::hub(MetaEngine::Portfolio, MetaEvent::Start, MetaDecision::Restart, 0UL, 0U,
                                                n, nullptr, start, NoGoods::eng);
+        hub->invalidate_branchers();
         hub->hub(hc);
         if (hub->status(stat) == SS_FAILED) {
             stat.fail++;
@@ -182,6 +183,7 @@ namespace Gecode::Search {
         Statistics start;
         SpokeContext sc =
             MetaContextAccess::spoke(MetaEngine::Portfolio, MetaEvent::Start, 0UL, i, n, nullptr, start, NoGoods::eng);
+        s.invalidate_branchers();
         s.spoke(sc);
         s.random_split(sc);
         if (hub_branchers && !s.failed() && (BrancherGroup::all.size(s) == 0U))

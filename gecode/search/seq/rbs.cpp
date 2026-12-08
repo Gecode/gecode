@@ -99,6 +99,7 @@ namespace Gecode::Search::Seq {
         NoGoods& ng = hub_nogoods();
         HubContext hc = MetaContextAccess::hub(MetaEngine::Restart, ev, default_decision(ev, coverage), episode, 0U, 1U,
                                                last, episode_stat, ng);
+        hub->invalidate_branchers();
         hub->hub(hc);
         stop->nogood(ng.ng());
         MetaDecision d = hc.decision();

@@ -845,6 +845,44 @@ namespace Test::Search {
             s.commit(*ch, 0);
             return s.status() == SS_SOLVED;
         }
+        /// A choice computed under one restriction is not reused under another.
+        static bool
+        restricted_replay() {
+            CompletionSpace tight(true, false);
+            if (tight.status() != SS_BRANCH)
+                return false;
+            std::unique_ptr<CompletionSpace> loose(tight.clone());
+            loose->invalidate_branchers();
+            Gecode::Search::Statistics stat;
+            Gecode::Search::Options o;
+            if (loose->status() != SS_BRANCH || !loose->prepare(stat, o))
+                return false;
+            std::unique_ptr<const Choice> found(loose->choice());
+            // Both spaces are invalidated once, but only this one is restricted.
+            tight.invalidate_branchers();
+            tight.constrain(tight);
+            if (tight.status() != SS_BRANCH)
+                return false;
+            tight.commit(*found, 0);
+            if (tight.status() != SS_BRANCH || !tight.prepare(stat, o))
+                return false;
+            std::unique_ptr<const Choice> failed(tight.choice());
+            tight.commit(*failed, 0);
+            return tight.status() == SS_FAILED;
+        }
+        /// Nested search leaves the worker control to the outer engine.
+        static bool
+        worker_control(unsigned int threads) {
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.threads = threads;
+            o.worker_control = Gecode::Search::WorkerControl(threads);
+            Gecode::DFS<CompletionSpace> dfs(new CompletionSpace(true, true), o);
+            unsigned int found = 0;
+            while (std::unique_ptr<CompletionSpace> s{dfs.next()})
+                found++;
+            return (found == 1) && (dfs.end_reason() == Gecode::Search::EndReason::Exhausted);
+        }
         /// Branchers posted on commit are reached and revalidate completion.
         static bool
         commit_posting() {
@@ -1002,7 +1040,7 @@ namespace Test::Search {
         CompletionReplay() : CompletionNative("Replay") {}
         bool
         run() override {
-            return replay() && rewrite();
+            return replay() && rewrite() && restricted_replay();
         }
     } completion_replay;
 
@@ -1032,6 +1070,15 @@ namespace Test::Search {
             return meta();
         }
     } completion_meta;
+
+    class CompletionWorkerControl : public CompletionNative {
+    public:
+        CompletionWorkerControl() : CompletionNative("WorkerControl") {}
+        bool
+        run() override {
+            return worker_control(1) && worker_control(2);
+        }
+    } completion_worker_control;
 
     /**
      * \brief Tracer checking node ids and edges

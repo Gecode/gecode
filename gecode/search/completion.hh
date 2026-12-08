@@ -33,6 +33,7 @@
 #define GECODE_SEARCH_COMPLETION_HH
 
 #include <gecode/search.hh>
+#include <atomic>
 #include <memory>
 
 namespace Gecode::Search {
@@ -43,7 +44,9 @@ namespace Gecode::Search {
      * A subclass implements trial(), which returns a clone with ordinary
      * branching, and status(), which reads done and suppressed. The nested
      * search runs in Brancher::prepare under the caller's stop object, and
-     * restarts after Space::invalidate_branchers.
+     * restarts after Space::invalidate_branchers. Each invalidation gives a
+     * fresh revision, so a choice replayed under another restriction than the
+     * one it was computed under prepares again.
      */
     class Completion : public Brancher {
         struct Pending : Stop {
@@ -84,7 +87,14 @@ namespace Gecode::Search {
         };
         Pending* pending;
         enum class Result { Unset, Found, Exhausted } result;
-        unsigned int revision;
+        unsigned long long revision;
+
+        /// Return a revision that no earlier invalidation has produced.
+        static unsigned long long
+        fresh_revision() {
+            static std::atomic<unsigned long long> last{0};
+            return last.fetch_add(1, std::memory_order_relaxed) + 1;
+        }
 
     protected:
         bool done;
@@ -105,8 +115,8 @@ namespace Gecode::Search {
         class CompletionChoice : public Choice {
         public:
             bool fail;
-            unsigned int revision;
-            CompletionChoice(const Brancher& b, bool f, unsigned int r) : Choice(b, 1), fail(f), revision(r) {}
+            unsigned long long revision;
+            CompletionChoice(const Brancher& b, bool f, unsigned long long r) : Choice(b, 1), fail(f), revision(r) {}
             size_t
             size() const {
                 return sizeof(*this);
@@ -115,7 +125,8 @@ namespace Gecode::Search {
             archive(Archive& e) const override {
                 Choice::archive(e);
                 e.put(fail);
-                e.put(revision);
+                e.put(static_cast<unsigned int>(revision >> 32));
+                e.put(static_cast<unsigned int>(revision));
             }
         };
 
@@ -130,7 +141,7 @@ namespace Gecode::Search {
             pending = nullptr;
             result = Result::Unset;
             done = false;
-            revision++;
+            revision = fresh_revision();
         }
         bool
         prepare(Space& home, Statistics& stat, const Options& options) override {
@@ -149,6 +160,8 @@ namespace Gecode::Search {
                     o.threads = 1;
                     o.stop = pending;
                     o.tracer = nullptr;
+                    // A worker control attaches to one engine only, the outer one.
+                    o.worker_control = WorkerControl();
                     // Suppression belongs only to this trial clone, never to its source.
                     suppressed = true;
                     std::unique_ptr<Space> root;
@@ -192,9 +205,9 @@ namespace Gecode::Search {
         const Choice*
         choice(const Space&, Archive& e) override {
             bool fail;
-            unsigned int r;
-            e >> fail >> r;
-            return new CompletionChoice(*this, fail, r);
+            unsigned int high, low;
+            e >> fail >> high >> low;
+            return new CompletionChoice(*this, fail, (static_cast<unsigned long long>(high) << 32) | low);
         }
         ExecStatus
         commit(Space&, const Choice& c, unsigned int) override {
