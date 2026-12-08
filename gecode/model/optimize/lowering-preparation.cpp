@@ -121,12 +121,34 @@ namespace Gecode::ModelDetail {
             }
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        /// Take the value and weight arrays of the set weights that
+        /// operations of \a s post from \a cache.
+        void
+        prepare_weight_arrays(const Store& s, PayloadCache& cache, SequenceSet<std::uint32_t>& numbers,
+                              LoweringPayloads& payloads) {
+            const SetModule& m = *s.sets;
+            payloads.weight_value_payloads.assign(m.records.size(), LoweringPayloads::no_payload);
+            payloads.weight_payloads.assign(m.records.size(), LoweringPayloads::no_payload);
+            const BitPool posted = posted_records(s, OperationKind::Set, m.records.size());
+            for (std::uint32_t i = 0; i < m.records.size(); i++) {
+                const SetRecord& r = m.records[i];
+                if (!posted[i] || r.opcode != SetOpcode::Weights)
+                    continue;
+                payloads.weight_value_payloads[i] =
+                    local_payload(numbers, payloads.arrays, cache.array(m.values.data() + r.control, r.auxiliary));
+                payloads.weight_payloads[i] =
+                    local_payload(numbers, payloads.arrays, cache.array(m.weights.data() + r.control, r.auxiliary));
+            }
+        }
+#endif
+
     } // namespace
 
     /**
      * Take the tuple set of every posted table with tuple rows, the DFA of
      * every posted automaton and the array of every posted constant element
-     * from the payload cache of \a s, which its copies share. Roots then
+     * or set weights from the payload cache of \a s, which its copies share. Roots then
      * post the same handles, and records with equal contents share one.
      * Records that no operation posts get no payload.
      */
@@ -135,7 +157,12 @@ namespace Gecode::ModelDetail {
         const bool tables = s.lookups && !s.lookups->tables.empty();
         const bool automata = s.automata && !s.automata->records.empty();
         const bool elements = s.lookups && !s.lookups->element_constants.empty();
-        if (!tables && !automata && !elements)
+#ifdef GECODE_HAS_SET_VARS
+        const bool weights = s.sets && !s.sets->records.empty();
+#else
+        const bool weights = false;
+#endif
+        if (!tables && !automata && !elements && !weights)
             return nullptr;
         assert(s.payload_cache);
         PayloadCache& cache = *s.payload_cache;
@@ -151,6 +178,10 @@ namespace Gecode::ModelDetail {
             prepare_element_records(s, OperationKind::Element2D, s.lookups->elements2d, cache, arrays, *payloads,
                                     payloads->element2d_payloads);
         }
+#ifdef GECODE_HAS_SET_VARS
+        if (weights)
+            prepare_weight_arrays(s, cache, arrays, *payloads);
+#endif
         return payloads;
     }
 

@@ -57,6 +57,7 @@ namespace Gecode::ModelDetail {
         PassReificationLegalization,
         PassBool2IntToChannel,
         PassIntegerArithmeticLegalization,
+        PassSetGlobalLegalization,
         PassCountGlobalLegalization,
         PassCountMatchesLegalization,
         PassNetworkFlowLegalization,

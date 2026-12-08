@@ -325,6 +325,142 @@ namespace Gecode {
         IntegerDomain  ///< Domain constraint on integer variables
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /**
+     * The constraint of a ModelSetConstraintRecord.
+     *
+     * - Relation: set left() set_relation() set right().
+     * - Member: integer left() set_relation() set right(), where left()
+     *   stands for the singleton {left()}.
+     * - Cardinality, Minimum and Maximum: integer right() is the
+     *   cardinality, least or greatest element of set left().
+     * - Algebra: set result() is left() set_operation() right(), or their
+     *   symmetric difference when symmetric_difference().
+     * - Weights: integer right() is the sum of the weights of the elements
+     *   of set left(), read through ModelSetConstraint.
+     * - Singleton: set left() is {right()} for integer right().
+     * - Domain: set left() set_relation() the constant domain.
+     * - Mixed: every element of set left() int_relation() integer right().
+     * - ConvexHull: set right() is the convex hull of set left().
+     * - Ite: set result() is left() when Boolean condition() holds and
+     *   right() otherwise.
+     *
+     * Relation, Member, Cardinality, Minimum, Maximum, Domain and Mixed may
+     * be reified.
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelSetOpcode : unsigned char {
+        Relation,
+        Member,
+        Cardinality,
+        Algebra,
+        Weights,
+        Singleton,
+        Minimum,
+        Maximum,
+        Domain,
+        Mixed,
+        ConvexHull,
+        Ite
+    };
+
+    /**
+     * The constraint of a ModelSetGlobalRecord, an early form that
+     * set-global-legalization rewrites.
+     *
+     * PairwiseDistinct, PairwiseEqual and PairwiseDisjoint relate all sets.
+     * Count is count over the sets, Gcc and GccBounds are
+     * global_cardinality with count variables and with occurrence bounds,
+     * and SumPred is sum_pred.
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelSetGlobalKind : unsigned char {
+        PairwiseDistinct,
+        PairwiseEqual,
+        PairwiseDisjoint,
+        Count,
+        Gcc,
+        GccBounds,
+        SumPred
+    };
+
+    /**
+     * The constraint of a ModelSetArrayRecord over its sets x.
+     *
+     * - Member: set selector() equals one of x.
+     * - Precede: precede(x, a(), b()).
+     * - ElementVar and ElementConst: set result() is the entry of x, or of
+     *   the constant sets, at integer selector() minus offset(). A matrix()
+     *   element is row-major, width() by height(), with the row at integer
+     *   row_selector() minus offset2().
+     * - SelectVar and SelectConst: set result() is the operation() of the
+     *   entries of x, or of the constant sets, at the elements of set
+     *   selector() minus offset(), within the universe.
+     * - Union and Intersect: set result() is the union, disjoint union when
+     *   operation() is SOT_DISJOINT_UNION, or intersection of x.
+     * - Convex: the one set of x is convex.
+     * - Sequence and SequenceUnion: sequence(x), the latter with union set
+     *   selector().
+     * - AtmostOne: each set of x has a() elements and any two share at most
+     *   one.
+     *
+     * Member and Precede may be optional(), when only the present sets of
+     * x take part.
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelSetArrayKind : unsigned char {
+        Member,
+        Precede,
+        ElementVar,
+        ElementConst,
+        SelectVar,
+        SelectConst,
+        Union,
+        Intersect,
+        Convex,
+        Sequence,
+        SequenceUnion,
+        AtmostOne
+    };
+
+    /**
+     * The channel of a ModelSetChannelRecord between its first and second
+     * arrays x and y.
+     *
+     * - Sorted: the integers x are the sorted elements of set selector().
+     * - IntSet: integer x[i] is j exactly when set y[j] holds i.
+     * - SetInverse: set x[i] holds j exactly when set y[j] holds i.
+     * - BoolSet: Boolean x[i] holds exactly when set selector() holds i.
+     * - Range: set result() is range(x, selector()).
+     * - Roots: set selector() holds the positions of the integers x[i]
+     *   that set result() holds.
+     *
+     * Index i of x counts from first_offset() and index j of y from
+     * second_offset().
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelSetChannelKind : unsigned char { Sorted, IntSet, SetInverse, BoolSet, Range, Roots };
+
+    /**
+     * How a Roots record treats integers above the largest value result()
+     * can hold. Native, from roots(Model&, ...), restricts the integers to
+     * 0..max(lub(result())) as MiniModel roots does. Exact, from
+     * gecode_roots(Model&, ...), keeps such integers outside result() as
+     * MiniZinc roots does.
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelRootsSizing : unsigned char { Native, Exact };
+
+    /**
+     * How a ModelSetExpressionRecord uses its expressions: Materialize makes
+     * result() equal to the left expression, Relation posts the left
+     * expression relation() the right one, and Reify reifies that relation by
+     * reification().
+     * \ingroup TaskModelModelSetRecords
+     */
+    enum class ModelSetExpressionUse : unsigned char { Materialize, Relation, Reify };
+#endif
+
 } // namespace Gecode
 
 #endif

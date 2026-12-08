@@ -101,6 +101,13 @@ namespace Test::ModelSupport {
         retained_bools(const ModelSpace& space) {
             return family_variables<BoolFamily>(space);
         }
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the set variables that \a space keeps
+        static const SetVarArray&
+        retained_sets(const ModelSpace& space) {
+            return family_variables<SetFamily>(space);
+        }
+#endif
     };
 
     /// Return \a holds, logging \a description to olog when it does not hold

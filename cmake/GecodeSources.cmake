@@ -276,6 +276,16 @@ set(GECODE_MODEL_SOURCES
   gecode/model/runtime.cpp
 )
 
+# Model posting for the set component; CMakeLists.txt appends these to
+# GECODE_MODEL_SOURCES when the component is enabled.
+set(GECODE_MODEL_SET_SOURCES
+  gecode/model/legalize-set.cpp
+  gecode/model/lower-set.cpp
+  gecode/model/set.cpp
+  gecode/model/set-branch.cpp
+  gecode/model/set-expr.cpp
+)
+
 # Installed and documented Model headers. Every other header under
 # gecode/model is internal and is neither installed nor documented.
 set(GECODE_MODEL_PUBLIC_HEADERS
@@ -284,6 +294,7 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/exception.hpp
   gecode/model/int.hh
   gecode/model/runtime.hh
+  gecode/model/set.hh
 )
 
 set(GECODE_DRIVER_SOURCES
@@ -528,12 +539,17 @@ set(GECODE_TEST_SOURCES
   test/model/compile-expression.cpp
   test/model/compile-legalize.cpp
   test/model/compile-random.cpp
+  test/model/distance.cpp
+  test/model/integer-factor.cpp
+  test/model/integer-ite.cpp
+  test/model/legalize-emitter.cpp
   test/model/open-var-list.cpp
   test/model/output.cpp
   test/model/posting.cpp
   test/model/posting-global.cpp
   test/model/posting-int.cpp
   test/model/posting-scheduling.cpp
+  test/model/posting-set.cpp
   test/model/runtime.cpp
   test/model/semantic-arithmetic.cpp
   test/model/semantic-bool.cpp
@@ -541,7 +557,9 @@ set(GECODE_TEST_SOURCES
   test/model/semantic-graph.cpp
   test/model/semantic-int.cpp
   test/model/semantic-scheduling.cpp
+  test/model/semantic-set.cpp
   test/model/semantic.cpp
+  test/model/trace.cpp
   test/nogoods.cpp
   test/region.cpp
   test/random.cpp
