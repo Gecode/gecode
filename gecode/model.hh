@@ -36,6 +36,7 @@
 #include <gecode/model/set.hh>
 #include <gecode/model/float.hh>
 #include <gecode/model/runtime.hh>
+#include <gecode/model/solve.hh>
 
 #endif
 
