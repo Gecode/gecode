@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Run the examples that read instance files on tiny files, so that their
-# embedded reader specs are parsed and used.
+# embedded reader specs are parsed and used. Then run every example once to
+# its first solution.
 set -euo pipefail
 
-bin_dir="${1:?usage: instance-example-smoke.sh <bin-dir>}"
+bin_dir="${1:?usage: example-smoke.sh <bin-dir>}"
+examples_list="$(dirname "$0")/../../examples/CMakeLists.txt"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -115,3 +117,55 @@ columns
 1
 EOF
 expect "solutions: *1" "$bin_dir/nonogram" "$work_dir/nonogram.non"
+
+# Strict option parsing rejects unknown options and checks the model options
+expect_error 'Unrecognised argument "-typo"' "$bin_dir/money" -typo
+expect_error 'Unrecognised argument "-typo"' "$bin_dir/efpa" -typo
+expect_error 'Unrecognised argument "-typo"' "$bin_dir/colored-matrix" -typo
+expect_error "Invalid model compilation options" "$bin_dir/open-route" -model-disable-passes bogus
+
+# Colors labelled from 1: no slab holds all three, so two slabs are needed
+cat > "$work_dir/steel-mill.txt" <<'EOF'
+1 10
+3
+3
+3 1
+3 2
+3 3
+EOF
+expect "Total cost=11" "$bin_dir/steel-mill" -solutions 0 "$work_dir/steel-mill.txt" 3
+
+# Five clues of one value cannot fit a 4x4 grid
+cat > "$work_dir/sudoku-clues.txt" <<'EOF'
+# size=4 box=2x2
+11..
+11..
+1...
+....
+EOF
+expect "solutions: *0" "$bin_dir/sudoku-advanced" "$work_dir/sudoku-clues.txt"
+# The set models need set variables
+if [[ -x "$bin_dir/crew" ]]; then
+  expect "solutions: *0" "$bin_dir/sudoku-advanced" -model set "$work_dir/sudoku-clues.txt"
+  expect "solutions: *0" "$bin_dir/sudoku-advanced" -model mixed "$work_dir/sudoku-clues.txt"
+fi
+
+# Each example solves its default instance, or a quick size where the
+# default is slow. sat and job-shop need instance files and ran above.
+first_solution() {
+  local name="$1"
+  shift
+  # Configurations without set or float variables skip some examples
+  [[ -x "$bin_dir/$name" ]] || return 0
+  expect "solutions: *[1-9]" "$bin_dir/$name" -solutions 1 "$@"
+}
+
+for source in $(sed -n '/^set(GECODE_EXAMPLE_SOURCES/,/)/p' "$examples_list" | grep -o '[a-z0-9-]*\.cpp'); do
+  name="${source%.cpp}"
+  case "$name" in
+    sat | job-shop) ;;
+    black-hole) first_solution "$name" 3 ;;
+    magic-square) first_solution "$name" 5 ;;
+    *) first_solution "$name" ;;
+  esac
+done

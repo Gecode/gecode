@@ -76,6 +76,55 @@ jobs:
         GECODE_TEST_BLACKBOX_LOG="$build/gecode-test-blackbox" \
           "$build/bin/gecode-test" -tag standard -threads 0
 
+  # Model guards the set and float families independently. This checks each
+  # family alone, and the Model and FlatZinc suites under ASan and UBSan.
+  model-variants:
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc-14
+      CXX: g++-14
+
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+    - name: Install build deps
+      shell: bash
+      run: |
+        # The runner's packages.microsoft.com source has failed apt-get update with 403; no job needs it.
+        sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        # Ubuntu mirrors have answered 503 for minutes; apt backs off between retries.
+        echo 'Acquire::Retries "10";' | sudo tee /etc/apt/apt.conf.d/80-retries
+        sudo apt-get update
+        sudo apt-get install -y g++-14 libgmp-dev ninja-build
+
+    # FlatZinc needs every variable type, so these builds leave it out.
+    - name: Model checks with only set or only float variables
+      shell: bash
+      run: |
+        set -euxo pipefail
+        for family in set float; do
+          build="$GITHUB_WORKSPACE/build-$family-only"
+          set_vars=OFF
+          float_vars=OFF
+          if [ "$family" = set ]; then set_vars=ON; else float_vars=ON; fi
+          cmake -S "$GITHUB_WORKSPACE" -B "$build" -G Ninja "-DCMAKE_BUILD_TYPE=$BUILD_TYPE" \
+            -DGECODE_ENABLE_SET_VARS=$set_vars -DGECODE_ENABLE_FLOAT_VARS=$float_vars \
+            -DGECODE_ENABLE_FLATZINC=OFF -DGECODE_ENABLE_EXAMPLES=OFF -DGECODE_ENABLE_MPFR=OFF
+          cmake --build "$build" --target gecode-test
+          "$build/bin/gecode-test" -threads 0 -test '^Model::'
+        done
+
+    - name: Model and FlatZinc checks under ASan and UBSan
+      shell: bash
+      run: |
+        set -euxo pipefail
+        build="$GITHUB_WORKSPACE/build-sanitizers"
+        cmake -S "$GITHUB_WORKSPACE" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+          -DGECODE_SANITIZER=address-undefined -DGECODE_ENABLE_EXAMPLES=OFF -DGECODE_ENABLE_MPFR=OFF
+        cmake --build "$build" --target gecode-test
+        "$build/bin/gecode-test" -threads 0 -test '^Model::'
+        "$build/bin/gecode-test" -threads 0 -test '^FlatZinc::'
+
   # CI lints only the changed sources. This lints every source in the
   # check-extended configuration.
   lint-full:
@@ -115,7 +164,6 @@ jobs:
         -DGECODE_ENABLE_QT=ON -DGECODE_ENABLE_GIST=ON -DGECODE_ENABLE_MPFR=ON
         -DGECODE_ENABLE_EXAMPLES=ON -DGECODE_REGENERATE_VARIMP=ON
 
-    # clang-tidy parses sources, so only the generated headers are built.
     # clang-tidy parses sources, so only generated files are built: the
     # variable headers and the moc file that a FlatZinc test plugin includes.
     - name: Generate variable headers and moc files
