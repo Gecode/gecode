@@ -36,6 +36,7 @@
 #include <gecode/model.hh>
 #include <gecode/model/records/element.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/driver.hh>
 #include <gecode/minimodel.hh>
 #include <gecode/driver.hh>
 
@@ -3071,6 +3072,73 @@ namespace Test::Model { namespace {
         }
     };
 
+    /// Three distinct integers whose sum is minimized.
+    void
+    post_solution_objective(Gecode::Model& model, const Gecode::Model::IntRefArray& x, const IntSolutionValues& sv) {
+        distinct(model, x);
+        branch(model, x, INT_VAR_NONE(), INT_VAL_SOLUTION(sv, INT_VAL_MAX()));
+        minimize(model, x[0] + x[1] + x[2]);
+    }
+
+    /// The native posting of post_solution_objective, storing each restart
+    /// solution in its handle.
+    class NativeSolutionScript : public IntMinimizeSpace {
+    public:
+        IntVarArray x;
+        IntVar c;
+        IntSolutionValues sv;
+        explicit NativeSolutionScript(const IntSolutionValues& sv0) : x(*this, 3, 0, 4), c(*this, 0, 12), sv(sv0) {
+            distinct(*this, x);
+            branch(*this, x, INT_VAR_NONE(), INT_VAL_SOLUTION(sv, INT_VAL_MAX()));
+            linear(*this, x, IRT_EQ, c);
+        }
+        NativeSolutionScript(NativeSolutionScript& s) : IntMinimizeSpace(s), sv(s.sv) {
+            x.update(*this, s.x);
+            c.update(*this, s.c);
+        }
+        Space*
+        copy() override {
+            return new NativeSolutionScript(*this);
+        }
+        IntVar
+        cost() const override {
+            return c;
+        }
+        void
+        hub(HubContext& hc) override {
+            if (hc.engine() == MetaEngine::Restart && hc.event() == MetaEvent::Solution)
+                sv.update(down_cast<const NativeSolutionScript&>(*hc.last()).x);
+            IntMinimizeSpace::hub(hc);
+        }
+    };
+
+    /// A Model script that stores each restart solution in its handle.
+    class ModelSolutionScript : public ModelScript {
+        IntSolutionValues sv;
+        Gecode::Model::IntRefArray x;
+
+    public:
+        ModelSolutionScript(const Gecode::Options& options, const CompiledModel& model, IntSolutionValues sv0,
+                            Gecode::Model::IntRefArray x0)
+            : ModelScript(options, model), sv(std::move(sv0)), x(x0) {}
+        ModelSolutionScript(ModelSolutionScript& s) = default;
+        Space*
+        copy() override {
+            return new ModelSolutionScript(*this);
+        }
+        void
+        hub(HubContext& hc) override {
+            if (hc.engine() == MetaEngine::Restart && hc.event() == MetaEvent::Solution)
+                sv.update(down_cast<const ModelSolutionScript&>(*hc.last()).var(x));
+            ModelScript::hub(hc);
+        }
+        /// Return the values of the integers
+        std::string
+        text() const {
+            return model_text(*this, x);
+        }
+    };
+
     /**
      * Last-conflict variable selection and solution-guided value selection
      * search as their native posting does, keep the positions of the
@@ -3259,6 +3327,33 @@ namespace Test::Model { namespace {
                          "a later root follows the updated values");
         }
 
+        /// A script storing each restart solution searches as natively.
+        static bool
+        restart_hub() {
+            const IntSolutionValues native_values(3);
+            NativeSolutionScript native(native_values);
+            Search::Options native_options;
+            native_options.cutoff = Search::Cutoff::constant(2);
+            RBS<NativeSolutionScript, BAB> native_search(&native, native_options);
+            const IntSolutionValues model_values(3);
+            Gecode::Model model;
+            const auto x = model.int_vars(3, 0, 4);
+            post_solution_objective(model, x, model_values);
+            Gecode::Options options("ModelLastConflictSolutionHub");
+            ModelSolutionScript script(options, model.compile(ModelCompileLevel::Direct), model_values, x);
+            Search::Options model_options;
+            model_options.cutoff = Search::Cutoff::constant(2);
+            RBS<ModelSolutionScript, BAB> model_search(&script, model_options);
+            while (true) {
+                std::unique_ptr<NativeSolutionScript> expected(native_search.next());
+                std::unique_ptr<ModelSolutionScript> actual(model_search.next());
+                if (!expected || !actual)
+                    return check(!expected && !actual, "both restart searches end together");
+                if (native_text(expected->x) != actual->text())
+                    return check(false, "restart solutions follow the native sequence");
+            }
+        }
+
         /// Symmetry breaking accepts solution-guided selection, as natively.
         static bool
         symmetries() {
@@ -3402,7 +3497,7 @@ namespace Test::Model { namespace {
         bool
         run() override {
             if (!int_selectors() || !bool_selectors() || !declared_merit() || !positions() ||
-                !last_conflict_optimizes() || !shared_handle() || !symmetries() || !rejects())
+                !last_conflict_optimizes() || !shared_handle() || !restart_hub() || !symmetries() || !rejects())
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             if (!set_selectors() || !set_rejects())

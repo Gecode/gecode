@@ -160,6 +160,16 @@ without the driver and return ModelSolution values that read variables by
 handle and stay valid after the search.
 
 [ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add ModelScript, which runs a Model through the Script driver, and
+ModelDriverOptions, which add the options -model-optimization,
+-model-enable-passes, -model-disable-passes,
+-model-distinct-clique-min-size, -model-print and -model-dump-pass.
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major
