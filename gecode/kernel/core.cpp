@@ -133,7 +133,12 @@ namespace Gecode {
             pc.p.queue[i].init();
         pc.p.bid_sc = (reserved_bid + 1) << sc_bits;
         pc.p.n_sub = 0;
+        pc.p.current = nullptr;
         pc.p.vti.other();
+        pc.p.post_depth = 0;
+        pc.p.post_non_failing = false;
+        pc.p.post_failed = false;
+        pc.p.non_failing_used = false;
     }
 
     void
@@ -250,22 +255,70 @@ namespace Gecode {
         return nullptr;
     }
 
+    ExecStatus
+    Space::non_failing_advise(Propagator& p, Advisor& a, const Delta& d) {
+        if ((&p == pc.p.current) || p.disabled() || !p.gpi().non_failing())
+            return p.advise(*this, a, d);
+        // A dormant non-failing owner is presented as disabled
+        p.gpi_disabled = Support::fmark(p.gpi_disabled);
+        ExecStatus es = p.advise(*this, a, d);
+        p.gpi_disabled = Support::clear_pointer_tag_bits(p.gpi_disabled);
+        if (es == ES_FIX)
+            p.reschedule(*this);
+        return es;
+    }
+
+    bool
+    Space::advisor_failed(Propagator& p) {
+        // Not a direct failure of the running propagator
+        if (&p != pc.p.current) {
+            fail();
+            return false;
+        }
+        return non_failing_failure();
+    }
+
+    bool
+    Space::non_failing_failure() const {
+        if (failed())
+            return false;
+        // The outermost posting transaction decides for the tells of its posts
+        if (pc.p.post_depth != 0)
+            return pc.p.post_non_failing;
+        return (pc.p.current != nullptr) && pc.p.current->gpi().non_failing();
+    }
+
     void
     Space::post(const PostInfo& pi) {
-        assert(pc.p.bid_sc & sc_trace);
-        TraceRecorder* tr = find_trace_recorder();
-        if ((tr != nullptr) && (tr->events() & TE_POST)) {
-            GECODE_ASSUME(ssd.data().gpi.pid() >= pi.pid);
-            unsigned int n = ssd.data().gpi.pid() - pi.pid;
-            PostTraceInfo::Status s;
-            if (failed())
-                s = PostTraceInfo::FAILED;
-            else if (n == 0)
-                s = PostTraceInfo::SUBSUMED;
-            else
-                s = PostTraceInfo::POSTED;
-            PostTraceInfo pti(pi.pg, s, n);
-            tr->tracer()._post(*this, pti);
+        bool locally_failed = pc.p.post_failed;
+        // The number of ids allocated since the post started, counted modulo wrap-around
+        unsigned int n = ssd.data().gpi.pid() - pi.pid;
+        if (locally_failed && !failed() && (n != 0U)) {
+            Propagators ps(*this);
+            while (ps()) {
+                Propagator& p = ps.propagator();
+                ++ps;
+                // Only propagators created by the post have an id in [pi.pid, pi.pid + n)
+                if ((p.id() - pi.pid) < n)
+                    kill(p);
+            }
+        }
+        pc.p.post_non_failing = false;
+        pc.p.post_failed = false;
+
+        if (pc.p.bid_sc & sc_trace) {
+            TraceRecorder* tr = find_trace_recorder();
+            if ((tr != nullptr) && (tr->events() & TE_POST)) {
+                PostTraceInfo::Status s;
+                if (failed() || locally_failed)
+                    s = PostTraceInfo::FAILED;
+                else if (n == 0)
+                    s = PostTraceInfo::SUBSUMED;
+                else
+                    s = PostTraceInfo::POSTED;
+                PostTraceInfo pti(pi.pg, s, n);
+                tr->tracer()._post(*this, pti);
+            }
         }
     }
 
@@ -274,16 +327,17 @@ namespace Gecode {
         // Check whether space is failed
         if (failed())
             return SS_FAILED;
-        assert(pc.p.active <= &pc.p.queue[std::to_underlying(PropCost::AC_MAX) + 1]);
+        assert(pc.p.active <= &pc.p.queue[std::to_underlying(PropCost::AC_MAX)]);
         Propagator* p;
         // Check whether space is stable but not failed
         if (pc.p.active >= &pc.p.queue[0]) {
             ModEventDelta med_o;
+            ExecStatus es;
             if ((pc.p.bid_sc & ((1 << sc_bits) - 1)) == 0) {
                 // No support for disabled propagators and tracing
-                // Check whether space is stable but not failed
-                goto f_unstable;
+                goto f_next;
             f_execute:
+                // Execute an ordinary propagator
                 stat.propagate++;
                 // Keep old modification event delta
                 med_o = p->u.med;
@@ -296,9 +350,9 @@ namespace Gecode {
                     // Find next, if possible
                     if (p->u.med != 0) {
                     f_unstable:
-                        // There is at least one propagator in a queue
+                        // There is at least one propagator in an ordinary queue
                         do {
-                            assert(pc.p.active >= &pc.p.queue[0]);
+                            assert(pc.p.active > &pc.p.queue[1]);
                             // First propagator or link back to queue
                             ActorLink* fst = pc.p.active->next();
                             if (pc.p.active != fst) {
@@ -317,7 +371,7 @@ namespace Gecode {
                     p->unlink();
                     pl.head(p);
                 f_stable_or_unstable:
-                    // There might be a propagator in the queue
+                    // There might be a propagator in an ordinary queue, or a recorder in queue 0
                     do {
                         assert(pc.p.active >= &pc.p.queue[0]);
                         // First propagator or link back to queue
@@ -326,8 +380,23 @@ namespace Gecode {
                             p = Propagator::cast(fst);
                             goto f_execute;
                         }
-                    } while (--pc.p.active >= &pc.p.queue[0]);
-                    assert(pc.p.active < &pc.p.queue[0]);
+                    } while (--pc.p.active > &pc.p.queue[1]);
+                f_non_failing:
+                    // After the last recorder in queue 0 the space is stable
+                    if (pc.p.active < &pc.p.queue[1])
+                        goto f_stable;
+                    // Non-failing propagators run after ordinary ones and before recorders
+                    assert(pc.p.active == &pc.p.queue[1]);
+                    if (pc.p.active != pc.p.active->next()) {
+                        p = Propagator::cast(pc.p.active->next());
+                        goto f_execute_non_failing;
+                    }
+                    pc.p.active--;
+                    if (pc.p.active != pc.p.active->next()) {
+                        p = Propagator::cast(pc.p.active->next());
+                        goto f_execute;
+                    }
+                    pc.p.active--;
                     goto f_stable;
                 case ES_SUBSUMED_:
                     p->unlink();
@@ -341,6 +410,46 @@ namespace Gecode {
                 default:
                     GECODE_NEVER;
                 }
+            f_execute_non_failing:
+                // Execute a non-failing propagator, recorded for advisors
+                stat.propagate++;
+                med_o = p->u.med;
+                p->u.med = 0;
+                pc.p.current = p;
+                es = p->propagate(*this, med_o);
+                pc.p.current = nullptr;
+                switch (es) {
+                case ES_FAILED:
+                    if (failed())
+                        goto failed;
+                    // A direct failure retires the propagator
+                    p->u.size = p->dispose(*this);
+                    [[fallthrough]];
+                case ES_SUBSUMED_:
+                    p->unlink();
+                    rfree(p, p->u.size);
+                    break;
+                case ES_NOFIX:
+                    if (p->u.med != 0)
+                        break;
+                    [[fallthrough]];
+                case ES_FIX:
+                    p->u.med = 0;
+                    p->unlink();
+                    pl.head(p);
+                    break;
+                case ES_PARTIAL_:
+                    assert(p->u.med != 0);
+                    enqueue(p);
+                    break;
+                default:
+                    GECODE_NEVER;
+                }
+            f_next:
+                // Ordinary propagators run before non-failing ones
+                if (pc.p.active == &pc.p.queue[1])
+                    goto f_non_failing;
+                goto f_stable_or_unstable;
             f_stable:;
             } else if ((pc.p.bid_sc & ((1 << sc_bits) - 1)) == sc_disabled) {
                 // Support for disabled propagators
@@ -353,8 +462,15 @@ namespace Gecode {
                 med_o = p->u.med;
                 // Clear med but leave propagator in queue
                 p->u.med = 0;
-                switch (p->propagate(*this, med_o)) {
+                pc.p.current = p;
+                es = p->propagate(*this, med_o);
+                pc.p.current = nullptr;
+                switch (es) {
                 case ES_FAILED:
+                    if (p->gpi().non_failing() && !failed()) {
+                        p->u.size = p->dispose(*this);
+                        goto d_subsumed;
+                    }
                     goto failed;
                 case ES_NOFIX:
                     // Find next, if possible
@@ -395,6 +511,7 @@ namespace Gecode {
                     assert(pc.p.active < &pc.p.queue[0]);
                     goto d_stable;
                 case ES_SUBSUMED_:
+                d_subsumed:
                     p->unlink();
                     rfree(p, p->u.size);
                     goto d_stable_or_unstable;
@@ -431,8 +548,16 @@ namespace Gecode {
                 med_o = p->u.med;
                 // Clear med but leave propagator in queue
                 p->u.med = 0;
-                switch (p->propagate(*this, med_o)) {
+                pc.p.current = p;
+                es = p->propagate(*this, med_o);
+                pc.p.current = nullptr;
+                switch (es) {
                 case ES_FAILED:
+                    if (p->gpi().non_failing() && !failed()) {
+                        p->u.size = p->dispose(*this);
+                        GECODE_STATUS_TRACE(nullptr, SUBSUMED);
+                        goto t_subsumed;
+                    }
                     GECODE_STATUS_TRACE(p, FAILED);
                     goto failed;
                 case ES_NOFIX:
@@ -477,6 +602,7 @@ namespace Gecode {
                     goto t_stable;
                 case ES_SUBSUMED_:
                     GECODE_STATUS_TRACE(nullptr, SUBSUMED);
+                t_subsumed:
                     p->unlink();
                     rfree(p, p->u.size);
                     goto t_stable_or_unstable;
@@ -897,6 +1023,11 @@ namespace Gecode {
         // Copy propagation only data
         c->pc.p.n_sub = pc.p.n_sub;
         c->pc.p.bid_sc = pc.p.bid_sc;
+        c->pc.p.current = nullptr;
+        c->pc.p.post_depth = 0;
+        c->pc.p.post_non_failing = false;
+        c->pc.p.post_failed = false;
+        c->pc.p.non_failing_used = pc.p.non_failing_used;
 
         // Reset execution information
         c->pc.p.vti.other();

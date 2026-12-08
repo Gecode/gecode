@@ -93,6 +93,10 @@ namespace Gecode::Int::Sequence {
     forceinline size_t
     Sequence<View, Val>::dispose(Space& home) {
         home.ignore(*this, AP_DISPOSE);
+        // A failed or deleted space never propagates again
+        if (!home.failed())
+            for (Advisors<SupportAdvisor<View>> as(ac); as(); ++as)
+                x[as.advisor().i].cancel(home, as.advisor());
         ac.dispose(home);
         s.~Val();
         (void)Propagator::dispose(home);

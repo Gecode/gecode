@@ -542,6 +542,25 @@ namespace Gecode::Set {
         ModEvent intersect_i_full(Space& home, int mi, int ma, I& i);
         //@}
 
+        /// \name Failure probes, see Space::failed_tell_keeps_domain
+        //@{
+        /// Test whether intersecting with \a i..\a j leaves too few elements
+        GECODE_SET_EXPORT bool intersect_fails_card(int i, int j) const;
+        /// Test whether including \a i..\a j adds too many elements
+        GECODE_SET_EXPORT bool include_fails_card(int i, int j) const;
+        /// Test whether excluding \a i..\a j leaves too few elements
+        GECODE_SET_EXPORT bool exclude_fails_card(int i, int j) const;
+        /// Test whether intersecting with \a mi..\a ma and \a i fails
+        template <class I>
+        GECODE_NOINLINE bool intersect_i_fails(int mi, int ma, const I& i) const;
+        /// Test whether including \a mi..\a ma and \a i fails
+        template <class I>
+        GECODE_NOINLINE bool include_i_fails(int mi, int ma, const I& i) const;
+        /// Test whether excluding \a mi..\a ma and \a i fails
+        template <class I>
+        GECODE_NOINLINE bool exclude_i_fails(int mi, int ma, const I& i) const;
+        //@}
+
         GECODE_SET_EXPORT ModEvent process_lub_change(Space& home, SetDelta& d);
         GECODE_SET_EXPORT ModEvent process_glb_change(Space& home, SetDelta& d);
 
