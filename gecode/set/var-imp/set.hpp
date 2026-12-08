@@ -39,6 +39,95 @@
 namespace Gecode::Set {
 
     /*
+     * Failure probes run before a tell changes the bounds, but only when a
+     * failed tell must keep the domain (Space::failed_tell_keeps_domain).
+     * Otherwise the space fails and the domain a failed tell leaves is never
+     * observed. A cardinality probe is needed only when the cardinality bound
+     * is tighter than the bounds: elements kept by an intersect or removed by
+     * an exclude are bounded by the glb, and elements added by an include are
+     * bounded by the lub.
+     */
+
+    /// Test whether the ranges of \a i contain at least \a n values
+    template <class I>
+    forceinline bool
+    ranges_at_least(I i, unsigned int n) {
+        while (i() && (n > 0)) {
+            if (i.width() >= n)
+                return true;
+            n -= i.width();
+            ++i;
+        }
+        return n == 0;
+    }
+
+    /// Test whether the ranges of \a i contain more than \a n values
+    template <class I>
+    forceinline bool
+    ranges_more_than(I i, unsigned int n) {
+        while (i()) {
+            if (i.width() > n)
+                return true;
+            n -= i.width();
+            ++i;
+        }
+        return false;
+    }
+
+    template <class I>
+    bool
+    SetVarImp::intersect_i_fails(int mi, int ma, const I& i) const {
+        I pi(i);
+        Iter::Ranges::SingletonAppend<I> psi(mi, ma, pi);
+        BndSetRanges lb(glb);
+        Iter::Ranges::Diff<BndSetRanges, Iter::Ranges::SingletonAppend<I>> missing(lb, psi);
+        if (missing())
+            return true;
+        if (card_min() <= glb.size())
+            return false;
+        I pci(i);
+        Iter::Ranges::SingletonAppend<I> sci(mi, ma, pci);
+        BndSetRanges ub(lub);
+        Iter::Ranges::Inter<BndSetRanges, Iter::Ranges::SingletonAppend<I>> kept(ub, sci);
+        return !ranges_at_least(kept, card_min());
+    }
+
+    template <class I>
+    bool
+    SetVarImp::include_i_fails(int mi, int ma, const I& i) const {
+        I pi(i);
+        Iter::Ranges::SingletonAppend<I> psi(mi, ma, pi);
+        BndSetRanges ub(lub);
+        if (!Iter::Ranges::subset(psi, ub))
+            return true;
+        if (card_max() >= lub.size())
+            return false;
+        I pci(i);
+        Iter::Ranges::SingletonAppend<I> sci(mi, ma, pci);
+        BndSetRanges lb(glb);
+        Iter::Ranges::Diff<Iter::Ranges::SingletonAppend<I>, BndSetRanges> added(sci, lb);
+        return ranges_more_than(added, card_max() - glb.size());
+    }
+
+    template <class I>
+    bool
+    SetVarImp::exclude_i_fails(int mi, int ma, const I& i) const {
+        I pi(i);
+        Iter::Ranges::SingletonAppend<I> psi(mi, ma, pi);
+        BndSetRanges lb(glb);
+        Iter::Ranges::Inter<BndSetRanges, Iter::Ranges::SingletonAppend<I>> overlap(lb, psi);
+        if (overlap())
+            return true;
+        if (card_min() <= glb.size())
+            return false;
+        I pci(i);
+        Iter::Ranges::SingletonAppend<I> sci(mi, ma, pci);
+        BndSetRanges ub(lub);
+        Iter::Ranges::Inter<BndSetRanges, Iter::Ranges::SingletonAppend<I>> removed(ub, sci);
+        return ranges_more_than(removed, lub.size() - card_min());
+    }
+
+    /*
      * Creation of new variable implementations
      *
      */
@@ -198,6 +287,8 @@ namespace Gecode::Set {
         Iter::Ranges::Diff<BndSetRanges, Iter::Ranges::Singleton> probe(lb, s);
         if (probe())
             return fail(home);
+        if (home.failed_tell_keeps_domain() && intersect_fails_card(i, j)) [[unlikely]]
+            return fail(home);
         if (assigned())
             return ME_SET_NONE;
         int old_min = lub.min();
@@ -250,6 +341,8 @@ namespace Gecode::Set {
     template <class I>
     ModEvent
     SetVarImp::intersect_i_full(Space& home, int mi, int ma, I& iterator) {
+        if (home.failed_tell_keeps_domain() && intersect_i_fails(mi, ma, iterator)) [[unlikely]]
+            return fail(home);
         Iter::Ranges::SingletonAppend<I> si(mi, ma, iterator);
         if (lub.intersect_i(home, si)) {
             BndSetRanges ub(lub);
@@ -290,6 +383,8 @@ namespace Gecode::Set {
         if (!Iter::Ranges::subset(sij, ub)) {
             return fail(home);
         }
+        if (home.failed_tell_keeps_domain() && include_fails_card(i, j)) [[unlikely]]
+            return fail(home);
         SetDelta d;
         if (glb.include(home, i, j, d))
             return process_glb_change(home, d);
@@ -323,6 +418,8 @@ namespace Gecode::Set {
     template <class I>
     ModEvent
     SetVarImp::include_i_full(Space& home, int mi, int ma, I& iterator) {
+        if (home.failed_tell_keeps_domain() && include_i_fails(mi, ma, iterator)) [[unlikely]]
+            return fail(home);
         Iter::Ranges::SingletonAppend<I> si(mi, ma, iterator);
         if (glb.include_i(home, si)) {
             BndSetRanges ub(lub);
@@ -363,6 +460,8 @@ namespace Gecode::Set {
         Iter::Ranges::Inter<Iter::Ranges::Singleton, BndSetRanges> probe(sij, lb);
         if (probe())
             return fail(home);
+        if (home.failed_tell_keeps_domain() && exclude_fails_card(i, j)) [[unlikely]]
+            return fail(home);
         SetDelta d;
         if (lub.exclude(home, i, j, d))
             return process_lub_change(home, d);
@@ -395,6 +494,8 @@ namespace Gecode::Set {
     template <class I>
     ModEvent
     SetVarImp::exclude_i_full(Space& home, int mi, int ma, I& iterator) {
+        if (home.failed_tell_keeps_domain() && exclude_i_fails(mi, ma, iterator)) [[unlikely]]
+            return fail(home);
         Iter::Ranges::SingletonAppend<I> si(mi, ma, iterator);
         if (lub.exclude_i(home, si)) {
             BndSetRanges ub(lub);

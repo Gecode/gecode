@@ -592,6 +592,8 @@ namespace Gecode::Int::Extensional {
     template <class View, class Val, class Degree, class StateIdx>
     forceinline size_t
     LayeredGraph<View, Val, Degree, StateIdx>::dispose(Space& home) {
+        for (Advisors<Index> as(c); as(); ++as)
+            layers[as.advisor().i].x.cancel(home, as.advisor());
         c.dispose(home);
         (void)Propagator::dispose(home);
         return sizeof(*this);

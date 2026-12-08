@@ -62,6 +62,40 @@ namespace Gecode::Set {
         return notify(home, me, d);
     }
 
+    /*
+     * Failure probes
+     *
+     */
+    bool
+    SetVarImp::intersect_fails_card(int i, int j) const {
+        if (card_min() <= glb.size())
+            return false;
+        BndSetRanges ub(lub);
+        Iter::Ranges::Singleton s(i, j);
+        Iter::Ranges::Inter<BndSetRanges, Iter::Ranges::Singleton> kept(ub, s);
+        return !ranges_at_least(kept, card_min());
+    }
+
+    bool
+    SetVarImp::include_fails_card(int i, int j) const {
+        if (card_max() >= lub.size())
+            return false;
+        Iter::Ranges::Singleton s(i, j);
+        BndSetRanges lb(glb);
+        Iter::Ranges::Diff<Iter::Ranges::Singleton, BndSetRanges> added(s, lb);
+        return ranges_more_than(added, card_max() - glb.size());
+    }
+
+    bool
+    SetVarImp::exclude_fails_card(int i, int j) const {
+        if (card_min() <= glb.size())
+            return false;
+        Iter::Ranges::Singleton s(i, j);
+        BndSetRanges ub(lub);
+        Iter::Ranges::Inter<Iter::Ranges::Singleton, BndSetRanges> removed(s, ub);
+        return ranges_more_than(removed, lub.size() - card_min());
+    }
+
     ModEvent
     SetVarImp::process_lub_change(Space& home, SetDelta& d) {
         ModEvent me = ME_SET_LUB;

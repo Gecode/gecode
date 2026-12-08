@@ -629,6 +629,19 @@ before changing it; if so, the tell returns a failed modification event and
 leaves the domain unchanged.
 
 [ENTRY]
+Module: kernel
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add non_failing(Home) for non-failing propagator execution. A propagator
+posted through it runs after ordinary propagation in FIFO order; when a direct
+domain update would fail, it keeps its earlier pruning and retires instead of
+failing the space, while indirect failures still fail the space. Once a space
+has used non_failing(Home) (this property carries over to its clones), a set
+tell that would make the domain inconsistent is also rejected before it changes
+the domain.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   minor

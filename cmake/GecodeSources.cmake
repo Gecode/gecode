@@ -430,6 +430,7 @@ set(GECODE_TEST_SOURCES
   test/float/transcendental.cpp
   test/float/trigonometric.cpp
   test/groups.cpp
+  test/kernel.cpp
   test/int/arithmetic.cpp
   test/int/basic.cpp
   test/int/bin-packing.cpp

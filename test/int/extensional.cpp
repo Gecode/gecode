@@ -1085,6 +1085,42 @@ namespace Test::Int::Extensional {
         }
     };
 
+    /// Test cleanup after non-failing regular propagation retires
+    class RegRuntimeRetirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVarArray x;
+            TestSpace() : x(*this, 3, 0, 1) {
+                using namespace Gecode;
+                REG equal = (REG(0) + REG(0) + REG(0)) | (REG(1) + REG(1) + REG(1));
+                extensional(non_failing(*this), x, DFA(equal));
+            }
+            TestSpace(TestSpace& s) : Space(s) {
+                x.update(*this, s.x);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        RegRuntimeRetirement() : ::Test::Base("Int::Extensional::Reg::RuntimeRetirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            rel(s, s.x[0], IRT_EQ, 0);
+            rel(s, s.x[1], IRT_EQ, 1);
+            if (s.status() == SS_FAILED)
+                return false;
+            rel(s, s.x[2], IRT_EQ, 1);
+            return s.status() != SS_FAILED;
+        }
+    };
+
     ///% Transform a TupleSet into a DFA
     static Gecode::DFA
     tuple_set_to_dfa(const Gecode::TupleSet& ts) {
@@ -2406,6 +2442,7 @@ namespace Test::Int::Extensional {
     RegOpt ro5(SHRT_MAX);
     RegOpt ro6((USHRT_MAX - 1));
     RegOpt ro7((USHRT_MAX));
+    RegRuntimeRetirement reg_runtime_retirement;
 
     RegAcyclicReconvergence reg_sparse_acyclic_reconvergence;
     RegCyclicFrontier reg_sparse_cyclic_frontier;

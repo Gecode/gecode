@@ -40,6 +40,10 @@ namespace Gecode::Kernel {
         /// Class for storing propagator information
         class Info {
         public:
+            /// Bit marking a non-failing propagator
+            static const unsigned int NON_FAILING = UINT_MAX ^ (UINT_MAX >> 1);
+            /// Mask for the public group identifier
+            static const unsigned int GROUP_MASK = UINT_MAX >> 2;
             /// Propagator identifier
             unsigned int pid;
             /// Group identifier
@@ -48,6 +52,8 @@ namespace Gecode::Kernel {
             double afc;
             /// Initialize
             void init(unsigned int pid, unsigned int gid);
+            /// Whether the propagator is non-failing
+            bool non_failing() const;
         };
 
     private:
@@ -108,6 +114,11 @@ namespace Gecode::Kernel {
         pid = pid0;
         gid = gid0;
         afc = 1.0;
+    }
+
+    forceinline bool
+    GPI::Info::non_failing() const {
+        return (gid & NON_FAILING) != 0U;
     }
 
     forceinline

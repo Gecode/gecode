@@ -50,6 +50,9 @@ namespace Test::Groups {
         GroupSpace(int n) : x(*this, 10, -10, 10) {
             using namespace Gecode;
             switch (n) {
+            case 3:
+                sequence((*this)(a), x, IntSet(1, 1), 3, 1, 2);
+                break;
             case 2:
                 distinct((*this)(b), x, IPL_DOM);
                 // fall through
@@ -68,6 +71,11 @@ namespace Test::Groups {
         Space*
         copy() override {
             return new GroupSpace(*this);
+        }
+        /// Trigger a view update after group disposal
+        void
+        update() {
+            Gecode::rel(*this, x[5], Gecode::IRT_EQ, 1);
         }
     };
 
@@ -99,6 +107,7 @@ namespace Test::Groups {
                 s->a.kill(*s);
                 s->b.kill(*s);
             }
+            s->update();
             (void)s->status();
             unsigned int p = PropagatorGroup::all.size(*s);
             delete s;
@@ -132,7 +141,7 @@ namespace Test::Groups {
     public:
         /// Perform creation and registration
         Create() {
-            for (int n = 0; n <= 2; n++) {
+            for (int n = 0; n <= 3; n++) {
                 (void)new Kill(n, true, false);
                 (void)new Kill(n, false, false);
                 (void)new Kill(n, true, true);

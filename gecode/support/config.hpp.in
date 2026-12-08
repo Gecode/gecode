@@ -137,4 +137,11 @@
 #define forceinline inline __attribute__ ((__always_inline__))
 #endif
 
+/* How to keep the compiler from inlining a cold function */
+#if defined(_MSC_VER)
+#define GECODE_NOINLINE __declspec(noinline)
+#else
+#define GECODE_NOINLINE __attribute__ ((__noinline__))
+#endif
+
 // STATISTICS: support-any

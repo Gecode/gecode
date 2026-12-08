@@ -122,9 +122,7 @@
         ::Gecode::Propagator& gecode_p_##__LINE__ = (prop);                                                            \
         size_t gecode_s_##__LINE__ = gecode_p_##__LINE__.dispose(home);                                                \
         ::Gecode::ExecStatus gecode_es_##__LINE__ = (post);                                                            \
-        if (gecode_es_##__LINE__ != ::Gecode::ES_OK)                                                                   \
-            return ::Gecode::ES_FAILED;                                                                                \
-        return home.ES_SUBSUMED_DISPOSED(gecode_p_##__LINE__, gecode_s_##__LINE__);                                    \
+        return home.ES_REWRITE(gecode_p_##__LINE__, gecode_s_##__LINE__, gecode_es_##__LINE__);                        \
     } while (0)
 
 // STATISTICS: kernel-other

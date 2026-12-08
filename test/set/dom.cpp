@@ -45,6 +45,125 @@ namespace Test::Set::Dom {
      */
     //@{
 
+    /// Set tells that fail on the domain of a TellSpace
+    enum class Tell { Intersect, Include, Exclude, ExcludeCard, IntersectRanges, IncludeRanges, ExcludeRanges };
+
+    /// Space with a set variable between {1} and {0,...,4}
+    class TellSpace : public Gecode::Space {
+    public:
+        Gecode::SetVar x;
+        TellSpace(unsigned int card_min) : x(*this, IntSet(1, 1), IntSet(0, 4), card_min, 3) {}
+        TellSpace(TellSpace& s) : Space(s) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new TellSpace(*this);
+        }
+    };
+
+    /// Propagator performing one failing set tell
+    class TellProbe : public Gecode::Propagator {
+    protected:
+        Gecode::Set::SetView x;
+        Tell tell;
+
+        TellProbe(Home home, Gecode::Set::SetView x0, Tell tell0) : Propagator(home), x(x0), tell(tell0) {
+            x.subscribe(home, *this, Gecode::Set::PC_SET_ANY);
+        }
+        TellProbe(Space& home, TellProbe& p) : Propagator(home, p), tell(p.tell) {
+            x.update(home, p.x);
+        }
+
+    public:
+        static void
+        post(Home home, SetVar x, Tell tell) {
+            (void)new (home) TellProbe(home, Gecode::Set::SetView(x), tell);
+        }
+        Actor*
+        copy(Space& home) override {
+            return new (home) TellProbe(home, *this);
+        }
+        PropCost
+        cost(const Space&, const ModEventDelta&) const override {
+            return PropCost::unary(PropCost::LO);
+        }
+        void
+        reschedule(Space& home) override {
+            x.reschedule(home, *this, Gecode::Set::PC_SET_ANY);
+        }
+        ExecStatus
+        propagate(Space& home, const ModEventDelta&) override {
+            Iter::Ranges::Array::Range intersect_ranges[] = {{0, 0}, {2, 4}};
+            Iter::Ranges::Array::Range include_ranges[] = {{0, 0}, {3, 4}};
+            Iter::Ranges::Array::Range exclude_ranges[] = {{0, 0}, {2, 4}};
+            Iter::Ranges::Array ir(intersect_ranges, 2);
+            Iter::Ranges::Array nr(include_ranges, 2);
+            Iter::Ranges::Array er(exclude_ranges, 2);
+            switch (tell) {
+            case Tell::Intersect:
+                GECODE_ME_CHECK(x.intersect(home, 1));
+                break;
+            case Tell::Include:
+                GECODE_ME_CHECK(x.include(home, 2, 4));
+                break;
+            case Tell::Exclude:
+                GECODE_ME_CHECK(x.exclude(home, 1));
+                break;
+            case Tell::ExcludeCard:
+                GECODE_ME_CHECK(x.exclude(home, 2, 4));
+                break;
+            case Tell::IntersectRanges:
+                GECODE_ME_CHECK(x.intersect_i(home, ir));
+                break;
+            case Tell::IncludeRanges:
+                GECODE_ME_CHECK(x.include_i(home, nr));
+                break;
+            case Tell::ExcludeRanges:
+                GECODE_ME_CHECK(x.exclude_i(home, er));
+                break;
+            }
+            return home.ES_SUBSUMED(*this);
+        }
+        size_t
+        dispose(Space& home) override {
+            x.cancel(home, *this, Gecode::Set::PC_SET_ANY);
+            (void)Propagator::dispose(home);
+            return sizeof(*this);
+        }
+    };
+
+    /// Test that failed set tells under non-failing execution keep the domain
+    class NonFailingTells : public Test::Base {
+    private:
+        static bool
+        unchanged(TellSpace& s, unsigned int card_min) {
+            return (s.status() != SS_FAILED) && (s.x.glb_size() == 1) && s.x.contains(1) && (s.x.lub_size() == 5) &&
+                   (s.x.lub_min() == 0) && (s.x.lub_max() == 4) && (s.x.card_min() == card_min) &&
+                   (s.x.card_max() == 3);
+        }
+        static bool
+        keeps_domain(Tell tell) {
+            unsigned int card_min = (tell == Tell::ExcludeCard) ? 3 : 2;
+            TellSpace s(card_min);
+            TellProbe::post(non_failing(s), s.x, tell);
+            return unchanged(s, card_min);
+        }
+
+    public:
+        NonFailingTells() : Test::Base("Set::Dom::NonFailingTells") {}
+        bool
+        run() override {
+            for (Tell tell : {Tell::Intersect, Tell::Include, Tell::Exclude, Tell::ExcludeCard, Tell::IntersectRanges,
+                              Tell::IncludeRanges, Tell::ExcludeRanges})
+                if (!keeps_domain(tell))
+                    return false;
+            TellSpace s(2);
+            dom(non_failing(s), s.x, SRT_SUB, 1);
+            return unchanged(s, 2);
+        }
+    };
+
     static const int d1r[4][2] = {{-4, -3}, {-1, -1}, {1, 1}, {3, 5}};
     static IntSet d1(d1r, 4);
 
@@ -572,6 +691,7 @@ namespace Test::Set::Dom {
 
     CardRange _cr1(1);
     CardRange _cr2(2);
+    NonFailingTells non_failing_tells;
 
 } // namespace Test::Set::Dom
 // STATISTICS: test-set
