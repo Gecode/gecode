@@ -58,25 +58,43 @@ namespace Gecode::Search::Seq {
 
 namespace Gecode::Search {
 
-    /// A RBS engine builder
+    /**
+     * \brief A RBS engine builder
+     *
+     * The builder owns the cutoff until it has built an engine, which then
+     * owns it.
+     */
     template <class T, template <class> class E>
     class RbsBuilder : public Builder {
         using Builder::opt;
+        /// Whether an engine was built, which then owns the cutoff
+        mutable bool built;
 
     public:
         /// The constructor
         RbsBuilder(const Options& opt);
         /// The actual build function
         Engine* operator()(Space* s) const override;
+        /// Delete the cutoff unless an engine was built
+        ~RbsBuilder() override;
     };
 
     template <class T, template <class> class E>
-    inline RbsBuilder<T, E>::RbsBuilder(const Options& opt) : Builder(opt, E<T>::best) {}
+    inline RbsBuilder<T, E>::RbsBuilder(const Options& opt) : Builder(opt, E<T>::best), built(false) {}
 
     template <class T, template <class> class E>
     Engine*
     RbsBuilder<T, E>::operator()(Space* s) const {
-        return build<T, RBS<T, E>>(s, opt);
+        // The cutoff stays with the builder if building throws, as RBS::RBS() leaves it to the caller
+        Engine* e = build<T, RBS<T, E>>(s, opt);
+        built = true;
+        return e;
+    }
+
+    template <class T, template <class> class E>
+    RbsBuilder<T, E>::~RbsBuilder() {
+        if (!built)
+            delete opt.cutoff;
     }
 
 } // namespace Gecode::Search

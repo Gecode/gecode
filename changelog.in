@@ -482,6 +482,14 @@ Module: search
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Deleting a restart-based search engine builder no longer leaks its cutoff when
+it built no engine, including when building the engine failed.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 End a portfolio as soon as a non-partial asset exhausts its search space
 instead of waiting for the remaining assets to stop.
 
