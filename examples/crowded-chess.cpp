@@ -32,9 +32,10 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <algorithm>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
@@ -115,6 +116,7 @@ namespace {
     }
 } // namespace
 /**
+   \file
    \brief %Example: Crowded chessboard
 
    You are given a chessboard together with 8 queens, 8 rooks, 14
@@ -178,168 +180,115 @@ namespace {
 
    \ingroup Example
 */
-class CrowdedChess : public Script {
-protected:
-    const int n;          ///< Board-size
-    IntVarArray s;        ///< The board
-    IntVarArray queens,   ///< Row of queen in column x
-        rooks;            ///< Row of rook in column x
-    BoolVarArray knights; ///< True iff the corresponding place has a knight
+enum {
+    Q,   ///< Queen
+    R,   ///< Rook
+    B,   ///< Bishop
+    K,   ///< Knight
+    E,   ///< Empty square
+    PMAX ///< Number of pieces (including empty squares)
+};
 
-    /** Symbolic names of pieces. The order determines which piece will
-     * be placed first.
-     */
-    enum {
-        Q,   ///< Queen
-        R,   ///< Rook
-        B,   ///< Bishop
-        K,   ///< Knight
-        E,   ///< Empty square
-        PMAX ///< Number of pieces (including empty squares)
-    } piece;
+enum {
+    PROP_TUPLE_SET, ///< Propagate bishops placement extensionally
+    PROP_DECOMPOSE  ///< Propagate bishops placement with decomposition
+};
 
-    // Is (i,j) a valid position on the board?
-    bool
-    valid_pos(int i, int j) {
-        return (i >= 0 && i < n) && (j >= 0 && j < n);
+/** \brief Main function
+ * \relates CrowdedChess
+ */
+static Model
+crowded_chess_model(const ModelSizeOptions& opt) {
+
+    const int n = opt.size();
+    const int nkval = sizeof(kval) / sizeof(int);
+    const int nn = n * n, q = n, r = n, b = (2 * n) - 2, k = n <= nkval ? kval[n - 1] : kval[nkval - 1];
+    const int e = nn - (q + r + b + k);
+    assert(nn == (e + q + r + b + k));
+
+    Model model;
+    auto s = model.int_vars(nn, 0, PMAX - 1);
+    auto queens = model.int_vars(n, 0, n - 1);
+    auto rooks = model.int_vars(n, 0, n - 1);
+    auto ka = model.bool_vars(nn);
+    std::vector<BoolRef> knights(ka.begin(), ka.end());
+    auto at = model.matrix(s, n, n);
+    count(model, s, E, IRT_EQ, e, opt.ipl());
+    count(model, s, Q, IRT_EQ, q, opt.ipl());
+    count(model, s, R, IRT_EQ, r, opt.ipl());
+    count(model, s, B, IRT_EQ, b, opt.ipl());
+    count(model, s, K, IRT_EQ, k, opt.ipl());
+
+    for (int i = 0; i < n; ++i) {
+        auto row = at.row(i);
+        auto column = at.column(i);
+        count(model, row, Q, IRT_EQ, 1, opt.ipl());
+        count(model, column, Q, IRT_EQ, 1, opt.ipl());
+        count(model, row, R, IRT_EQ, 1, opt.ipl());
+        count(model, column, R, IRT_EQ, 1, opt.ipl());
+        element(model, row, queens[i], 0, Q, IPL_DOM);
+        element(model, row, rooks[i], 0, R, IPL_DOM);
     }
 
-    /// Post knight-constraints
-    void
-    knight_constraints() {
-        static const int kmoves[4][2] = {{-1, 2}, {1, 2}, {2, -1}, {2, 1}};
-        Matrix<BoolVarArray> kb(knights, n, n);
-        for (int x = n; x--;)
-            for (int y = n; y--;)
-                for (int i = 4; i--;)
-                    if (valid_pos(x + kmoves[i][0], y + kmoves[i][1]))
-                        rel(*this, kb(x, y), BOT_AND, kb(x + kmoves[i][0], y + kmoves[i][1]), 0);
-    }
+    distinct(model, queens, IPL_DOM);
+    distinct(model, IntArgs::create(n, 0, 1), queens, IPL_DOM);
+    distinct(model, IntArgs::create(n, 0, -1), queens, IPL_DOM);
+    distinct(model, rooks, IPL_DOM);
 
-public:
-    enum {
-        PROP_TUPLE_SET, ///< Propagate bishops placement extensionally
-        PROP_DECOMPOSE  ///< Propagate bishops placement with decomposition
-    };
-
-    /// The model of the problem
-    CrowdedChess(const SizeOptions& opt)
-        : Script(opt), n(opt.size()), s(*this, n * n, 0, PMAX - 1), queens(*this, n, 0, n - 1),
-          rooks(*this, n, 0, n - 1), knights(*this, n * n, 0, 1) {
-        const int nkval = sizeof(kval) / sizeof(int);
-        const int nn = n * n, q = n, r = n, b = (2 * n) - 2, k = n <= nkval ? kval[n - 1] : kval[nkval - 1];
-        const int e = nn - (q + r + b + k);
-
-        assert(nn == (e + q + r + b + k));
-
-        Matrix<IntVarArray> m(s, n);
-
-        // ***********************
-        // Basic model
-        // ***********************
-
-        count(*this, s, E, IRT_EQ, e, opt.ipl());
-        count(*this, s, Q, IRT_EQ, q, opt.ipl());
-        count(*this, s, R, IRT_EQ, r, opt.ipl());
-        count(*this, s, B, IRT_EQ, b, opt.ipl());
-        count(*this, s, K, IRT_EQ, k, opt.ipl());
-
-        // Collect rows and columns for handling rooks and queens
-        for (int i = 0; i < n; ++i) {
-            IntVarArgs aa = m.row(i), bb = m.col(i);
-
-            count(*this, aa, Q, IRT_EQ, 1, opt.ipl());
-            count(*this, bb, Q, IRT_EQ, 1, opt.ipl());
-            count(*this, aa, R, IRT_EQ, 1, opt.ipl());
-            count(*this, bb, R, IRT_EQ, 1, opt.ipl());
-
-            // Connect (queens|rooks)[i] to the row it is in
-            element(*this, aa, queens[i], Q, IPL_DOM);
-            element(*this, aa, rooks[i], R, IPL_DOM);
+    for (int l = n; l--;) {
+        const int il = (n - 1) - l;
+        Model::IntExprArgs d1, d2, d3, d4;
+        for (int i = 0; i <= l; ++i) {
+            d1 << at(i + il, i);
+            d2 << at(i, i + il);
+            d3 << at((n - 1) - i - il, i);
+            d4 << at((n - 1) - i, i + il);
         }
-
-        // N-queens constraints
-        distinct(*this, queens, IPL_DOM);
-        distinct(*this, IntArgs::create(n, 0, 1), queens, IPL_DOM);
-        distinct(*this, IntArgs::create(n, 0, -1), queens, IPL_DOM);
-
-        // N-rooks constraints
-        distinct(*this, rooks, IPL_DOM);
-
-        // Collect diagonals for handling queens and bishops
-        for (int l = n; l--;) {
-            const int il = (n - 1) - l;
-            IntVarArgs d1(l + 1), d2(l + 1), d3(l + 1), d4(l + 1);
-            for (int i = 0; i <= l; ++i) {
-                d1[i] = m(i + il, i);
-                d2[i] = m(i, i + il);
-                d3[i] = m((n - 1) - i - il, i);
-                d4[i] = m((n - 1) - i, i + il);
-            }
-
-            count(*this, d1, Q, IRT_LQ, 1, opt.ipl());
-            count(*this, d2, Q, IRT_LQ, 1, opt.ipl());
-            count(*this, d3, Q, IRT_LQ, 1, opt.ipl());
-            count(*this, d4, Q, IRT_LQ, 1, opt.ipl());
-            if (opt.propagation() == PROP_DECOMPOSE) {
-                count(*this, d1, B, IRT_LQ, 1, opt.ipl());
-                count(*this, d2, B, IRT_LQ, 1, opt.ipl());
-                count(*this, d3, B, IRT_LQ, 1, opt.ipl());
-                count(*this, d4, B, IRT_LQ, 1, opt.ipl());
-            }
+        count(model, d1, Q, IRT_LQ, 1, opt.ipl());
+        count(model, d2, Q, IRT_LQ, 1, opt.ipl());
+        count(model, d3, Q, IRT_LQ, 1, opt.ipl());
+        count(model, d4, Q, IRT_LQ, 1, opt.ipl());
+        if (opt.propagation() == PROP_DECOMPOSE) {
+            count(model, d1, B, IRT_LQ, 1, opt.ipl());
+            count(model, d2, B, IRT_LQ, 1, opt.ipl());
+            count(model, d3, B, IRT_LQ, 1, opt.ipl());
+            count(model, d4, B, IRT_LQ, 1, opt.ipl());
         }
-        if (opt.propagation() == PROP_TUPLE_SET) {
-            IntVarArgs b(s.size());
-            for (int i = s.size(); i--;)
-                b[i] = channel(*this, expr(*this, (s[i] == B)));
-            extensional(*this, b, bishops, opt.ipl());
+    }
+    if (opt.propagation() == PROP_TUPLE_SET) {
+        std::vector<IntRef> bishop_variables;
+        bishop_variables.reserve(nn);
+        for (int i = nn; i--;) {
+            BoolRef is_bishop = model.bool_var();
+            rel(model, s[i] == B, eqv(is_bishop));
+            IntRef bishop = model.int_var(0, 1);
+            channel(model, is_bishop, bishop);
+            bishop_variables.push_back(bishop);
         }
-
-        // Handle knights
-        // Connect knights to board
-        for (int i = n * n; i--;)
-            knights[i] = expr(*this, (s[i] == K));
-        knight_constraints();
-
-        // ***********************
-        // Redundant constraints
-        // ***********************
-
-        // Queens and rooks not in the same place
-        // Faster than going through the channelled board-connection
-        for (int i = n; i--;)
-            rel(*this, queens[i], IRT_NQ, rooks[i]);
-
-        // Place bishops in two corners (from Schimpf and Hansens solution)
-        // Avoids some symmetries of the problem
-        rel(*this, m(n - 1, 0), IRT_EQ, B);
-        rel(*this, m(n - 1, n - 1), IRT_EQ, B);
-
-        // ***********************
-        // Branching
-        // ***********************
-        // Place each piece in turn
-        branch(*this, s, INT_VAR_MIN_MIN(), INT_VAL_MIN());
+        std::ranges::reverse(bishop_variables);
+        extensional(model, bishop_variables, bishops, opt.ipl());
     }
 
-    /// Constructor for cloning e
-    CrowdedChess(CrowdedChess& e) : Script(e), n(e.n) {
-        s.update(*this, e.s);
-        queens.update(*this, e.queens);
-        rooks.update(*this, e.rooks);
-        knights.update(*this, e.knights);
+    for (int i = n * n; i--;) {
+        BoolRef knight = model.bool_var();
+        rel(model, s[i] == K, eqv(knight));
+        knights[i] = knight;
     }
+    static const int kmoves[4][2] = {{-1, 2}, {1, 2}, {2, -1}, {2, 1}};
+    auto valid_pos = [n](int i, int j) { return (i >= 0 && i < n) && (j >= 0 && j < n); };
+    for (int x = n; x--;)
+        for (int y = n; y--;)
+            for (int i = 4; i--;)
+                if (valid_pos(x + kmoves[i][0], y + kmoves[i][1]))
+                    rel(model, knights[y * n + x], BOT_AND, knights[(y + kmoves[i][1]) * n + x + kmoves[i][0]], 0);
 
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new CrowdedChess(*this);
-    }
+    for (int i = n; i--;)
+        rel(model, queens[i] != rooks[i]);
+    rel(model, at(n - 1, 0) == B);
+    rel(model, at(n - 1, n - 1) == B);
+    branch(model, s, INT_VAR_MIN_MIN(), INT_VAL_MIN());
 
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        Matrix<IntVarArray> m(s, n);
+    output_callback(model, "crowded-chess", {s}, [s, n](ModelOutputContext& context) {
         char names[PMAX];
         names[E] = '.';
         names[Q] = 'Q';
@@ -347,48 +296,40 @@ public:
         names[B] = 'B';
         names[K] = 'K';
         const char* sep = n < 8 ? "\t\t" : "\t";
-
         for (int r = 0; r < n; ++r) {
-            // Print main board
-            os << '\t';
+            context.stream() << '\t';
             for (int c = 0; c < n; ++c) {
-                if (m(r, c).assigned()) {
-                    os << names[m(r, c).val()];
-                } else {
-                    os << " ";
-                }
+                const IntVar square = context.var(s[c * n + r]);
+                if (square.assigned())
+                    context.stream() << names[square.val()];
+                else
+                    context.stream() << ' ';
             }
-            // Print each piece on its own
             for (int p = 0; p < PMAX; ++p) {
                 if (p == E)
                     continue;
-                os << sep;
+                context.stream() << sep;
                 for (int c = 0; c < n; ++c) {
-                    if (m(r, c).assigned()) {
-                        if (m(r, c).val() == p)
-                            os << names[p];
-                        else
-                            os << names[E];
-                    } else {
-                        os << " ";
-                    }
+                    const IntVar square = context.var(s[c * n + r]);
+                    if (square.assigned())
+                        context.stream() << (square.val() == p ? names[p] : names[E]);
+                    else
+                        context.stream() << ' ';
                 }
             }
-            os << '\n';
+            context.stream() << '\n';
         }
-        os << '\n';
-    }
-};
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-/** \brief Main function
- * \relates CrowdedChess
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("CrowdedChess");
-    opt.propagation(CrowdedChess::PROP_TUPLE_SET);
-    opt.propagation(CrowdedChess::PROP_TUPLE_SET, "extensional", "Use extensional propagation for bishops-placement");
-    opt.propagation(CrowdedChess::PROP_DECOMPOSE, "decompose", "Use decomposed propagation for bishops-placement");
+    ModelSizeOptions opt("CrowdedChess");
+    opt.propagation(PROP_TUPLE_SET);
+    opt.propagation(PROP_TUPLE_SET, "extensional", "Use extensional propagation for bishops-placement");
+    opt.propagation(PROP_DECOMPOSE, "decompose", "Use decomposed propagation for bishops-placement");
     opt.ipl(IPL_DOM);
     opt.size(8);
     opt.parse(argc, argv);
@@ -397,7 +338,8 @@ main(int argc, char* argv[]) {
         return 1;
     }
     init_bishops(opt.size());
-    Script::run<CrowdedChess, DFS, SizeOptions>(opt);
+    Model model = crowded_chess_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

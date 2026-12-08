@@ -30,22 +30,124 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 #include <cctype>
+#include <cmath>
+#include <cstring>
+#include <vector>
 
 using namespace Gecode;
 
 namespace {
-    extern const char* specs[];
-    extern const unsigned int n_examples;
-    int spec_size(const char* s);
-    int mine_field(const char* s, int n, int i, int j);
+    const char* specs[] = {"..2.3."
+                           "2....."
+                           "..24.3"
+                           "1.34.."
+                           ".....3"
+                           ".3.3..",
+                           ".2.211.."
+                           "..4.2..2"
+                           "2..2..3."
+                           "2.22.3.3"
+                           "..1...4."
+                           "1...2..3"
+                           ".2.22.3."
+                           "1.1..1.1",
+                           "1..2.2.2.."
+                           ".32...4..1"
+                           "...13...4."
+                           "3.1...3..."
+                           ".21.1..3.2"
+                           ".3.2..2.1."
+                           "2..32..2.."
+                           ".3...32..3"
+                           "..3.33...."
+                           ".2.2...22.",
+                           "2...3.1."
+                           ".5.4...1"
+                           "..5..4.."
+                           "2...4.5."
+                           ".2.4...2"
+                           "..5..4.."
+                           "2...5.4."
+                           ".3.3...2",
+                           "0.0.1..11."
+                           "1.2.2.22.."
+                           "......2..2"
+                           ".23.11...."
+                           "0......2.1"
+                           "...22.1..."
+                           ".....3.32."
+                           ".5.2...3.1"
+                           ".3.1..3..."
+                           ".2...12..0",
+                           ".21.2.2..."
+                           ".4..3...53"
+                           "...4.44..3"
+                           "4.4..5.6.."
+                           "..45....54"
+                           "34....55.."
+                           "..4.4..5.5"
+                           "2..33.6..."
+                           "36...3..4."
+                           "...4.2.21.",
+                           ".32..1.."
+                           "....1..3"
+                           "3..2...4"
+                           ".5...5.."
+                           "..6...5."
+                           "3...5..4"
+                           "2..5...."
+                           "..2..34.",
+                           ".1.....3."
+                           "...343..."
+                           "244...443"
+                           "...4.4..."
+                           ".4.4.3.6."
+                           "...4.3..."
+                           "123...133"
+                           "...322..."
+                           ".2.....3.",
+                           "......."
+                           ".23435."
+                           ".1...3."
+                           "...5..."
+                           ".1...3."
+                           ".12234."
+                           ".......",
+                           "2...2...2"
+                           ".4.4.3.4."
+                           "..4...1.."
+                           ".4.3.3.4."
+                           "2.......2"
+                           ".5.4.5.4."
+                           "..3...3.."
+                           ".4.3.5.6."
+                           "2...1...2"};
+    const unsigned int n_examples = sizeof(specs) / sizeof(char*);
+
+    int
+    spec_size(const char* s) {
+        return static_cast<int>(std::sqrt(static_cast<float>(std::strlen(s))));
+    }
+
+    int
+    mine_field(const char* s, int n, int i, int j) {
+        char c = s[i * n + j];
+        if (!std::isalnum(c))
+            return -1;
+        if (std::isdigit(c))
+            return c - '0';
+        if (std::islower(c))
+            c = static_cast<char>(std::toupper(c));
+        int result = (c - 'A') + 10;
+        return result > n ? 0 : result;
+    }
 } // namespace
 
 /**
+ * \file
  * \brief %Example: Minesweeper
  *
  * This is the classical MineSweeper game.
@@ -54,250 +156,59 @@ namespace {
  *   http://www.janko.at/Raetsel/Minesweeper/index.htm
  *
  * \ingroup Example
- *
  */
-class MineSweeper : public Script {
-private:
-    const char* spec;
-    int size;
-    BoolVarArray b;
-
-    /// Access position (\a h,\a w) in the matrix.
-    BoolVar
-    pos(int h, int w) {
-        return b[h * size + w];
-    }
-    /// Access position (\a h,\a w) in the matrix.
-    BoolVar
-    pos(int h, int w) const {
-        return b[h * size + w];
-    }
-
-    /// Return the fields in \a m around position (\a x,\a y)
-    BoolVarArgs
-    fields_around(Matrix<BoolVarArray>& m, int x, int y) {
-        int bvsize = 0;
-        for (int ix = std::max(0, x - 1); ix <= x + 1 && ix < size; ix++)
-            for (int iy = std::max(0, y - 1); iy <= y + 1 && iy < size; iy++)
-                bvsize++;
-        bvsize--; // remove (x,y) itself
-        BoolVarArgs b(bvsize);
-        int count = 0;
-        for (int ix = std::max(0, x - 1); ix <= x + 1 && ix < size; ix++)
-            for (int iy = std::max(0, y - 1); iy <= y + 1 && iy < size; iy++)
-                if (ix != x || iy != y)
-                    b[count++] = m(ix, iy);
-
-        return b;
-    }
-
-public:
-    /// Actual model
-    MineSweeper(const SizeOptions& opt)
-        : Script(opt), spec(specs[opt.size()]), size(spec_size(spec)), b(*this, size * size, 0, 1) {
-        Matrix<BoolVarArray> m(b, size, size);
-
-        // Initialize matrix and post constraints
-        for (int h = 0; h < size; h++)
-            for (int w = 0; w < size; w++) {
-                int v = mine_field(spec, size, h, w);
-                if (v != -1) {
-                    rel(*this, m(w, h), IRT_EQ, 0);
-                    linear(*this, fields_around(m, w, h), IRT_EQ, v);
-                }
+static Model
+minesweeper_model(const ModelSizeOptions& opt) {
+    const char* spec = specs[opt.size()];
+    const int size = spec_size(spec);
+    Model model;
+    auto b = model.bool_vars(size * size);
+    for (int h = 0; h < size; h++)
+        for (int w = 0; w < size; w++) {
+            int value = mine_field(spec, size, h, w);
+            if (value != -1) {
+                rel(model, b[h * size + w], IRT_EQ, 0);
+                std::vector<BoolRef> around;
+                for (int ix = std::max(0, w - 1); ix <= w + 1 && ix < size; ix++)
+                    for (int iy = std::max(0, h - 1); iy <= h + 1 && iy < size; iy++)
+                        if (ix != w || iy != h)
+                            around.push_back(b[iy * size + ix]);
+                linear(model, IntArgs::create(static_cast<int>(around.size()), 1, 0), around, IRT_EQ, value);
             }
-
-        // Install branching
-        branch(*this, b, BOOL_VAR_NONE(), BOOL_VAL_MAX());
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int h = 0; h < size; ++h) {
-            os << '\t';
-            for (int w = 0; w < size; ++w) {
-                int v = mine_field(spec, size, h, w);
-                if (v != -1)
-                    os << v << " ";
-                else if (pos(h, w).val() == 1)
-                    os << "* ";
-                else
-                    os << ". ";
-            }
-            os << '\n';
         }
-        os << '\n';
-    }
+    branch(model, b, BOOL_VAR_NONE(), BOOL_VAL_MAX());
+    output_callback(model, "minesweeper", {{}, b}, [spec, size, b](ModelOutputContext& context) {
+        for (int h = 0; h < size; h++) {
+            context.stream() << '\t';
+            for (int w = 0; w < size; w++) {
+                int value = mine_field(spec, size, h, w);
+                if (value != -1)
+                    context.stream() << value << " ";
+                else if (context.value(b[h * size + w]) == 1)
+                    context.stream() << "* ";
+                else
+                    context.stream() << ". ";
+            }
+            context.stream() << '\n';
+        }
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-    /// Constructor for cloning \a s
-    MineSweeper(MineSweeper& s) : Script(s), spec(s.spec), size(s.size) {
-        b.update(*this, s.b);
-    }
-    /// Copy space during cloning
-    Space*
-    copy() override {
-        return new MineSweeper(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates MineSweeper
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("MineSweeper");
+    ModelSizeOptions opt("MineSweeper");
     opt.size(0);
     opt.parse(argc, argv);
     if (opt.size() >= n_examples) {
         std::cerr << "Error: size must be between 0 and " << n_examples - 1 << '\n';
         return 1;
     }
-    Script::run<MineSweeper, DFS, SizeOptions>(opt);
+
+    Model model = minesweeper_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
-
-namespace {
-
-    /** \name Minesweeper specifications
-     *
-     * A specification is a square matrix of characters. Alphanumeric characters represent
-     * the number of mines adjacent to that field. Dots represent fields with an unknown number
-     * of mines adjacent to it (or an actual mine).
-     *
-     * \relates MineSweeper
-     */
-    //@{
-
-    /// The specifications
-    const char* specs[] = {
-        // 0
-        "..2.3."
-        "2....."
-        "..24.3"
-        "1.34.."
-        ".....3"
-        ".3.3..",
-        // 1
-        ".2.211.."
-        "..4.2..2"
-        "2..2..3."
-        "2.22.3.3"
-        "..1...4."
-        "1...2..3"
-        ".2.22.3."
-        "1.1..1.1",
-        // 2
-        "1..2.2.2.."
-        ".32...4..1"
-        "...13...4."
-        "3.1...3..."
-        ".21.1..3.2"
-        ".3.2..2.1."
-        "2..32..2.."
-        ".3...32..3"
-        "..3.33...."
-        ".2.2...22.",
-        // 3
-        "2...3.1."
-        ".5.4...1"
-        "..5..4.."
-        "2...4.5."
-        ".2.4...2"
-        "..5..4.."
-        "2...5.4."
-        ".3.3...2",
-        // 4
-        "0.0.1..11."
-        "1.2.2.22.."
-        "......2..2"
-        ".23.11...."
-        "0......2.1"
-        "...22.1..."
-        ".....3.32."
-        ".5.2...3.1"
-        ".3.1..3..."
-        ".2...12..0",
-        // 5
-        ".21.2.2..."
-        ".4..3...53"
-        "...4.44..3"
-        "4.4..5.6.."
-        "..45....54"
-        "34....55.."
-        "..4.4..5.5"
-        "2..33.6..."
-        "36...3..4."
-        "...4.2.21.",
-        // 6
-        ".32..1.."
-        "....1..3"
-        "3..2...4"
-        ".5...5.."
-        "..6...5."
-        "3...5..4"
-        "2..5...."
-        "..2..34.",
-        // 7
-        ".1.....3."
-        "...343..."
-        "244...443"
-        "...4.4..."
-        ".4.4.3.6."
-        "...4.3..."
-        "123...133"
-        "...322..."
-        ".2.....3.",
-        // 8
-        "......."
-        ".23435."
-        ".1...3."
-        "...5..."
-        ".1...3."
-        ".12234."
-        ".......",
-        // 9
-        "2...2...2"
-        ".4.4.3.4."
-        "..4...1.."
-        ".4.3.3.4."
-        "2.......2"
-        ".5.4.5.4."
-        "..3...3.."
-        ".4.3.5.6."
-        "2...1...2"};
-
-    /// Number of specifications
-    const unsigned int n_examples = sizeof(specs) / sizeof(char*);
-
-    /// Compute the size of a specification
-    int
-    spec_size(const char* s) {
-        int l = std::strlen(s);
-        int res = static_cast<int>(std::sqrt(static_cast<float>(l)));
-        return res;
-    }
-
-    /// Return value at position (\a i,\a j) in the example \a s of size \a n
-    int
-    mine_field(const char* s, int n, int i, int j) {
-        assert(spec_size(s) == n);
-        assert(i >= 0 && i < n);
-        assert(j >= 0 && j < n);
-        char c = s[i * n + j];
-        if (!std::isalnum(c))
-            return -1;
-        if (std::isdigit(c))
-            return c - '0';
-        if (std::islower(c))
-            c = static_cast<char>(std::toupper(c));
-        // std::alpha(c) == true
-        int res = (c - 'A') + 10;
-        if (res > n)
-            return 0;
-        return res;
-    }
-    //@}
-} // namespace
 
 // STATISTICS: example-any

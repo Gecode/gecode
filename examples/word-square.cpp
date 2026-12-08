@@ -10,8 +10,7 @@
  *     Christian Schulte, 2009
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -31,19 +30,20 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
+#include <gecode/model/driver.hh>
 
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <vector>
 
-#include "examples/scowl.hpp"
+#include "scowl.hpp"
 
 using namespace Gecode;
 
+enum { BRANCH_WORDS, BRANCH_LETTERS };
+
 /**
+ * \file
  * \brief %Example: Word-square puzzle
  *
  *  From http://en.wikipedia.org/wiki/Word_square:
@@ -53,107 +53,74 @@ using namespace Gecode;
  *  horizontally, the same set of words can be read vertically.
  *
  * \ingroup Example
- *
  */
-class WordSquare : public Script {
-protected:
-    /// Length of words
-    const int w_l;
-    /// The array of letters
-    IntVarArray letters;
+static Model
+word_square_model(const ModelDriverOptions<FileSizeOptions>& opt) {
+    const int word_length = static_cast<int>(opt.size());
+    Model model;
+    std::vector<IntRef> letters(word_length * word_length);
+    auto letter = [&](int row, int column) -> IntRef& { return letters[row * word_length + column]; };
+    for (int i = 0; i < word_length; i++)
+        for (int j = i; j < word_length; j++)
+            letter(i, j) = letter(j, i) = model.int_var('a', 'z');
 
-public:
-    /// Branching variants
-    enum {
-        BRANCH_WORDS,   ///< Branch on word variables
-        BRANCH_LETTERS, ///< Branch on letter variables
-    };
-    /// Actual model
-    WordSquare(const SizeOptions& opt) : Script(opt), w_l(opt.size()), letters(*this, w_l * w_l) {
+    const int word_count = dict.words(word_length);
+    auto words = model.int_vars(word_length, 0, word_count - 1);
+    distinct(model, words, opt.ipl());
 
-        // Initialize letters
-        Matrix<IntVarArray> ml(letters, w_l, w_l);
-        for (int i = 0; i < w_l; i++)
-            for (int j = i; j < w_l; j++)
-                ml(i, j) = ml(j, i) = IntVar(*this, 'a', 'z');
+    for (int i = 0; i < word_length; i++) {
+        IntArgs word_to_letter(word_count);
+        for (int word = 0; word < word_count; word++)
+            word_to_letter[word] = dict.word(word_length, word)[i];
+        for (int j = 0; j < word_length; j++)
+            element(model, word_to_letter, words[j], letter(i, j), opt.ipl());
+    }
 
-        // Number of words with that length
-        const int n_w = dict.words(w_l);
+    rel(model, words[0] < words[word_length - 1], opt.ipl());
+    switch (opt.branching()) {
+    case BRANCH_WORDS:
+        branch(model, words, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
+        break;
+    case BRANCH_LETTERS:
+        branch(model, letters, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+        break;
+    default:
+        GECODE_NEVER;
+    }
 
-        // Initialize word array
-        IntVarArgs words(*this, w_l, 0, n_w - 1);
-
-        // All words must be different
-        distinct(*this, words);
-
-        // Link words with letters
-        for (int i = 0; i < w_l; i++) {
-            // Map each word to i-th letter in that word
-            IntSharedArray w2l(n_w);
-            for (int n = 0; n < n_w; n++)
-                w2l[n] = dict.word(w_l, n)[i];
-            for (int j = 0; j < w_l; j++)
-                element(*this, w2l, words[j], ml(i, j));
+    output_callback(model, "word-square", {letters}, [letters, word_length](ModelOutputContext& context) {
+        for (int i = 0; i < word_length; i++) {
+            context.stream() << "\t\t";
+            for (int j = 0; j < word_length; j++) {
+                const IntVar letter = context.var(letters[i * word_length + j]);
+                if (letter.assigned())
+                    context.stream() << static_cast<char>(letter.val());
+                else
+                    context.stream() << '.';
+            }
+            context.stream() << '\n';
         }
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-        // Symmetry breaking: the last word must be later in the wordlist
-        rel(*this, words[0], IRT_LT, words[w_l - 1]);
-
-        switch (opt.branching()) {
-        case BRANCH_WORDS:
-            // Branch by assigning words
-            branch(*this, words, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
-            break;
-        case BRANCH_LETTERS:
-            // Branch by assigning letters
-            branch(*this, letters, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
-            break;
-        }
-    }
-    /// Constructor for cloning \a s
-    WordSquare(WordSquare& s) : Script(s), w_l(s.w_l) {
-        letters.update(*this, s.letters);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new WordSquare(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        Matrix<IntVarArray> ml(letters, w_l, w_l);
-        for (int i = 0; i < w_l; i++) {
-            os << "\t\t";
-            for (int j = 0; j < w_l; j++)
-                if (ml(i, j).assigned()) {
-                    os << static_cast<char>(ml(i, j).val());
-                } else {
-                    os << ".";
-                }
-            os << '\n';
-        }
-        os << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates WordSquare
- */
 int
 main(int argc, char* argv[]) {
-    FileSizeOptions opt("WordSquare");
+    ModelDriverOptions<FileSizeOptions> opt("WordSquare");
     opt.size(6);
-    opt.branching(WordSquare::BRANCH_LETTERS);
-    opt.branching(WordSquare::BRANCH_WORDS, "words");
-    opt.branching(WordSquare::BRANCH_LETTERS, "letters");
+    opt.branching(BRANCH_LETTERS);
+    opt.branching(BRANCH_WORDS, "words");
+    opt.branching(BRANCH_LETTERS, "letters");
     opt.parse(argc, argv);
     dict.init(opt.file());
     if (opt.size() > static_cast<unsigned int>(dict.len())) {
         std::cerr << "Error: size must be between 0 and " << dict.len() << '\n';
         return 1;
     }
-    Script::run<WordSquare, DFS, SizeOptions>(opt);
+
+    Model model = word_square_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

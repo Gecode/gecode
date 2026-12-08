@@ -27,18 +27,13 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
-
-#include <iomanip>
-
+#include <gecode/model/driver.hh>
 using namespace Gecode;
 
 /**
+ * \file
  * \brief %Example: Finding optimal %Golomb rulers
  *
  * The script makes use of two lower bounds taken from:
@@ -56,83 +51,50 @@ using namespace Gecode;
  * as a case study.
  *
  * \ingroup Example
- *
  */
-class GolombRuler : public IntMinimizeScript {
-protected:
-    /// Array for ruler marks
-    IntVarArray m;
+static Model
+golomb_ruler_model(const ModelSizeOptions& opt) {
+    const int n = static_cast<int>(opt.size());
+    Model model;
+    const int maximum = (n < 31) ? (1 << (n - 1)) - 1 : Int::Limits::max;
+    auto m = model.int_vars(n, 0, maximum);
+    rel(model, m[0] == 0);
+    rel(model, m, IRT_LT);
 
-public:
-    /// Actual model
-    GolombRuler(const SizeOptions& opt)
-        : IntMinimizeScript(opt),
-          m(*this, opt.size(), 0, (opt.size() < 31) ? (1 << (opt.size() - 1)) - 1 : Int::Limits::max) {
+    const int n_d = (n * n - n) / 2;
+    std::vector<Model::IntExpr> differences;
+    differences.reserve(n_d);
+    for (int k = 0, i = 0; i < n - 1; i++)
+        for (int j = i + 1; j < n; j++, k++) {
+            IntAux difference = expr(model, m[j] - m[i]);
+            rel(model, difference >= (j - i) * (j - i + 1) / 2);
+            differences.emplace_back(difference);
+        }
+    distinct(model, differences, opt.ipl());
+    if (n > 2)
+        rel(model, differences[0] < differences[n_d - 1]);
+    branch(model, m, INT_VAR_NONE(), INT_VAL_MIN());
+    minimize(model, m[n - 1]);
+    output_text(model, "\tm[" + std::to_string(m.size()) + "] = {");
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output(model, m, format);
+    output_text(model, "}\n");
+    return model;
+}
 
-        // Assume first mark to be zero
-        rel(*this, m[0], IRT_EQ, 0);
-
-        // Order marks
-        rel(*this, m, IRT_LT);
-
-        // Number of marks and differences
-        const int n = m.size();
-        const int n_d = (n * n - n) / 2;
-
-        // Array of differences
-        IntVarArgs d(n_d);
-
-        // Setup difference constraints
-        for (int k = 0, i = 0; i < n - 1; i++)
-            for (int j = i + 1; j < n; j++, k++)
-                // d[k] is m[j]-m[i] and must be at least sum of first j-i integers
-                rel(*this, d[k] = expr(*this, m[j] - m[i]), IRT_GQ, (j - i) * (j - i + 1) / 2);
-
-        distinct(*this, d, opt.ipl());
-
-        // Symmetry breaking
-        if (n > 2)
-            rel(*this, d[0], IRT_LT, d[n_d - 1]);
-
-        branch(*this, m, INT_VAR_NONE(), INT_VAL_MIN());
-    }
-
-    /// Return cost
-    IntVar
-    cost() const override {
-        return m[m.size() - 1];
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tm[" << m.size() << "] = " << m << '\n';
-    }
-
-    /// Constructor for cloning \a s
-    GolombRuler(GolombRuler& s) : IntMinimizeScript(s) {
-        m.update(*this, s.m);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new GolombRuler(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates GolombRuler
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("GolombRuler");
+    ModelSizeOptions opt("GolombRuler");
     opt.solutions(0);
     opt.size(10);
     opt.ipl(IPL_BND);
     opt.parse(argc, argv);
-    if (opt.size() > 0)
-        IntMinimizeScript::run<GolombRuler, BAB, SizeOptions>(opt);
-    return 0;
+    if (opt.size() == 0)
+        return 0;
+
+    Model model = golomb_ruler_model(opt);
+    run_model(opt, std::move(model));
 }
 
 // STATISTICS: example-any

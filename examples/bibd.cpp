@@ -33,33 +33,30 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
+#include <gecode/model/driver.hh>
+
+#include <string>
 
 using namespace Gecode;
 
-/**
- * \brief %Options for %BIBD problems
- *
- */
-class BIBDOptions : public Options {
+class BIBDOptions : public ModelOptions {
 public:
-    int v, k, lambda; ///< Parameters to be given on command line
-    int b, r;         ///< Derived parameters
-    /// Derive additional parameters
+    int v, k, lambda;
+    int b, r;
+
     void
     derive() {
         b = (v * (v - 1) * lambda) / (k * (k - 1));
         r = (lambda * (v - 1)) / (k - 1);
     }
-    /// Initialize options for example with name \a s
-    BIBDOptions(const char* s, int v0, int k0, int lambda0) : Options(s), v(v0), k(k0), lambda(lambda0) {
+
+    BIBDOptions(const char* s, int v0, int k0, int lambda0) : ModelOptions(s), v(v0), k(k0), lambda(lambda0) {
         derive();
     }
-    /// Parse options from arguments \a argv (number is \a argc)
+
     void
     parse(int& argc, char* argv[]) {
-        Options::parse(argc, argv);
+        ModelOptions::parse(argc, argv);
         if (argc < 4)
             return;
         v = atoi(argv[1]);
@@ -67,10 +64,10 @@ public:
         lambda = atoi(argv[3]);
         derive();
     }
-    /// Print help message
+
     void
     help() override {
-        Options::help();
+        ModelOptions::help();
         std::cerr << "\t(unsigned int) default: " << v << '\n'
                   << "\t\tparameter v" << '\n'
                   << "\t(unsigned int) default: " << k << '\n'
@@ -80,112 +77,75 @@ public:
     }
 };
 
+enum { SYMMETRY_NONE, SYMMETRY_LEX, SYMMETRY_LDSB };
+
 /**
+ * \file
  * \brief %Example: Balanced incomplete block design (%BIBD)
  *
  * See problem 28 at http://www.csplib.org/.
  *
  * \ingroup Example
- *
  */
-class BIBD : public Script {
-protected:
-    /// Options providing access to parameters
-    const BIBDOptions& opt;
-    /// Matrix of Boolean variables
-    BoolVarArray _p;
+static Model
+bibd(const BIBDOptions& opt) {
+    Model model;
+    auto p = model.bool_vars(opt.v * opt.b);
+    auto m = model.matrix(p, opt.b, opt.v);
 
-public:
-    /// Symmetry breaking variants
-    enum {
-        SYMMETRY_NONE, ///< No symmetry breaking
-        SYMMETRY_LEX,  ///< Lex-constraints on rows/columns
-        SYMMETRY_LDSB  ///< LDSB on rows/columns
-    };
+    for (int i = 0; i < opt.v; i++)
+        linear(model, IntArgs::create(opt.b, 1, 0), m.row(i), IRT_EQ, opt.r);
 
-    /// Actual model
-    BIBD(const BIBDOptions& o) : Script(o), opt(o), _p(*this, opt.v * opt.b, 0, 1) {
-        Matrix<BoolVarArray> p(_p, opt.b, opt.v);
+    for (int j = 0; j < opt.b; j++)
+        linear(model, IntArgs::create(opt.v, 1, 0), m.column(j), IRT_EQ, opt.k);
 
-        // r ones per row
-        for (int i = 0; i < opt.v; i++)
-            linear(*this, p.row(i), IRT_EQ, opt.r);
-
-        // k ones per column
-        for (int j = 0; j < opt.b; j++)
-            linear(*this, p.col(j), IRT_EQ, opt.k);
-
-        // Exactly lambda ones in scalar product between two different rows
-        for (int i1 = 0; i1 < opt.v; i1++)
-            for (int i2 = i1 + 1; i2 < opt.v; i2++) {
-                BoolVarArgs row(opt.b);
-                for (int j = 0; j < opt.b; j++)
-                    row[j] = expr(*this, p(j, i1) && p(j, i2));
-                linear(*this, row, IRT_EQ, opt.lambda);
-            }
-
-        if (opt.symmetry() == SYMMETRY_LDSB) {
-            Symmetries s;
-            s << rows_interchange(p);
-            s << columns_interchange(p);
-            branch(*this, _p, BOOL_VAR_NONE(), BOOL_VAL_MIN(), s);
-        } else {
-            if (opt.symmetry() == SYMMETRY_LEX) {
-                for (int i = 1; i < opt.v; i++)
-                    rel(*this, p.row(i - 1), IRT_GQ, p.row(i));
-                for (int j = 1; j < opt.b; j++)
-                    rel(*this, p.col(j - 1), IRT_GQ, p.col(j));
-            }
-            branch(*this, _p, BOOL_VAR_NONE(), BOOL_VAL_MIN());
-        }
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tBIBD(" << opt.v << "," << opt.k << "," << opt.lambda << ")" << '\n';
-        Matrix<BoolVarArray> p(_p, opt.b, opt.v);
-        for (int i = 0; i < opt.v; i++) {
-            os << "\t\t";
+    for (int i1 = 0; i1 < opt.v; i1++)
+        for (int i2 = i1 + 1; i2 < opt.v; i2++) {
+            auto products = model.bool_vars(opt.b);
             for (int j = 0; j < opt.b; j++)
-                os << p(j, i) << " ";
-            os << '\n';
+                rel(model, m(j, i1), BOT_AND, m(j, i2), products[j]);
+            linear(model, IntArgs::create(opt.b, 1, 0), products, IRT_EQ, opt.lambda);
         }
-        os << '\n';
+
+    if (opt.symmetry() == SYMMETRY_LDSB) {
+        branch(model, p, BOOL_VAR_NONE(), BOOL_VAL_MIN(), {rows_interchange(m), columns_interchange(m)});
+    } else {
+        if (opt.symmetry() == SYMMETRY_LEX) {
+            for (int i = 1; i < opt.v; i++)
+                rel(model, m.row(i), IRT_LQ, m.row(i - 1));
+            for (int j = 1; j < opt.b; j++)
+                rel(model, m.column(j), IRT_LQ, m.column(j - 1));
+        }
+        branch(model, p, BOOL_VAR_NONE(), BOOL_VAL_MIN());
     }
 
-    /// Constructor for cloning \a s
-    BIBD(BIBD& s) : Script(s), opt(s.opt) {
-        _p.update(*this, s._p);
+    ModelOutputFormat numeric;
+    numeric.boolalpha = false;
+    output_text(model, "\tBIBD(" + std::to_string(opt.v) + "," + std::to_string(opt.k) + "," +
+                           std::to_string(opt.lambda) + ")\n");
+    for (int i = 0; i < opt.v; i++) {
+        output_text(model, "\t\t");
+        for (int j = 0; j < opt.b; j++) {
+            output(model, m(j, i), numeric);
+            output_text(model, " ");
+        }
+        output_text(model, "\n");
     }
+    output_text(model, "\n");
+    return model;
+}
 
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new BIBD(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates BIBD
- */
 int
 main(int argc, char* argv[]) {
     BIBDOptions opt("BIBD", 7, 3, 60);
-
-    opt.symmetry(BIBD::SYMMETRY_LEX);
-    opt.symmetry(BIBD::SYMMETRY_NONE, "none");
-    opt.symmetry(BIBD::SYMMETRY_LEX, "lex");
-    opt.symmetry(BIBD::SYMMETRY_LDSB, "ldsb");
-
+    opt.symmetry(SYMMETRY_LEX);
+    opt.symmetry(SYMMETRY_NONE, "none");
+    opt.symmetry(SYMMETRY_LEX, "lex");
+    opt.symmetry(SYMMETRY_LDSB, "ldsb");
     opt.parse(argc, argv);
 
-    /*
-     * Other interesting instances:
-     * BIBD(7,3,1), BIBD(6,3,2), BIBD(7,3,20), ...
-     */
-
-    Script::run<BIBD, DFS, BIBDOptions>(opt);
+    Model model = bibd(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

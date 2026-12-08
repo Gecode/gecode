@@ -20,7 +20,7 @@ esac
 work="$RUNNER_TEMP/gecode-consumers"
 rm -rf "$work"
 mkdir -p "$work/a" "$work/b" "$work/c" "$work/d/cmake" "$work/e/cmake" "$work/e/stale" \
-  "$work/f" "$work/g" "$work/h" "$work/i" "$work/j" "$work/k" "$work/l" "$work/model" \
+  "$work/f" "$work/g" "$work/h" "$work/i" "$work/j" "$work/k" "$work/l" "$work/model" "$work/examples" \
   "$work/mpfr-prefix/lib/cmake/MPFR"
 
 cat > "$work/a/CMakeLists.txt" <<'EOF'
@@ -365,6 +365,14 @@ if [ -f "$prefix/include/gecode/model.hh" ]; then
     model-quickstart-queens model-quickstart-compilation-passes
   "$work/model/build/model-quickstart-queens" 8 -solutions 1
   "$work/model/build/model-quickstart-compilation-passes"
+
+  # The installed examples build as one project. Queens is the basic case,
+  # qcp reads an installed instance header, and common-pattern includes the
+  # installed propagator header.
+  cmake -S "$prefix/share/doc/gecode/examples" -B "$work/examples/build" \
+    -DCMAKE_PREFIX_PATH="$prefix"
+  cmake --build "$work/examples/build" -j2 --target queens qcp common-pattern
+  "$work/examples/build/queens" 8 -solutions 1
 
   # Each installed Model header compiles on its own. The .hpp files are
   # fragments that the .hh headers include.

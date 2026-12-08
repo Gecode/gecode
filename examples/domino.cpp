@@ -32,9 +32,9 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
@@ -53,7 +53,10 @@ namespace {
 
 } // namespace
 
+enum { PROP_ELEMENT, PROP_EXTENSIONAL };
+
 /**
+ * \file
  * \brief %Example: Solitaire domino
  *
  * The task is to place domino pieces on a board. Each piece covers two
@@ -62,168 +65,123 @@ namespace {
  * number of the domino piece placed on that field.
  *
  * \ingroup Example
- *
  */
-class Domino : public Script {
-private:
-    /// Specification of the board
-    const int* spec;
-    /// Width of the board
-    int width;
-    /// Height of the board
-    int height;
+static Model
+domino_model(const ModelSizeOptions& opt) {
 
-    /// The board representing the number of the piece at each position
-    IntVarArray x;
+    const int* spec = specs[opt.size()];
+    const int width = spec[0];
+    const int height = spec[1];
+    spec += 2;
 
-public:
-    /// Propagation to use for model
-    enum {
-        PROP_ELEMENT,    ///< Use element constraints
-        PROP_EXTENSIONAL ///< Use extensional constraints
-    };
+    Model model;
+    auto x = model.int_vars((width + 1) * height, 0, 28);
 
-    /// Actual model
-    Domino(const SizeOptions& opt)
-        : Script(opt), spec(specs[opt.size()]), width(spec[0]), height(spec[1]), x(*this, (width + 1) * height, 0, 28) {
-        spec += 2; // skip board size information
+    IntArgs board((width + 1) * height);
+    for (int i = 0; i < width; i++)
+        for (int j = 0; j < height; j++)
+            board[j * (width + 1) + i] = spec[j * width + i];
 
-        // Copy spec information to the board
-        IntArgs board((width + 1) * height);
-        for (int i = 0; i < width; i++)
-            for (int j = 0; j < height; j++)
-                board[j * (width + 1) + i] = spec[j * width + i];
-
-        // Initialize the separator column in the board
-        for (int i = 0; i < height; i++) {
-            board[i * (width + 1) + 8] = -1;
-            rel(*this, x[i * (width + 1) + 8] == 28);
-        }
-
-        // Variables representing the coordinates of the first
-        // and second half of a domino piece
-        IntVarArgs p1(*this, 28, 0, (width + 1) * height - 1);
-        IntVarArgs p2(*this, 28, 0, (width + 1) * height - 1);
-
-        if (opt.propagation() == PROP_ELEMENT) {
-            int domino_count = 0;
-
-            int possible_diffs_a[] = {1, width + 1};
-            IntSet possible_diffs(possible_diffs_a, 2);
-
-            for (int i = 0; i <= 6; i++)
-                for (int j = i; j <= 6; j++) {
-
-                    // The two coordinates must be adjacent.
-                    // I.e., they may differ by 1 or by the width.
-                    // The separator column makes sure that a field
-                    // at the right border is not adjacent to the first field
-                    // in the next row.
-                    IntVar diff(*this, possible_diffs);
-                    abs(*this, expr(*this, p1[domino_count] - p2[domino_count]), diff, IPL_DOM);
-
-                    // If the piece is symmetrical, order the locations
-                    if (i == j)
-                        rel(*this, p1[domino_count], IRT_LT, p2[domino_count]);
-
-                    // Link the current piece to the board
-                    element(*this, board, p1[domino_count], i);
-                    element(*this, board, p2[domino_count], j);
-
-                    // Link the current piece to the array where its
-                    // number is stored.
-                    element(*this, x, p1[domino_count], domino_count);
-                    element(*this, x, p2[domino_count], domino_count);
-                    domino_count++;
-                }
-        } else {
-            int domino_count = 0;
-
-            for (int i = 0; i <= 6; i++)
-                for (int j = i; j <= 6; j++) {
-                    // Find valid placements for piece i-j
-                    // Extensional is used as a table-constraint listing all valid
-                    // tuples.
-                    // Note that when i == j, only one of the orientations are used.
-                    REG valids;
-                    for (int pos = 0; pos < (width + 1) * height; ++pos) {
-                        if ((pos + 1) % (width + 1) != 0) { // not end-col
-                            if (board[pos] == i && board[pos + 1] == j)
-                                valids |= REG(pos) + REG(pos + 1);
-                            if (board[pos] == j && board[pos + 1] == i && i != j)
-                                valids |= REG(pos + 1) + REG(pos);
-                        }
-                        if (pos / (width + 1) < height - 1) { // not end-row
-                            if (board[pos] == i && board[pos + width + 1] == j)
-                                valids |= REG(pos) + REG(pos + width + 1);
-                            if (board[pos] == j && board[pos + width + 1] == i && i != j)
-                                valids |= REG(pos + width + 1) + REG(pos);
-                        }
-                    }
-                    extensional(*this, IntVarArgs({p1[domino_count], p2[domino_count]}), valids);
-
-                    // Link the current piece to the array where its
-                    // number is stored.
-                    element(*this, x, p1[domino_count], domino_count);
-                    element(*this, x, p2[domino_count], domino_count);
-                    domino_count++;
-                }
-        }
-
-        // Branch by piece
-        IntVarArgs ps(28 * 2);
-        for (int i = 0; i < 28; i++) {
-            ps[2 * i] = p1[i];
-            ps[2 * i + 1] = p2[i];
-        }
-
-        branch(*this, ps, INT_VAR_NONE(), INT_VAL_MIN());
+    for (int i = 0; i < height; i++) {
+        board[i * (width + 1) + 8] = -1;
+        rel(model, x[i * (width + 1) + 8] == 28);
     }
 
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int h = 0; h < height; ++h) {
-            os << "\t";
-            for (int w = 0; w < width; ++w) {
-                int val = x[h * (width + 1) + w].min();
-                char c = val < 10 ? '0' + val : 'A' + (val - 10);
-                os << c;
+    auto p1 = model.int_vars(28, 0, (width + 1) * height - 1);
+    auto p2 = model.int_vars(28, 0, (width + 1) * height - 1);
+
+    if (opt.propagation() == PROP_ELEMENT) {
+        int domino_count = 0;
+        const int max_position = (width + 1) * height - 1;
+        int possible_diffs_a[] = {1, width + 1};
+        const IntSet possible_diffs(possible_diffs_a, 2);
+        for (int i = 0; i <= 6; i++)
+            for (int j = i; j <= 6; j++) {
+                const IntRef first = p1[domino_count];
+                const IntRef second = p2[domino_count];
+                auto difference = model.int_aux(-max_position, max_position);
+                auto diff = model.int_aux(1, width + 1);
+                rel(model, difference == first - second);
+                dom(model, diff, possible_diffs);
+                abs(model, difference, diff, IPL_DOM);
+                if (i == j)
+                    rel(model, first < second);
+                // A constant-board element needs a variable result fixed to the value.
+                element(model, board, first, model.int_aux(i, i));
+                element(model, board, second, model.int_aux(j, j));
+                element(model, x, first, 0, domino_count);
+                element(model, x, second, 0, domino_count);
+                domino_count++;
             }
-            os << '\n';
-        }
-        os << '\n';
+    } else {
+        int domino_count = 0;
+        for (int i = 0; i <= 6; i++)
+            for (int j = i; j <= 6; j++) {
+                TupleSet placements(2);
+                for (int pos = 0; pos < (width + 1) * height; pos++) {
+                    if ((pos + 1) % (width + 1) != 0) {
+                        if (board[pos] == i && board[pos + 1] == j)
+                            placements.add(IntArgs({pos, pos + 1}));
+                        if (board[pos] == j && board[pos + 1] == i && i != j)
+                            placements.add(IntArgs({pos + 1, pos}));
+                    }
+                    if (pos / (width + 1) < height - 1) {
+                        if (board[pos] == i && board[pos + width + 1] == j)
+                            placements.add(IntArgs({pos, pos + width + 1}));
+                        if (board[pos] == j && board[pos + width + 1] == i && i != j)
+                            placements.add(IntArgs({pos + width + 1, pos}));
+                    }
+                }
+                placements.finalize();
+                const IntRef first = p1[domino_count];
+                const IntRef second = p2[domino_count];
+                extensional(model, {first, second}, placements);
+                element(model, x, first, 0, domino_count);
+                element(model, x, second, 0, domino_count);
+                domino_count++;
+            }
     }
-    /// Constructor for cloning \a s
-    Domino(Domino& s) : Script(s), spec(s.spec), width(s.width), height(s.height) {
-        x.update(*this, s.x);
-    }
-    /// Copy space during cloning
-    Space*
-    copy() override {
-        return new Domino(*this);
-    }
-};
 
-/** \brief Main-function
- *  \relates Domino
- */
+    std::vector<IntRef> ps;
+    ps.reserve(56);
+    for (int i = 0; i < 28; i++) {
+        ps.push_back(p1[i]);
+        ps.push_back(p2[i]);
+    }
+    branch(model, ps, INT_VAR_NONE(), INT_VAL_MIN());
+
+    output_callback(model, "domino", {x}, [x, width, height](ModelOutputContext& context) {
+        for (int h = 0; h < height; h++) {
+            context.stream() << "\t";
+            for (int w = 0; w < width; w++) {
+                int val = context.var(x[h * (width + 1) + w]).min();
+                char c = val < 10 ? static_cast<char>('0' + val) : static_cast<char>('A' + (val - 10));
+                context.stream() << c;
+            }
+            context.stream() << '\n';
+        }
+        context.stream() << '\n';
+    });
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Domino");
+    ModelSizeOptions opt("Domino");
     opt.size(0);
-    opt.propagation(Domino::PROP_ELEMENT);
-    opt.propagation(Domino::PROP_ELEMENT, "element");
-    opt.propagation(Domino::PROP_EXTENSIONAL, "extensional");
+    opt.propagation(PROP_ELEMENT);
+    opt.propagation(PROP_ELEMENT, "element");
+    opt.propagation(PROP_EXTENSIONAL, "extensional");
     opt.parse(argc, argv);
     if (opt.size() >= n_examples) {
         std::cerr << "Error: size must be between 0 and " << n_examples - 1 << '\n';
         return 1;
     }
-    Script::run<Domino, DFS, SizeOptions>(opt);
+
+    Model model = domino_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
-
 namespace {
 
     /** \name Puzzle specifications

@@ -33,9 +33,7 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -332,6 +330,7 @@ if edge_weight_type == "EXPLICIT" {
 } // namespace
 
 /**
+ * \file
  * \brief %Example: Travelling salesman problem (%TSP)
  *
  * Simple travelling salesman problem instances. Just meant
@@ -341,111 +340,74 @@ if edge_weight_type == "EXPLICIT" {
  * file with explicit edge weights or coordinates.
  *
  * \ingroup Example
- *
  */
-class TSP : public IntMinimizeScript {
-protected:
-    /// Problem instance to be solved
-    Problem p;
-    /// Successor edges
-    IntVarArray succ;
-    /// Total cost of travel
-    IntVar total;
+static Model
+tsp_model(const InstanceOptions& opt, const Problem& p) {
+    const int n = p.size();
+    Model model;
+    auto successors = model.int_vars(n, 0, n - 1);
+    auto edge_costs = model.int_auxs(n, Int::Limits::min, Int::Limits::max);
+    auto total = model.int_var(0, p.max());
 
-public:
-    /// Actual model
-    TSP(const InstanceOptions& opt)
-        : IntMinimizeScript(opt), p(problem(opt)), succ(*this, p.size(), 0, p.size() - 1), total(*this, 0, p.max()) {
-        int n = p.size();
+    IntArgs c(n * n, p.d());
+    circuit(model, c, successors, edge_costs, total, opt.ipl());
 
-        // Cost matrix
-        IntArgs c(n * n, p.d());
+    auto p0 = model.int_aux(0, n - 1);
+    element(model, successors, p0, 0);
+    rel(model, p0 < successors[0]);
 
-        // Cost of each edge
-        IntVarArgs costs(*this, n, Int::Limits::min, Int::Limits::max);
+    branch(model, edge_costs, INT_VAR_REGRET_MAX_MAX(), INT_VAL_MIN());
+    branch(model, successors, INT_VAR_MIN_MIN(), INT_VAL_MIN());
+    minimize(model, total);
 
-        // Enforce that the successors yield a tour with appropriate costs
-        circuit(*this, c, succ, costs, total, opt.ipl());
+    output_callback(model, "tsp", {Model::IntExprArgs(successors) << total},
+                    [successors, total](ModelOutputContext& context) {
+                        bool assigned = true;
+                        for (IntRef next : successors)
+                            if (!context.var(next).assigned()) {
+                                assigned = false;
+                                break;
+                            }
+                        if (assigned) {
+                            context.stream() << "\tTour: ";
+                            int i = 0;
+                            do {
+                                context.stream() << i << " -> ";
+                                i = context.value(successors[i]);
+                            } while (i != 0);
+                            context.stream() << 0 << '\n';
+                        } else {
+                            context.stream() << "\tTour: " << '\n';
+                            for (std::size_t i = 0; i < successors.size(); i++)
+                                context.stream() << "\t" << i << " -> " << context.var(successors[i]) << '\n';
+                        }
+                        context.stream() << "\tCost: " << context.var(total) << '\n';
+                    });
+    return model;
+}
 
-        // Just assume that the circle starts forwards
-        {
-            IntVar p0(*this, 0, n - 1);
-            element(*this, succ, p0, 0);
-            rel(*this, p0, IRT_LT, succ[0]);
-        }
-
-        // First enumerate cost values, prefer those that maximize cost reduction
-        branch(*this, costs, INT_VAR_REGRET_MAX_MAX(), INT_VAL_MIN());
-
-        // Then fix the remaining successors
-        branch(*this, succ, INT_VAR_MIN_MIN(), INT_VAL_MIN());
-    }
-    /// Return solution cost
-    IntVar
-    cost() const override {
-        return total;
-    }
-    /// Constructor for cloning \a s
-    TSP(TSP& s) : IntMinimizeScript(s), p(s.p) {
-        succ.update(*this, s.succ);
-        total.update(*this, s.total);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new TSP(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        bool assigned = true;
-        for (auto s : succ) {
-            if (!s.assigned()) {
-                assigned = false;
-                break;
-            }
-        }
-        if (assigned) {
-            os << "\tTour: ";
-            int i = 0;
-            do {
-                os << i << " -> ";
-                i = succ[i].val();
-            } while (i != 0);
-            os << 0 << '\n';
-            os << "\tCost: " << total << '\n';
-        } else {
-            os << "\tTour: " << '\n';
-            for (int i = 0; i < succ.size(); i++) {
-                os << "\t" << i << " -> " << succ[i] << '\n';
-            }
-            os << "\tCost: " << total << '\n';
-        }
-    }
-};
-
-/** \brief Main-function
- *  \relates TSP
- */
 int
 main(int argc, char* argv[]) {
-    InstanceOptions opt("TSP", instance_spec);
+    ModelDriverOptions<InstanceOptions> opt("TSP", instance_spec);
     opt.instance("0");
     opt.solutions(0);
     opt.ipl(IPL_DOM);
     opt.parse(argc, argv);
 
+    Problem p;
     try {
-        if (!problem(opt).valid()) {
-            std::cerr << "Error: instance must be a number between 0 and " << ps_n - 1 << " or a TSPLIB file" << '\n';
-            return 1;
-        }
+        p = problem(opt);
     } catch (const Instance::Error& e) {
         std::cerr << e.what() << '\n';
         return 1;
     }
+    if (!p.valid()) {
+        std::cerr << "Error: instance must be a number between 0 and " << ps_n - 1 << " or a TSPLIB file" << '\n';
+        return 1;
+    }
 
-    IntMinimizeScript::run<TSP, BAB, InstanceOptions>(opt);
+    Model model = tsp_model(opt, p);
+    run_model(opt, std::move(model));
     return 0;
 }
 

@@ -91,8 +91,8 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 The new Model component records a model as data and compiles it into spaces
-for search, so a model needs no Space subclass.
-fzn-gecode is now built on Model.
+for search, so a model needs no Space subclass. The examples and fzn-gecode
+are now built on Model.
 
 [ENTRY]
 Module: model
@@ -333,6 +333,19 @@ The MiniZinc arg_sort over integers posts Gecode's sorted constraint with a
 permutation, plus a tie-break that keeps equal values in their original order,
 instead of the MiniZinc decomposition into element constraints.
 
+
+[ENTRY]
+Module: example
+What:   change
+Rank:   major
+[DESCRIPTION]
+The examples were rewritten in place as Model programs instead of Space
+subclasses. Each keeps its name and options and adds the Model compilation
+options; search statistics can differ where Model posts different
+propagators. The Space subclass examples remain in the Gecode 6 sources. A
+build without Model builds no examples, the examples target builds all
+examples, and installing Gecode with Model copies their sources and a
+standalone CMake project to share/doc/gecode/examples.
 
 [ENTRY]
 Module: other

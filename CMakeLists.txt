@@ -274,6 +274,11 @@ if(GECODE_ENABLE_DRIVER)
   gecode_force_option_on(GECODE_ENABLE_SEARCH "Driver requires search")
   gecode_force_option_on(GECODE_ENABLE_INT_VARS "Driver requires int variables")
 endif()
+# The examples are Model programs; a Model-free build leaves them out.
+if(GECODE_ENABLE_EXAMPLES AND NOT GECODE_ENABLE_MODEL)
+  message(STATUS "Disabling GECODE_ENABLE_EXAMPLES: examples require Model")
+  set(GECODE_ENABLE_EXAMPLES OFF)
+endif()
 if(GECODE_ENABLE_FLATZINC)
   if(NOT GECODE_ENABLE_MODEL)
     message(FATAL_ERROR
@@ -1685,6 +1690,14 @@ if(GECODE_INSTALL)
       FILES_MATCHING
         PATTERN "*.cpp"
         PATTERN "CMakeLists.txt")
+    install(DIRECTORY examples/
+      DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/gecode/examples
+      FILES_MATCHING
+        PATTERN "*.cpp"
+        PATTERN "*.hh"
+        PATTERN "*.hpp"
+        PATTERN "CMakeLists.txt"
+        PATTERN "model" EXCLUDE)
   endif()
 
   install(FILES ${PROJECT_BINARY_DIR}/gecode/support/config.hpp
