@@ -146,7 +146,7 @@ namespace Test::Int {
         return reified && ((rms & (1 << std::to_underlying(Gecode::RM_IMP))) != 0);
     }
     forceinline bool
-    Test::pmi() const {
+    Test::rimp() const {
         return reified && ((rms & (1 << std::to_underlying(Gecode::RM_RIMP))) != 0);
     }
     inline Test::Test(TestTags tags, const std::string& p, const std::string& s, int a, const Gecode::IntSet& d, bool r,

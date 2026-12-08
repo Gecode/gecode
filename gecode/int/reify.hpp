@@ -73,7 +73,7 @@ namespace Gecode {
         return Reify(x, RM_IMP);
     }
     forceinline Reify
-    pmi(BoolVar x) {
+    rimp(BoolVar x) {
         return Reify(x, RM_RIMP);
     }
 

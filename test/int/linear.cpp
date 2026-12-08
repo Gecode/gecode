@@ -306,15 +306,15 @@ namespace Test::Int::Linear {
             IntVarArgs x;
             BoolVarArgs bx;
             IntArgs a;
-            EmptyFixture eq, nq, bool_lq, reified, imp, pmi;
+            EmptyFixture eq, nq, bool_lq, reified, imp, rimp;
             linear(eq, x, IRT_EQ, 0, IPL_DOM);
             linear(nq, a, x, IRT_NQ, 0);
             linear(bool_lq, a, bx, IRT_LQ, -1);
             linear(reified, x, IRT_EQ, 1, Reify(reified.b));
             linear(imp, a, bx, IRT_GQ, 1, Reify(imp.b, RM_IMP));
-            linear(pmi, bx, IRT_LQ, 0, Reify(pmi.b, RM_RIMP));
+            linear(rimp, bx, IRT_LQ, 0, Reify(rimp.b, RM_RIMP));
             return (eq.status() == SS_SOLVED) && (nq.status() == SS_FAILED) && (bool_lq.status() == SS_FAILED) &&
-                   reified.is_solved_with_b(0) && imp.is_solved_with_b(0) && pmi.is_solved_with_b(1);
+                   reified.is_solved_with_b(0) && imp.is_solved_with_b(0) && rimp.is_solved_with_b(1);
         }
     };
     Empty empty;

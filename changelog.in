@@ -125,8 +125,9 @@ FRT_LT, SRT_LT) and other abbreviated enum constants to descriptive names,
 without compatibility aliases. Less-or-equal constants keep the _LQ suffix.
 [MORE]
 Public renames include RestartMode (RM_* to RESTART_*), ReifyMode (RM_PMI to
-RM_RIMP), TaskType (TT_FIXP/S/E to TT_FIXED_PROCESSING/START/END), SetRelType
-(SRT_DISJ/CMPL to SRT_DISJOINT/COMPLEMENT), SetOpType (SOT_DUNION/INTER to
+RM_RIMP, and pmi() to rimp()), TaskType (TT_FIXP/S/E to
+TT_FIXED_PROCESSING/START/END), SetRelType (SRT_DISJ/CMPL to
+SRT_DISJOINT/COMPLEMENT), SetOpType (SOT_DUNION/INTER to
 SOT_DISJOINT_UNION/INTERSECTION), ScriptMode (SM_STAT to SM_STATISTICS),
 SearchTracer::EngineType (AOE to OTHER), and abbreviated test and internal
 enum constants. See docs/gecode-7-migration.md.

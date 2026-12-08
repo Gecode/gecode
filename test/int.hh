@@ -292,7 +292,7 @@ namespace Test::Int {
         /// Test whether implication as reification mode is supported
         bool imp() const;
         /// Test whether reverse implication as reification mode is supported
-        bool pmi() const;
+        bool rimp() const;
         //@}
     public:
         /**

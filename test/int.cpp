@@ -926,7 +926,7 @@ namespace Test::Int {
                     }
                 }
 
-                if (pmi()) {
+                if (rimp()) {
                     {
                         START_TEST("Assignment reified (rewrite after post, <=)");
                         TestSpace* s = new TestSpace(arity, dom, this, RM_RIMP);
