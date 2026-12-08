@@ -48,10 +48,25 @@ namespace Gecode::Search {
         return b;
     }
 
+    /**
+     * \brief Return \a s as the space type \a T of a builder
+     *
+     * Throws WrongSpaceType for a space of another type, before an engine
+     * takes ownership of \a s.
+     */
+    template <class T>
+    forceinline T*
+    build_space(Space* s) {
+        T* t = dynamic_cast<T*>(s);
+        if ((s != nullptr) && (t == nullptr))
+            throw WrongSpaceType("Search::build");
+        return t;
+    }
+
     template <class T, class E>
     forceinline Engine*
     build(Space* s, const Options& opt) {
-        E engine(dynamic_cast<T*>(s), opt);
+        E engine(build_space<T>(s), opt);
         Base<T>* eb = &engine;
         Engine* e = eb->e;
         eb->e = nullptr;
@@ -61,7 +76,7 @@ namespace Gecode::Search {
     template <class T, template <class> class E>
     forceinline Engine*
     build(Space* s, const Options& opt) {
-        E<T> engine(dynamic_cast<T*>(s), opt);
+        E<T> engine(build_space<T>(s), opt);
         Base<T>* eb = &engine;
         Engine* e = eb->e;
         eb->e = nullptr;

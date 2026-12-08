@@ -1581,6 +1581,46 @@ namespace Test::Search {
 
     PBSConstructionFailure pbs_construction_failure;
 
+    /// A builder rejects a space of another type, also inside a portfolio
+    class BuilderWrongSpace : public Base {
+        /// Whether a builder rejects \a root
+        static bool
+        builder_rejects(SolveImmediate& root) {
+            std::unique_ptr<Gecode::Search::Builder> b(Gecode::dfs<FailImmediate>());
+            try {
+                std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+            } catch (const Gecode::Search::WrongSpaceType&) {
+                return true;
+            }
+            return false;
+        }
+        /// Whether a portfolio with \a threads rejects \a root for one of its builders
+        static bool
+        portfolio_rejects(SolveImmediate& root, unsigned int threads) {
+            Gecode::Search::Options o;
+            o.threads = threads;
+            Gecode::SEBs sebs(2);
+            sebs[0] = Gecode::dfs<SolveImmediate>();
+            sebs[1] = Gecode::dfs<FailImmediate>();
+            try {
+                Gecode::PBS<SolveImmediate> engine(&root, sebs, o);
+            } catch (const Gecode::Search::WrongSpaceType&) {
+                return true;
+            }
+            return false;
+        }
+
+    public:
+        BuilderWrongSpace() : Base("Search::Builder::WrongSpace") {}
+        bool
+        run() override {
+            SolveImmediate root(HTB_NONE, HTB_NONE, HTB_NONE);
+            return builder_rejects(root) && portfolio_rejects(root, 1U) && portfolio_rejects(root, 2U);
+        }
+    };
+
+    BuilderWrongSpace builder_wrong_space;
+
     /// Pause before search or after its first node, then resume enumeration
     class WorkerControlSequentialPause : public Base {
         class Pause : public Gecode::Search::Stop {
