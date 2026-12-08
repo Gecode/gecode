@@ -358,12 +358,22 @@ namespace Test::Model { namespace {
                 const BoolRef x = m.bool_var(1, 1), y = m.bool_var(0, 1);
                 return [&m, x, y](Gecode::Model::Reify q) { rel(m, x || y, q); };
             };
-            return !(!rejects_invalid_controls(int_rel) || !rejects_invalid_controls(int_compound) ||
-                     !rejects_invalid_controls(int_linear) || !rejects_invalid_controls(int_count) ||
-                     !rejects_invalid_controls(int_dom) || !rejects_invalid_controls(bool_rel) ||
-                     !rejects_invalid_controls(bool_linear) || !rejects_invalid_controls(bool_expression) ||
-                     !keeps_literal_controls(int_rel) || !keeps_literal_controls(int_linear) ||
-                     !keeps_literal_controls(bool_linear));
+            if (!rejects_invalid_controls(int_rel) || !rejects_invalid_controls(int_compound) ||
+                !rejects_invalid_controls(int_linear) || !rejects_invalid_controls(int_count) ||
+                !rejects_invalid_controls(int_dom) || !rejects_invalid_controls(bool_rel) ||
+                !rejects_invalid_controls(bool_linear) || !rejects_invalid_controls(bool_expression) ||
+                !keeps_literal_controls(int_rel) || !keeps_literal_controls(int_linear) ||
+                !keeps_literal_controls(bool_linear))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            auto set_rel = [](Gecode::Model& m) {
+                const SetRef a = m.set_var(IntSet(1, 1), IntSet(1, 1));
+                return [&m, a](Gecode::Model::Reify q) { rel(m, a, SRT_EQ, a, q); };
+            };
+            return !(!rejects_invalid_controls(set_rel) || !keeps_literal_controls(set_rel));
+#else
+            return true;
+#endif
         }
     } reification_control_validation;
 
@@ -460,6 +470,24 @@ namespace Test::Model { namespace {
                 !rejects<ModelInvalidArgument>(model, [&] { element(model, b, i, b[0], bad); }) ||
                 !rejects<Int::OutOfLimits>(model, [&] { element(model, b, i, INT_MIN, b[0]); }))
                 return false;
+#ifdef GECODE_HAS_SET_VARS
+            const SetRef s = model.set_var(IntSet::empty, IntSet(0, 2));
+            const std::vector<SetRef> matrix{s, s, s, s};
+            if (!rejects<Int::OutOfLimits>(model, [&] { element(model, std::vector<SetRef>{s, s}, i, INT_MIN, s); }) ||
+                !rejects<Int::OutOfLimits>(model, [&] { element(model, IntSetArgs{IntSet(0, 0)}, i, INT_MIN, s); }) ||
+                !rejects<Int::OutOfLimits>(model,
+                                           [&] { element(model, matrix, i, Int::Limits::max, 2, i, 0, 2, s); }) ||
+                !rejects<Int::OutOfLimits>(model, [&] { element(model, matrix, i, 0, 2, i, Int::Limits::max, 2, s); }))
+                return false;
+            // The column and row offsets are checked separately, as lowering
+            // shifts each index by its own offset.
+            Gecode::Model shifted_rows;
+            const SetRef t = shifted_rows.set_var(IntSet::empty, IntSet(0, 2));
+            const IntRef row = shifted_rows.int_var(1500000000, 1500000001), column = shifted_rows.int_var(0, 1);
+            element(shifted_rows, std::vector<SetRef>{t, t, t, t}, column, 0, 2, row, 1500000000, 2, t);
+            if (shifted_rows.operation_count() != 1 || shifted_rows.compile().root()->status() == SS_FAILED)
+                return false;
+#endif
             if (model.operation_count() != 0)
                 return false;
 
@@ -841,6 +869,22 @@ namespace Test::Model { namespace {
                 if (!starts_with(error, "weighted_spanning_tree(Model): "))
                     return false;
             }
+#ifdef GECODE_HAS_SET_VARS
+            auto s = m.set_var(IntSet::empty, IntSet(0, 3));
+            try {
+                weights(m, IntArgs({1, 2}), IntArgs({1}), s, y);
+                return false;
+            } catch (const Set::ArgumentSizeMismatch&) {
+                // Expected
+            }
+            try {
+                global_cardinality(m, {s}, IntArgs({2, 1}), {x[0], x[1]});
+                return false;
+            } catch (const ModelInvalidArgument& error) {
+                if (!starts_with(error, "global_cardinality(Model,set): "))
+                    return false;
+            }
+#endif
             try {
                 assign(m, std::vector<IntRef>{IntRef()}, INT_VAR_NONE(), INT_ASSIGN_MIN());
                 return false;
@@ -865,6 +909,16 @@ namespace Test::Model { namespace {
         empty_destination_branch() {
             Gecode::Model empty;
             Gecode::Model foreign;
+#ifdef GECODE_HAS_SET_VARS
+            const SetRef foreign_set = foreign.set_var(IntSet::empty, IntSet(0, 3));
+            for (const SetRef variable : {SetRef(), foreign_set})
+                try {
+                    branch(empty, std::vector<SetRef>{variable}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                    return false;
+                } catch (const ModelInvalidHandle&) {
+                    // Expected
+                }
+#endif
             (void)foreign;
             return empty.operation_count() == 0;
         }

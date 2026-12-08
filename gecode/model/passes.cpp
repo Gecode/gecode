@@ -95,6 +95,10 @@ namespace Gecode {
                 return "branching object";
             case Kind::Trace:
                 return "trace";
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetBranch:
+                return "set branching";
+#endif
             default:
                 return nullptr;
             }
@@ -443,6 +447,20 @@ namespace Gecode {
                 return &s.custom->branch_objects[index];
             case PassView::Trace:
                 return &s.custom->traces[index];
+#ifdef GECODE_HAS_SET_VARS
+            case PassView::SetBranch:
+                return &s.sets->branches[index];
+            case PassView::SetConstraint:
+                return &s.sets->records[index];
+            case PassView::SetGlobal:
+                return &s.sets->globals.records[index];
+            case PassView::SetArray:
+                return &s.sets->array_records[index];
+            case PassView::SetChannel:
+                return &s.sets->channel_records[index];
+            case PassView::SetExpression:
+                return &s.sets->expressions[index];
+#endif
             case PassView::End:
                 break;
             }
@@ -711,6 +729,27 @@ namespace Gecode {
     ModelPassContext::bool_expr(BoolAux variable) const {
         return bool_expr(_state->resolve(ModelVariableType::Boolean, variable.id()));
     }
+#ifdef GECODE_HAS_SET_VARS
+    Model::SetExpr
+    ModelPassContext::set_expr(std::uint32_t index) const {
+        _state->inspect();
+        return Model::SetExpr(Access::make<SetRef>(_state->local_id(ModelVariableType::Set, index)));
+    }
+    Model::SetExpr
+    ModelPassContext::set_expr(SetRef variable) const {
+        return set_expr(_state->resolve(ModelVariableType::Set, variable.id()));
+    }
+    Model::SetExpr
+    ModelPassContext::set_expr(SetAux variable) const {
+        return set_expr(_state->resolve(ModelVariableType::Set, variable.id()));
+    }
+    void
+    ModelPassContext::remove_set_aux(std::uint32_t index) {
+        _state->inspect();
+        _state->require_local(ModelVariableType::Set, index);
+        _state->remove[ModelDetail::family_index<ModelDetail::SetFamily>()].push_back(index);
+    }
+#endif
 
     void
     ModelPassContext::erase(ModelPassOperation token) {
@@ -942,6 +981,10 @@ namespace Gecode {
                 return ModelVariableType::Integer;
             case TraceKind::Boolean:
                 return ModelVariableType::Boolean;
+#ifdef GECODE_HAS_SET_VARS
+            case TraceKind::Set:
+                return ModelVariableType::Set;
+#endif
             case TraceKind::General:
                 break;
             }
@@ -979,6 +1022,10 @@ namespace Gecode {
                                   r.int_count, visit);
             visit_dependency_span(state.handles, ModelVariableType::Boolean, custom.bool_dependencies, r.bool_first,
                                   r.bool_count, visit);
+#ifdef GECODE_HAS_SET_VARS
+            visit_dependency_span(state.handles, ModelVariableType::Set, custom.set_dependencies, r.set_first,
+                                  r.set_count, visit);
+#endif
         }
 
     }} // namespace ModelDetail

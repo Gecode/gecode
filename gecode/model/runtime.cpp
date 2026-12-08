@@ -112,6 +112,10 @@ namespace Gecode {
             IntValBranch int_values;
             BoolVarBranch bool_variables;
             BoolValBranch bool_values;
+#ifdef GECODE_HAS_SET_VARS
+            TieBreak<SetVarBranch> set_variables;
+            SetValBranch set_values;
+#endif
         };
 
         /// The completion groups of a root in registration order
@@ -123,17 +127,26 @@ namespace Gecode {
         struct CompletionVariables {
             IntVarArray ints;
             BoolVarArray bools;
+#ifdef GECODE_HAS_SET_VARS
+            SetVarArray sets;
+#endif
 
             /// Update from \a s during cloning.
             void
             update(Space& home, CompletionVariables& s) {
                 ints.update(home, s.ints);
                 bools.update(home, s.bools);
+#ifdef GECODE_HAS_SET_VARS
+                sets.update(home, s.sets);
+#endif
             }
             /// Whether every variable is assigned
             bool
             assigned() const {
                 bool result = ints.assigned() && bools.assigned();
+#ifdef GECODE_HAS_SET_VARS
+                result = result && sets.assigned();
+#endif
                 return result;
             }
             /// Post the ordinary branchings of \a group over the variables in \a home.
@@ -143,6 +156,10 @@ namespace Gecode {
                     Gecode::branch(home, IntVarArgs(ints), group.int_variables, group.int_values);
                 if (bools.size() > 0)
                     Gecode::branch(home, BoolVarArgs(bools), group.bool_variables, group.bool_values);
+#ifdef GECODE_HAS_SET_VARS
+                if (sets.size() > 0)
+                    Gecode::branch(home, SetVarArgs(sets), group.set_variables, group.set_values);
+#endif
             }
         };
 
@@ -192,7 +209,12 @@ namespace Gecode {
         ModelDetail::DependencySpans
         objective_dependencies(const ModelDetail::CustomObjective& objective) noexcept {
             return {{objective.integers.data(), objective.integers.size()},
-                    {objective.booleans.data(), objective.booleans.size()}};
+                    {objective.booleans.data(), objective.booleans.size()}
+#ifdef GECODE_HAS_SET_VARS
+                    ,
+                    {objective.sets.data(), objective.sets.size()}
+#endif
+            };
         }
 
         ModelDetail::ConfiguredBranchPlan
@@ -249,6 +271,10 @@ namespace Gecode {
                     if (ModelDetail::is_assignment(store.bool_branches[operation.index].value_selection))
                         throw ModelInvalidArgument("CompiledModel::root(plan): Boolean assignment is unsupported");
                     break;
+#ifdef GECODE_HAS_SET_VARS
+                case ModelDetail::OperationKind::SetBranch:
+                    throw ModelInvalidArgument("CompiledModel::root(plan): set branching is unsupported");
+#endif
                 default:
                     break;
                 }
@@ -281,6 +307,13 @@ namespace Gecode {
             return ModelDetail::BoolIdentity::require(x, where);
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        SetRef
+        identity(const Model::SetExpr& x, const char* where) {
+            return ModelDetail::SetIdentity::require(x, where);
+        }
+#endif
+
         /// Return the declared dependencies \a x of \a view as native variables.
         template <class Ref, class Expressions>
         VariableFamily<Ref>::VarArgs
@@ -310,6 +343,13 @@ namespace Gecode {
         return declared_dependencies<BoolRef>(*this, "bool_vars");
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    SetVarArgs
+    ModelDependencyView::set_vars() const {
+        return declared_dependencies<SetRef>(*this, "set_vars");
+    }
+#endif
+
     IntVar
     ModelDependencyView::int_var(std::size_t position) const {
         return dependency<IntRef>(*this, "int_var", position);
@@ -319,6 +359,13 @@ namespace Gecode {
     ModelDependencyView::bool_var(std::size_t position) const {
         return dependency<BoolRef>(*this, "bool_var", position);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    SetVar
+    ModelDependencyView::set_var(std::size_t position) const {
+        return dependency<SetRef>(*this, "set_var", position);
+    }
+#endif
 
     IntVar
     ModelDependencyView::var(IntRef x) const {
@@ -359,6 +406,23 @@ namespace Gecode {
     ModelDependencyView::var(const Model::BoolExprArgs& x) const {
         return declared_collection<BoolRef>(*this, x);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    SetVar
+    ModelDependencyView::var(SetRef x) const {
+        return dependency<SetRef>(*this, "var", x);
+    }
+
+    SetVar
+    ModelDependencyView::var(Model::SetExpr x) const {
+        return var(ModelDetail::SetIdentity::require(std::move(x), qualified_function(*this, "var").c_str()));
+    }
+
+    SetVarArgs
+    ModelDependencyView::var(const Model::SetExprArgs& x) const {
+        return declared_collection<SetRef>(*this, x);
+    }
+#endif
 
     ModelPropagatorContext::ModelPropagatorContext(ModelSpace& home,
                                                    const ModelDetail::DependencySpans& dependencies) noexcept
@@ -531,6 +595,21 @@ namespace Gecode {
     ModelDetail::BoolFamily::variables(Space& home, const Records& r) {
         return interval_variables<BoolVarArray, BoolVar>(home, r.bool_domains, noun);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    forceinline SetVarArray
+    ModelDetail::SetFamily::variables(Space& home, const Records& r) {
+        SetVarArray variables(home, model_space_variable_count(count(r), noun));
+        for (int i = 0; i < variables.size(); i++) {
+            const SetDomain& domain = r.sets->domains[static_cast<std::size_t>(i)];
+            const std::size_t upper_first = domain.first + 2 * static_cast<std::size_t>(domain.glb_ranges);
+            variables[i] = SetVar(home, range_set(r.sets->bounds, domain.first, static_cast<int>(domain.glb_ranges)),
+                                  range_set(r.sets->bounds, upper_first, static_cast<int>(domain.lub_ranges)),
+                                  domain.card_min, domain.card_max);
+        }
+        return variables;
+    }
+#endif
 
     namespace {
         /// Return the variables of every family \a F of \a r, created in
@@ -1055,6 +1134,19 @@ namespace Gecode {
             variables.bools = BoolVarArray(home, bools);
             add_completion_group(home, std::move(group), variables);
         }
+
+#ifdef GECODE_HAS_SET_VARS
+        void
+        add_completion(ModelSpace& home, const SetVarArgs& sets, const TieBreak<SetVarBranch>& variables,
+                       const SetValBranch& values) {
+            CompletionGroup group;
+            group.set_variables = variables;
+            group.set_values = values;
+            CompletionVariables group_variables;
+            group_variables.sets = SetVarArray(home, sets);
+            add_completion_group(home, std::move(group), group_variables);
+        }
+#endif
     } // namespace ModelDetail
 
     namespace {
@@ -1560,6 +1652,28 @@ namespace Gecode {
     ModelSpace::bool_values(const ModelVariableGroup& group) const {
         return read_group_values<BoolRef>(*this, group);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    SetVar
+    ModelSpace::var(SetRef x) const {
+        return retained_var(*this, x, "ModelSpace::var");
+    }
+
+    SetVarArgs
+    ModelSpace::var(const Model::SetRefArgs& x) const {
+        return retained_vars(*this, x);
+    }
+
+    std::vector<IntSet>
+    ModelSpace::values(const Model::SetRefArgs& x) const {
+        return read_values(*this, x, "ModelSpace::values");
+    }
+
+    std::vector<IntSet>
+    ModelSpace::set_values(const ModelVariableGroup& group) const {
+        return read_group_values<SetRef>(*this, group);
+    }
+#endif
 
 } // namespace Gecode
 

@@ -214,6 +214,20 @@ namespace Gecode::ModelDetail {
             case OperationKind::OpenIntList:
                 lower_open_int_list(lowering, index);
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case OperationKind::Set:
+                lower_set(lowering, index);
+                break;
+            case OperationKind::SetArray:
+                lower_set_array(lowering, index);
+                break;
+            case OperationKind::SetChannel:
+                lower_set_channel(lowering, index);
+                break;
+            case OperationKind::SetBranch:
+                lower_set_branch(lowering, index);
+                break;
+#endif
             case OperationKind::IntExpression:
             case OperationKind::BoolExpression:
             case OperationKind::Symmetry:
@@ -230,6 +244,10 @@ namespace Gecode::ModelDetail {
             case OperationKind::WeightedTree:
             case OperationKind::Path:
             case OperationKind::Steiner:
+#ifdef GECODE_HAS_SET_VARS
+            case OperationKind::SetExpression:
+            case OperationKind::SetGlobal:
+#endif
             case OperationKind::End:
                 GECODE_NEVER;
             }
@@ -413,7 +431,12 @@ namespace Gecode::ModelDetail {
         /// Return the declared dependencies of custom record \a index.
         DependencySpans
         custom_dependencies(const CustomStore& custom, std::uint32_t index) noexcept {
-            return dependency_spans(custom.records[index], custom.int_dependencies, custom.bool_dependencies);
+            return dependency_spans(custom.records[index], custom.int_dependencies, custom.bool_dependencies
+#ifdef GECODE_HAS_SET_VARS
+                                    ,
+                                    custom.set_dependencies
+#endif
+            );
         }
 
         void
@@ -501,6 +524,11 @@ namespace Gecode::ModelDetail {
             case TraceKind::Boolean:
                 spans.booleans = {custom.bool_dependencies.data() + record.first, record.count};
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case TraceKind::Set:
+                spans.sets = {custom.set_dependencies.data() + record.first, record.count};
+                break;
+#endif
             case TraceKind::General:
                 break;
             }
@@ -521,6 +549,11 @@ namespace Gecode::ModelDetail {
             case TraceKind::Boolean:
                 Gecode::trace(home, context.bool_vars(), record.events, static_cast<BoolTracer&>(*record.tracer));
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case TraceKind::Set:
+                Gecode::trace(home, context.set_vars(), record.events, static_cast<SetTracer&>(*record.tracer));
+                break;
+#endif
             case TraceKind::General:
                 Gecode::trace(home, record.events, static_cast<Tracer&>(*record.tracer));
                 break;

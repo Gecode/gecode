@@ -136,19 +136,38 @@ namespace Gecode {
         template <class Handle>
         static constexpr bool is_handle =
             std::is_same_v<Handle, Model::IntRef> || std::is_same_v<Handle, Model::IntAux> ||
-            std::is_same_v<Handle, Model::BoolRef> || std::is_same_v<Handle, Model::BoolAux>;
+            std::is_same_v<Handle, Model::BoolRef> || std::is_same_v<Handle, Model::BoolAux>
+#ifdef GECODE_HAS_SET_VARS
+            || std::is_same_v<Handle, Model::SetRef> || std::is_same_v<Handle, Model::SetAux>
+#endif
+            ;
 
     public:
         /// Integer dependencies
         Model::IntExprArgs integers;
         /// Boolean dependencies
         Model::BoolExprArgs booleans;
+#ifdef GECODE_HAS_SET_VARS
+        /// Set dependencies
+        Model::SetExprArgs sets;
+#endif
 
         /// No dependencies
         ModelDependencies() = default;
         /// The collection of each family, in field order
-        ModelDependencies(Model::IntExprArgs integers0, Model::BoolExprArgs booleans0 = {})
-            : integers(std::move(integers0)), booleans(std::move(booleans0)) {}
+        ModelDependencies(Model::IntExprArgs integers0, Model::BoolExprArgs booleans0 = {}
+#ifdef GECODE_HAS_SET_VARS
+                          ,
+                          Model::SetExprArgs sets0 = {}
+#endif
+                          )
+            : integers(std::move(integers0)), booleans(std::move(booleans0))
+#ifdef GECODE_HAS_SET_VARS
+              ,
+              sets(std::move(sets0))
+#endif
+        {
+        }
         /// The variables \a handles, each in the field of its family
         template <class... Handles>
             requires(is_handle<Handles> && ...)
@@ -167,6 +186,13 @@ namespace Gecode {
         add(const Model::BoolExpr& x) {
             booleans << x;
         }
+#ifdef GECODE_HAS_SET_VARS
+        /// Add the set variable \a x
+        void
+        add(const Model::SetExpr& x) {
+            sets << x;
+        }
+#endif
     };
 
     /**
@@ -186,11 +212,20 @@ namespace Gecode {
             std::span<const std::uint32_t> integers;
             /// Boolean variables
             std::span<const std::uint32_t> booleans;
+#ifdef GECODE_HAS_SET_VARS
+            /// Set variables
+            std::span<const std::uint32_t> sets;
+#endif
         };
         struct DependencyLookup;
         /// The native variable arrays of a ModelSpace, one per enabled
         /// family in the order of ModelDetail::Families.
-        using SpaceVariables = std::tuple<IntVarArray, BoolVarArray>;
+        using SpaceVariables = std::tuple<IntVarArray, BoolVarArray
+#ifdef GECODE_HAS_SET_VARS
+                                          ,
+                                          SetVarArray
+#endif
+                                          >;
     } // namespace ModelDetail
 
     /**
@@ -230,10 +265,18 @@ namespace Gecode {
         IntVarArgs int_vars() const;
         /// Return the declared Boolean dependencies in declaration order.
         BoolVarArgs bool_vars() const;
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the declared set dependencies in declaration order.
+        SetVarArgs set_vars() const;
+#endif
         /// Return a declared integer dependency by declaration index.
         IntVar int_var(std::size_t) const;
         /// Return a declared Boolean dependency by declaration index.
         BoolVar bool_var(std::size_t) const;
+#ifdef GECODE_HAS_SET_VARS
+        /// Return a declared set dependency by declaration index.
+        SetVar set_var(std::size_t) const;
+#endif
         /// \name Dependencies by handle
         //@{
         /// Return the declared dependency \a x as a native variable
@@ -241,6 +284,10 @@ namespace Gecode {
         IntVar var(Model::IntExpr x) const;
         BoolVar var(BoolRef x) const;
         BoolVar var(Model::BoolExpr x) const;
+#ifdef GECODE_HAS_SET_VARS
+        SetVar var(SetRef x) const;
+        SetVar var(Model::SetExpr x) const;
+#endif
         /// Return the native list of the open-list handle \a x
         OpenIntVarList var(OpenIntRefList x) const;
         /// Return the native list of the open-list handle \a x
@@ -257,6 +304,10 @@ namespace Gecode {
         IntVarArgs var(const Model::IntExprArgs& x) const;
         /// Return the declared Boolean dependencies \a x as native variables.
         BoolVarArgs var(const Model::BoolExprArgs& x) const;
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the declared set dependencies \a x as native variables.
+        SetVarArgs var(const Model::SetExprArgs& x) const;
+#endif
     };
 
     /// Read-only view of declared dependencies in one candidate or incumbent.
@@ -366,11 +417,18 @@ namespace Gecode {
         int int_value(std::size_t) const;
         /// Return a declared Boolean dependency by declaration index.
         bool bool_value(std::size_t) const;
+#ifdef GECODE_HAS_SET_VARS
+        /// Return a declared set dependency by declaration index.
+        IntSet set_value(std::size_t) const;
+#endif
         /// \name Values by handle
         //@{
         /// Return the value of the declared dependency \a x
         int value(IntRef x) const;
         bool value(BoolRef x) const;
+#ifdef GECODE_HAS_SET_VARS
+        IntSet value(SetRef x) const;
+#endif
         //@}
     };
 
@@ -682,6 +740,22 @@ namespace Gecode {
     GECODE_MODEL_EXPORT ModelSymmetryHandle diagonal_reflect(const Model::IntRefMatrix& m);
     /// The square matrix \a m can be reflected around its main diagonal
     GECODE_MODEL_EXPORT ModelSymmetryHandle diagonal_reflect(const Model::BoolRefMatrix& m);
+#ifdef GECODE_HAS_SET_VARS
+    /// Variables in \a x are interchangeable
+    GECODE_MODEL_EXPORT ModelSymmetryHandle variable_symmetry(const Model::SetExprArgs& x);
+    /// Variable sequences of size \a ss in \a x are interchangeable
+    GECODE_MODEL_EXPORT ModelSymmetryHandle variable_sequence_symmetry(const Model::SetExprArgs& x, int ss);
+    /// The rows of \a m are interchangeable
+    GECODE_MODEL_EXPORT ModelSymmetryHandle rows_interchange(const Model::SetRefMatrix& m);
+    /// The columns of \a m are interchangeable
+    GECODE_MODEL_EXPORT ModelSymmetryHandle columns_interchange(const Model::SetRefMatrix& m);
+    /// The rows of \a m can be reflected
+    GECODE_MODEL_EXPORT ModelSymmetryHandle rows_reflect(const Model::SetRefMatrix& m);
+    /// The columns of \a m can be reflected
+    GECODE_MODEL_EXPORT ModelSymmetryHandle columns_reflect(const Model::SetRefMatrix& m);
+    /// The square matrix \a m can be reflected around its main diagonal
+    GECODE_MODEL_EXPORT ModelSymmetryHandle diagonal_reflect(const Model::SetRefMatrix& m);
+#endif
 
     /// @}
 
@@ -701,6 +775,11 @@ namespace Gecode {
     GECODE_MODEL_EXPORT void branch(Model&, const Model::BoolExprArgs& variables, const TieBreak<BoolVarBranch>&,
                                     const BoolValBranch&, const ModelSymmetries& symmetries,
                                     BoolBranchFilter filter = nullptr, BoolVarValPrint print = nullptr);
+#ifdef GECODE_HAS_SET_VARS
+    GECODE_MODEL_EXPORT void branch(Model&, const Model::SetExprArgs& variables, const TieBreak<SetVarBranch>&,
+                                    const SetValBranch&, const ModelSymmetries& symmetries,
+                                    SetBranchFilter filter = nullptr, SetVarValPrint print = nullptr);
+#endif
 
     /// @}
 
@@ -751,6 +830,12 @@ namespace Gecode {
     GECODE_MODEL_EXPORT void trace(Model&, const Model::BoolExprArgs& x,
                                    int te = (TE_INIT | TE_PRUNE | TE_FIX | TE_FAIL | TE_DONE),
                                    BoolTracer& t = StdBoolTracer::def);
+#ifdef GECODE_HAS_SET_VARS
+    /// Trace the set variables \a x
+    GECODE_MODEL_EXPORT void trace(Model&, const Model::SetExprArgs& x,
+                                   int te = (TE_INIT | TE_PRUNE | TE_FIX | TE_FAIL | TE_DONE),
+                                   SetTracer& t = StdSetTracer::def);
+#endif
     /**
      * Trace propagation, commits and posting. A root that posts a second
      * general trace throws MoreThanOneTracer.
@@ -785,12 +870,37 @@ namespace Gecode {
 
     /// @}
 
+#ifdef GECODE_HAS_SET_VARS
+    /// \addtogroup TaskModelModelBranch
+    /// @{
+
+    /// Branch on \a variables, each a SetRef or SetAux identity, as the
+    /// integer branching does.
+    GECODE_MODEL_EXPORT void branch(Model&, const Model::SetExprArgs& variables, const TieBreak<SetVarBranch>&,
+                                    const SetValBranch&, SetBranchFilter filter = nullptr,
+                                    SetVarValPrint print = nullptr);
+    /// Branch on \a variable, a SetRef or SetAux identity.
+    GECODE_MODEL_EXPORT void branch(Model&, Model::SetExpr variable, const SetValBranch&,
+                                    SetVarValPrint print = nullptr);
+    /// Assign \a variables, each a SetRef or SetAux identity.
+    GECODE_MODEL_EXPORT void assign(Model&, const Model::SetExprArgs& variables, const TieBreak<SetVarBranch>&,
+                                    const SetAssign&, SetBranchFilter filter = nullptr, SetVarValPrint print = nullptr);
+    /// Assign \a variable, a SetRef or SetAux identity.
+    GECODE_MODEL_EXPORT void assign(Model&, Model::SetExpr variable, const SetAssign&, SetVarValPrint print = nullptr);
+    /// @}
+#endif
     /// \addtogroup TaskModelModelOutput
     /// @{
 
     /// \name Output declarations
     /// @{
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Output the value or values of \a x with \a format
+    GECODE_MODEL_EXPORT void output(Model&, SetRef x, const ModelOutputFormat& format = {});
+    /// Output the values of \a x with \a format
+    GECODE_MODEL_EXPORT void output(Model&, Model::SetRefArray x, const ModelOutputFormat& format = {});
+#endif
     /// Output the values of \a x with \a format
     GECODE_MODEL_EXPORT void output(Model&, Model::IntRefArray x, const ModelOutputFormat& format = {});
     /// Output the values of \a x with \a format
@@ -804,6 +914,10 @@ namespace Gecode {
      * between them; the other families follow the same rule.
      */
     GECODE_MODEL_EXPORT void output(Model&, Model::BoolRefMatrix x, const ModelOutputFormat& format = {});
+#ifdef GECODE_HAS_SET_VARS
+    /// Output the values of \a x as a grid, as above
+    GECODE_MODEL_EXPORT void output(Model&, Model::SetRefMatrix x, const ModelOutputFormat& format = {});
+#endif
 
     /// @}
     /**
@@ -887,6 +1001,9 @@ namespace Gecode {
         /// Return the number of compiled variables or operations
         std::size_t int_var_count() const noexcept;
         std::size_t bool_var_count() const noexcept;
+#ifdef GECODE_HAS_SET_VARS
+        std::size_t set_var_count() const noexcept;
+#endif
         std::size_t operation_count() const noexcept;
         //@}
         /// Test whether the model declares an objective
@@ -1103,6 +1220,9 @@ namespace Gecode {
          */
         IntVar var(IntRef x) const;
         BoolVar var(BoolRef x) const;
+#ifdef GECODE_HAS_SET_VARS
+        SetVar var(SetRef x) const;
+#endif
         /**
          * \brief Return the native list of the open-list handle \a x
          *
@@ -1148,6 +1268,14 @@ namespace Gecode {
         std::vector<int> int_values(const ModelVariableGroup&) const;
         /** Copy assigned values selected by a compiled Boolean group. */
         std::vector<unsigned char> bool_values(const ModelVariableGroup&) const;
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the variables of the set handles \a x, in order.
+        SetVarArgs var(const Model::SetRefArgs& x) const;
+        /// Return the assigned sets of the set handles \a x, in order
+        std::vector<IntSet> values(const Model::SetRefArgs& x) const;
+        /** Copy assigned sets selected by a compiled set group. */
+        std::vector<IntSet> set_values(const ModelVariableGroup&) const;
+#endif
         /**
          * \brief Read a scalar integer objective
          *

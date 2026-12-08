@@ -56,6 +56,12 @@ namespace Gecode::ModelDetail {
         release(Model::BoolExpr& expression) noexcept {
             release(Access::node(expression));
         }
+#ifdef GECODE_HAS_SET_VARS
+        static void
+        release(Model::SetExpr& expression) noexcept {
+            release(Access::node(expression));
+        }
+#endif
         template <class Expression>
         static void
         release(Pool<Expression>& expressions) noexcept {
@@ -89,6 +95,11 @@ namespace Gecode::ModelDetail {
             IntRelation,
             IntDomain,
             Element,
+#ifdef GECODE_HAS_SET_VARS
+            SetRelation,
+            SetDomain,
+            SetMixed
+#endif
         };
         const Kind kind;
         /// Return this node as \a Node, which must hold \a kind.
@@ -157,6 +168,44 @@ namespace Gecode::ModelDetail {
             return k == Kind::IntDomain;
         }
     };
+#ifdef GECODE_HAS_SET_VARS
+    struct BoolSetRelationNode : BoolExpressionNode {
+        Model::SetRelation relation;
+        explicit BoolSetRelationNode(Model::SetRelation r)
+            : BoolExpressionNode(Kind::SetRelation), relation(std::move(r)) {}
+        ~BoolSetRelationNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::SetRelation;
+        }
+    };
+    /// Whether \a set stands in \a relation to the constant \a domain.
+    struct BoolSetDomainNode : BoolExpressionNode {
+        Model::SetExpr set;
+        SetRelType relation;
+        IntSet domain;
+        BoolSetDomainNode(Model::SetExpr x, SetRelType r, IntSet d)
+            : BoolExpressionNode(Kind::SetDomain), set(std::move(x)), relation(r), domain(std::move(d)) {}
+        ~BoolSetDomainNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::SetDomain;
+        }
+    };
+    /// Whether \a set stands in \a relation to the integer \a integer.
+    struct BoolSetMixedNode : BoolExpressionNode {
+        Model::SetExpr set;
+        IntRelType relation;
+        Model::IntExpr integer;
+        BoolSetMixedNode(Model::SetExpr x, IntRelType r, Model::IntExpr y)
+            : BoolExpressionNode(Kind::SetMixed), set(std::move(x)), relation(r), integer(std::move(y)) {}
+        ~BoolSetMixedNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::SetMixed;
+        }
+    };
+#endif
 
     struct BoolExpressionBuilder {
         static Model::BoolExpr negation(Model::BoolExpr);
@@ -164,6 +213,11 @@ namespace Gecode::ModelDetail {
         static Model::BoolExpr relation(const Model::IntRelation&);
         static Model::BoolExpr domain(Model::IntExpr, const IntSet&);
         static Model::BoolExpr element(Pool<Model::BoolExpr>, Model::IntExpr);
+#ifdef GECODE_HAS_SET_VARS
+        static Model::BoolExpr set_relation(const Model::SetRelation&);
+        static Model::BoolExpr set_domain(Model::SetExpr, SetRelType, const IntSet&);
+        static Model::BoolExpr set_mixed(Model::SetExpr, IntRelType, Model::IntExpr);
+#endif
         /// Return an expression owning a new \a Node built from \a args.
         template <class Node, class... Args>
         static Model::BoolExpr
@@ -189,6 +243,11 @@ namespace Gecode::ModelDetail {
             IntElement,
             ConstantElement,
             Ite,
+#ifdef GECODE_HAS_SET_VARS
+            SetCardinality,
+            SetMin,
+            SetMax
+#endif
         };
         Kind kind;
         Pool<Model::IntExpr> inputs;
@@ -196,6 +255,9 @@ namespace Gecode::ModelDetail {
         Pool<int> weights;
         Model::BoolExpr condition;
         int parameter;
+#ifdef GECODE_HAS_SET_VARS
+        Model::SetExpr set;
+#endif
         IntExpressionNode(Kind k, Pool<Model::IntExpr> i, Pool<int> v, Pool<int> w, Model::BoolExpr c, int p)
             : kind(k), inputs(std::move(i)), values(std::move(v)), weights(std::move(w)), condition(std::move(c)),
               parameter(p) {}
@@ -211,6 +273,9 @@ namespace Gecode::ModelDetail {
         static Model::IntExpr make(IntExpressionNode::Kind, Pool<Model::IntExpr>, Pool<int> = {}, int = 0,
                                    Model::BoolExpr = {});
         static Model::IntExpr sum(Pool<Model::IntExpr>, Pool<int>);
+#ifdef GECODE_HAS_SET_VARS
+        static Model::IntExpr set_result(IntExpressionNode::Kind, Model::SetExpr);
+#endif
     };
     /// The expression nodes already validated, keyed by node address.
     using ExpressionNodeSet = PointerMap<void, bool>;
@@ -233,6 +298,48 @@ namespace Gecode::ModelDetail {
         static Model::BoolAux record(Model&, Model::BoolExpr, const Model::Reify*, BoolExpressionUse,
                                      const ModelExprPropLevels&, const char*);
     };
+
+#ifdef GECODE_HAS_SET_VARS
+    struct SetExpressionNode {
+        enum class Kind : unsigned char {
+            Constant,
+            Singleton,
+            Complement,
+            Intersection,
+            Union,
+            DisjointUnion,
+            Difference
+        };
+        Kind kind;
+        Model::SetExpr left, right;
+        Model::IntExpr integer;
+        IntSet constant;
+        SetExpressionNode(Kind k, Model::SetExpr l, Model::SetExpr r, Model::IntExpr i, IntSet c)
+            : kind(k), left(std::move(l)), right(std::move(r)), integer(std::move(i)), constant(std::move(c)) {}
+        SetExpressionNode(const SetExpressionNode&) = default;
+        SetExpressionNode& operator=(const SetExpressionNode&) = delete;
+        ~SetExpressionNode();
+    };
+    struct SetExpressionBuilder {
+        static Model::SetExpr constant(const IntSet&);
+        static Model::SetExpr singleton(Model::IntExpr);
+        static Model::SetExpr unary(SetExpressionNode::Kind, Model::SetExpr);
+        static Model::SetExpr binary(SetExpressionNode::Kind, Model::SetExpr, Model::SetExpr);
+    };
+    struct SetExpressionRecorder {
+        static void validate(const Store&, const Model::SetExpr&, const char*, ExpressionNodeSet&);
+        static Model::SetAux record(Model&, SetExpressionRecord, const Model::Reify*, const char*);
+        static void relation(Model&, const Model::SetRelation&, const Model::Reify*, const ModelExprPropLevels&);
+        static Model::SetAux materialize(Model&, Model::SetExpr, const ModelExprPropLevels&);
+    };
+    // The post_set_* helpers serve legalization only, so their diagnostics
+    // name Model::compile.
+    void post_set_singleton(Model&, IntRef, SetRef);
+    void post_set_algebra(Model&, SetRef, SetOpType, SetRef, SetRef);
+    void post_set_extremum(Model&, SetRef, IntRef, bool minimum);
+    void post_set_domain(Model&, SetRef, SetRelType, const IntSet&, BoolRef);
+    void post_set_mixed(Model&, SetRef, IntRelType, IntRef, BoolRef);
+#endif
 
     struct NormalizedIntTerm {
         std::uint64_t id;
@@ -487,6 +594,44 @@ namespace Gecode::ModelDetail {
         }
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    struct SetIdentity {
+        static SetRef
+        from_id(std::uint64_t id) {
+            return Access::make<SetRef>(id);
+        }
+        static SetRef
+        require(Model::SetExpr expression, const char* where, bool suggest_materialization = false) {
+            if (Access::node(expression))
+                throw ModelInvalidArgument(std::string(where) + ": set operand requires a SetRef or SetAux identity" +
+                                           (suggest_materialization
+                                                ? "; use expr(model, expression) first"
+                                                : "; constants and compound expressions are rejected"));
+            if (expression.id() == 0)
+                throw ModelInvalidHandle(std::string(where) +
+                                         ": invalid set operand; supply an initialized SetRef or SetAux");
+            return Access::make<SetRef>(expression.id());
+        }
+        /// Return the handle of a non-compound \a expression. A default id is
+        /// returned unchanged, so recorder validation reports it as for SetRef.
+        static SetRef
+        extract(const Model::SetExpr& expression, const char* where) {
+            if (Access::node(expression))
+                (void)require(expression, where); // throws the precise rejection
+            return from_id(expression.id());
+        }
+        /// Return the handles of non-compound \a expressions, as extract does.
+        static Pool<SetRef>
+        extract(const Model::SetExprArgs& expressions, const char* where) {
+            Pool<SetRef> variables;
+            variables.reserve(static_cast<std::size_t>(expressions.size()));
+            for (const Model::SetExpr& expression : expressions)
+                variables.push_back(extract(expression, where));
+            return variables;
+        }
+    };
+#endif
+
     /// The values and presences of optional entries as parallel arrays.
     template <class Value>
     struct ParallelPresence {
@@ -515,6 +660,12 @@ namespace Gecode::ModelDetail {
     parallel_presence(const Model::OptionalBoolExprArgs& x, const char* where) {
         return split_optional<BoolIdentity, BoolRef>(x, where);
     }
+#ifdef GECODE_HAS_SET_VARS
+    inline ParallelPresence<SetRef>
+    parallel_presence(const Model::OptionalSetExprArgs& x, const char* where) {
+        return split_optional<SetIdentity, SetRef>(x, where);
+    }
+#endif
 
     /// One encoded selector: its native selection code and the state it keeps.
     struct EncodedSelector {
@@ -654,6 +805,20 @@ namespace Gecode::ModelDetail {
             (index >= F::count(store)))
             construction_validate_slow(store, F::type, id, location);
     }
+#ifdef GECODE_HAS_SET_VARS
+    // Set domain offsets address a flat pool of paired range endpoints.
+    inline std::size_t
+    checked_set_bound_growth(std::size_t stored, std::size_t glb_ranges, std::size_t lub_ranges, std::size_t count,
+                             const char* where) {
+        const std::size_t limit = std::numeric_limits<std::uint32_t>::max();
+        if (stored > limit || glb_ranges > limit / 2 || lub_ranges > limit / 2 - glb_ranges)
+            throw ModelLimitExceeded(std::string(where) + ": set bound index exhausted");
+        const std::size_t endpoints = 2 * (glb_ranges + lub_ranges);
+        if (endpoints && count > (limit - stored) / endpoints)
+            throw ModelLimitExceeded(std::string(where) + ": set bound index exhausted");
+        return endpoints * count;
+    }
+#endif
 
     struct ElementRecorder {
         static void one_dimensional(Model&, ModelElementPayloadKind, const IntArgs*, std::span<const std::uint64_t>,
@@ -728,6 +893,13 @@ namespace Gecode::ModelDetail {
         static void record(Model&, const IntArgs&, const IntArgs&, const IntArgs&, const IntArgs*,
                            std::span<const IntRef>, const IntRef*, IntPropLevel);
     };
+#ifdef GECODE_HAS_SET_VARS
+    struct SetBranchRecorder {
+        static void record(Model&, const Model::SetExprArgs&, const TieBreak<SetVarBranch>&, const SetValBranch&,
+                           SetBranchFilter, SetVarValPrint, bool completion, const ModelSymmetries* symmetries,
+                           const char* where);
+    };
+#endif
 
     struct CustomCallback {
         const std::string name;

@@ -249,6 +249,49 @@ namespace Test::Model { namespace {
         }
     } user_pass_explicit_ends;
 
+#ifdef GECODE_HAS_SET_VARS
+    class UserPassSetPredicates : public Test::Base {
+    public:
+        UserPassSetPredicates() : Test::Base("Model::Pass::SetPredicateReadiness") {}
+        bool
+        run() override {
+            // A user pass sees the set predicate records before lowering and must
+            // accept exactly what plain compilation accepts.
+            for (int pass = 0; pass < 2; pass++)
+                for (bool failed : {false, true}) {
+                    Gecode::Model model;
+                    const IntSet universe(Set::Limits::min, Set::Limits::max);
+                    const auto b = model.bool_var(0, 1);
+                    auto s = model.set_vars(8, IntSet::empty, IntSet(1, 3));
+                    const auto q = model.set_var(IntSet::empty, universe);
+                    const auto u = model.set_var(failed ? IntSet(1, 1) : IntSet::empty, IntSet(1, 2));
+                    const auto x = model.int_var(0, 4);
+                    atmost_one(model, {s[0]}, 2);
+                    atmost_one(model, {s[1], s[2]}, 1);
+                    convex(model, s[3], s[4]);
+                    min(model, s[5], x, eqv(b));
+                    max(model, s[5], x, imp(b));
+                    ite(model, b, s[5], s[6], s[7]);
+                    rel(model, SOT_INTERSECTION, Gecode::Model::SetExprArgs(), q);
+                    sequence(model, {}, u);
+                    ModelCompileOptions options;
+                    if (pass)
+                        model_add_pass(options, "test/no-op", ModelPassPlacement::before("cse"),
+                                       [](ModelPassContext&) {});
+                    try {
+                        CompiledModel compiled = model.compile(options);
+                        if (!check((compiled.root()->status() == SS_FAILED) == failed, "set predicates compile"))
+                            return false;
+                    } catch (const Gecode::Exception& error) {
+                        olog << "pass " << pass << ": " << error.what() << '\n';
+                        return check(false, "set predicates compile");
+                    }
+                }
+            return true;
+        }
+    } user_pass_set_predicates;
+#endif
+
     class UserPassDelegation : public Test::Base {
     public:
         UserPassDelegation() : Test::Base("Model::Pass::Delegation") {}
@@ -1546,9 +1589,21 @@ namespace Test::Model { namespace {
             rel(model, x == 1);
             rel(model, b, IRT_EQ, 0);
             rel(model, Gecode::Model::BoolExpr(live) == !Gecode::Model::BoolExpr(b));
+#ifdef GECODE_HAS_SET_VARS
+            const auto unused_set = model.set_aux(1, 1);
+            const auto s = model.set_var(IntSet(1, 1), IntSet(1, 1), 1, 1);
+            const auto live_set = model.set_aux(IntSet(1, 1), IntSet(1, 1), 1, 1);
+            rel(model,
+                (Gecode::Model::SetExpr(s) | Gecode::Model::SetExpr(IntSet())) == Gecode::Model::SetExpr(live_set));
+#endif
             ModelCompileOptions options;
             model_add_pass(options, "test/family-compaction", ModelPassPlacement::before("graph-legalization"),
-                           [&](ModelPassContext& context) { context.remove_bool_aux(0); });
+                           [&](ModelPassContext& context) {
+                               context.remove_bool_aux(0);
+#ifdef GECODE_HAS_SET_VARS
+                               context.remove_set_aux(0);
+#endif
+                           });
             model_add_pass(options, "test/family-adapters", ModelPassPlacement::after("graph-legalization"),
                            [&](ModelPassContext& context) {
                                try {
@@ -1559,14 +1614,32 @@ namespace Test::Model { namespace {
                                }
                                const auto integer = context.int_expr(x);
                                const auto boolean = context.bool_expr(b), auxiliary = context.bool_expr(live);
+#ifdef GECODE_HAS_SET_VARS
+                               try {
+                                   (void)context.set_expr(unused_set);
+                                   throw std::logic_error("removed set accepted");
+                               } catch (const ModelInvalidArgument&) {
+                                   // Expected
+                               }
+                               const auto set = context.set_expr(s), set_auxiliary = context.set_expr(live_set);
+#endif
                                context.replace(ModelSupport::int_linears(context)[0].operation,
                                                [=](Gecode::Model& builder) {
                                                    rel(builder, integer == 1);
                                                    rel(builder, boolean || auxiliary);
+#ifdef GECODE_HAS_SET_VARS
+                                                   rel(builder, set == set_auxiliary);
+#endif
                                                });
                            });
             auto root = model.compile(options).root();
-            return !(root->status() == SS_FAILED || root->var(x).val() != 1 || root->var(b).val() != 0);
+            if (root->status() == SS_FAILED || root->var(x).val() != 1 || root->var(b).val() != 0)
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (root->var(s).glb_size() != 1 || root->var(s).lub_size() != 1)
+                return false;
+#endif
+            return true;
         }
     } user_pass_feature_families;
 

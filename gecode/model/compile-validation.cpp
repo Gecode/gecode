@@ -141,6 +141,140 @@ namespace Gecode::ModelDetail {
 #ifndef NDEBUG
     namespace {
 
+#if defined(GECODE_HAS_FLOAT_VARS) || defined(GECODE_HAS_SET_VARS)
+        /**
+         * Whether \a selections hold \a count variable selections no larger
+         * than \a last, as native tiebreak truncation leaves them, followed by
+         * zeros. A scalar assignment has no selections when \a empty is set.
+         */
+        bool
+        valid_var_selections(const unsigned char (&selections)[max_tiebreak_selectors], unsigned int count,
+                             unsigned char last, bool empty = false) {
+            if (count > max_tiebreak_selectors || (count == 0 && !empty))
+                return false;
+            for (unsigned int i = 0; i < max_tiebreak_selectors; i++) {
+                const unsigned char selection = selections[i];
+                if (i >= count) {
+                    if (selection != 0)
+                        return false;
+                    continue;
+                }
+                const bool none = selection == std::to_underlying(IntVarBranch::SEL_NONE);
+                const bool random = selection == std::to_underlying(IntVarBranch::SEL_RND);
+                if (selection > last || (i > 0 && none) || (i + 1 < count && (none || random)))
+                    return false;
+            }
+            return true;
+        }
+
+        /**
+         * Whether branch record \a record of the family of \a Var in \a s
+         * has the functions that its \a count variable selections of
+         * \a selections need, and a value function when \a value_commit
+         * holds. The family's function pool may not outgrow its \a records.
+         */
+        template <class Var>
+        bool
+        valid_branch_functions(const ModelDetail::Records& s, std::uint32_t record, std::size_t records,
+                               const unsigned char (&selections)[max_tiebreak_selectors], unsigned int count,
+                               bool value_commit) {
+            if (s.custom && branch_function_pool<Var>(*s.custom).size() > records)
+                return false;
+            const BranchFunctions<Var>* functions = branch_functions<Var>(s, record);
+            for (unsigned int i = 0; i < count && i < max_tiebreak_selectors; i++)
+                if (is_merit_selection(selections[i]) && !(functions && functions->merits[i]))
+                    return false;
+            return !value_commit || (functions && functions->value);
+        }
+
+        /**
+         * Whether \a functions hold solution values exactly when
+         * \a solution_guided, and a last-conflict size only when
+         * \a last_conflict allows one.
+         */
+        template <class Var>
+        bool
+        valid_branch_payload(const BranchFunctions<Var>* functions, bool solution_guided, bool last_conflict) {
+            if (!functions)
+                return !solution_guided;
+            return static_cast<bool>(functions->solution_values) == solution_guided && functions->last_conflict >= 0 &&
+                   (last_conflict || functions->last_conflict == 0);
+        }
+
+        /**
+         * Whether the symmetries of branch record \a record of the family of
+         * \a Var in \a s fit its \a count variables: positions below
+         * \a count, sequence sizes that divide their entries, and range
+         * bounds in pairs. The family's symmetry pool may not outgrow its
+         * \a records.
+         */
+        template <class Var>
+        bool
+        valid_branch_symmetries(const ModelDetail::Records& s, std::uint32_t record, std::size_t records,
+                                std::uint32_t count) {
+            if (s.custom && branch_symmetry_pool<Var>(*s.custom).size() > records)
+                return false;
+            const BranchSymmetries* symmetries = branch_symmetries<Var>(s, record);
+            if (!symmetries)
+                return true;
+            for (const BranchSymmetries::Symmetry& symmetry : symmetries->symmetries) {
+                if (symmetry.count == 0 || symmetry.first > symmetries->entries.size() ||
+                    symmetry.count > symmetries->entries.size() - symmetry.first)
+                    return false;
+                const int* entries = symmetries->entries.data() + symmetry.first;
+                switch (symmetry.kind) {
+                case BranchSymmetryKind::VariableSequences:
+                case BranchSymmetryKind::ValueSequences:
+                    if (symmetry.sequence_size == 0 || symmetry.count % symmetry.sequence_size != 0)
+                        return false;
+                    break;
+                case BranchSymmetryKind::Values:
+                    if (symmetry.count % 2 != 0)
+                        return false;
+                    break;
+                default:
+                    break;
+                }
+                if (symmetry.kind == BranchSymmetryKind::Variables ||
+                    symmetry.kind == BranchSymmetryKind::VariableSequences)
+                    for (std::uint32_t i = 0; i < symmetry.count; i++)
+                        if (entries[i] < 0 || std::cmp_greater_equal(entries[i], count))
+                            return false;
+            }
+            return true;
+        }
+
+        /**
+         * Whether \a s holds the selector states from \a first on that the
+         * \a count variable selections of \a selections and the value selector
+         * with \a value_state keep, with every decay in [0, 1].
+         */
+        bool
+        valid_branch_states(const ModelDetail::Store& s, std::uint32_t first,
+                            const unsigned char (&selections)[max_tiebreak_selectors], unsigned int count,
+                            BranchStateKind value_state) {
+            BranchStateKind kinds[max_tiebreak_selectors + 1];
+            unsigned int states = 0;
+            for (unsigned int i = 0; i < count; i++)
+                if (const BranchStateKind kind = variable_selection_state(selections[i]); kind != BranchStateKind::None)
+                    kinds[states++] = kind;
+            if (value_state != BranchStateKind::None)
+                kinds[states++] = value_state;
+            if (states == 0)
+                return first == std::numeric_limits<std::uint32_t>::max();
+            if (!s.branch_states || first >= s.branch_states->selectors.size() ||
+                states > s.branch_states->selectors.size() - first)
+                return false;
+            for (unsigned int i = 0; i < states; i++) {
+                const double decay = s.branch_states->selectors[first + i].decay;
+                if (kinds[i] == BranchStateKind::Decay && !(decay >= 0.0 && decay <= 1.0))
+                    return false;
+            }
+            return true;
+        }
+
+#endif
+
         void
         validate_packing(const ModelDetail::Store& s) {
             ModelDetail::BitPool preceding(s.scheduling ? s.scheduling->packing.records.size() : 0, false);
@@ -459,7 +593,12 @@ namespace Gecode::ModelDetail {
                 if (!ModelDetail::valid_span(record.int_first, record.int_count,
                                              s.output->callback_dependencies.size()) ||
                     !ModelDetail::valid_span(record.bool_first, record.bool_count,
-                                             s.output->callback_dependencies.size()))
+                                             s.output->callback_dependencies.size())
+#ifdef GECODE_HAS_SET_VARS
+                    ||
+                    !ModelDetail::valid_span(record.set_first, record.set_count, s.output->callback_dependencies.size())
+#endif
+                )
                     throw ModelInvalidState("Model::compile: corrupt output callback dependency span");
                 for (std::uint32_t i = 0; i < record.int_count; i++)
                     if (s.output->callback_dependencies[record.int_first + i] >= s.int_domains.size())
@@ -467,8 +606,243 @@ namespace Gecode::ModelDetail {
                 for (std::uint32_t i = 0; i < record.bool_count; i++)
                     if (s.output->callback_dependencies[record.bool_first + i] >= s.bool_domains.size())
                         throw ModelInvalidState("Model::compile: corrupt output Boolean dependency");
+#ifdef GECODE_HAS_SET_VARS
+                for (std::uint32_t i = 0; i < record.set_count; i++)
+                    if (!s.sets || s.output->callback_dependencies[record.set_first + i] >= s.sets->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt output set dependency");
+#endif
             }
         }
+#ifdef GECODE_HAS_SET_VARS
+        void
+        validate_set_globals(const ModelDetail::Store& s) {
+            for (const auto& op : s.operations)
+                if (op.kind == ModelDetail::OperationKind::SetGlobal) {
+                    if (!s.sets || op.index >= s.sets->globals.records.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-global record index");
+                    const auto& r = s.sets->globals.records[op.index];
+                    const auto& g = s.sets->globals;
+                    if (static_cast<unsigned char>(r.kind) >
+                            static_cast<unsigned char>(ModelDetail::SetGlobalKind::SumPred) ||
+                        !ModelDetail::valid_span(r.set_first, r.set_count, g.sets.size()) ||
+                        !ModelDetail::valid_span(r.int_first, r.int_count, g.integers.size()) ||
+                        !ModelDetail::valid_span(r.value_first, r.value_count, g.values.size()) ||
+                        !ModelDetail::valid_span(r.bound_first, r.bound_count, g.bounds.size()))
+                        throw ModelInvalidState("Model::compile: corrupt set-global span");
+                    for (std::uint32_t i = 0; i < r.set_count; i++)
+                        if (!s.sets || g.sets[r.set_first + i] >= s.sets->domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set-global set index");
+                    for (std::uint32_t i = 0; i < r.int_count; i++)
+                        if (g.integers[r.int_first + i] >= s.int_domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set-global integer index");
+                    const unsigned char terminal = static_cast<unsigned char>((r.flags >> 5) & 3U);
+                    if ((r.flags & 1U) && !terminal && r.control >= s.bool_domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-global control index");
+                    if (r.mode > std::to_underlying(RM_RIMP) || !ModelDetail::valid_propagation_level(r.ipl) ||
+                        terminal > 2U)
+                        throw ModelInvalidState("Model::compile: corrupt set-global control");
+                    if (r.kind == ModelDetail::SetGlobalKind::Count) {
+                        const bool lit = (r.flags & 4U) != 0;
+                        if (r.relation > std::to_underlying(IRT_GR) || (lit && (r.value_count & 1U)) ||
+                            (!lit && r.set_count == 0) || ((r.flags & 8U) ? r.bound_count != 1 : r.int_count != 1))
+                            throw ModelInvalidState("Model::compile: corrupt set count shape");
+                        if (lit)
+                            for (std::uint32_t i = 0; i < r.value_count; i += 2)
+                                if (g.values[r.value_first + i] > g.values[r.value_first + i + 1] ||
+                                    (i && g.values[r.value_first + i] <= g.values[r.value_first + i - 1]))
+                                    throw ModelInvalidState("Model::compile: corrupt set count literal");
+                    }
+                    if (r.kind == ModelDetail::SetGlobalKind::Gcc && r.int_count != r.value_count)
+                        throw ModelInvalidState("Model::compile: corrupt set GCC shape");
+                    if (r.kind == ModelDetail::SetGlobalKind::GccBounds) {
+                        if ((r.bound_count & 1U) || r.value_count != r.bound_count / 2U)
+                            throw ModelInvalidState("Model::compile: corrupt set GCC bounds shape");
+                        for (std::uint32_t i = 0; i < r.bound_count; i += 2)
+                            if (g.bounds[r.bound_first + i] < 0 ||
+                                g.bounds[r.bound_first + i] > g.bounds[r.bound_first + i + 1] ||
+                                std::cmp_greater(g.bounds[r.bound_first + i + 1], r.set_count))
+                                throw ModelInvalidState("Model::compile: corrupt set GCC bounds");
+                    }
+                    if (r.kind == ModelDetail::SetGlobalKind::Gcc || r.kind == ModelDetail::SetGlobalKind::GccBounds)
+                        for (std::uint32_t i = 1; i < r.value_count; i++)
+                            if (g.values[r.value_first + i - 1] >= g.values[r.value_first + i])
+                                throw ModelInvalidState("Model::compile: corrupt set GCC cover");
+                    if (r.kind == ModelDetail::SetGlobalKind::SumPred && (r.int_count != 2 || r.value_count == 0))
+                        throw ModelInvalidState("Model::compile: corrupt sum_pred shape");
+                }
+        }
+        void
+        validate_set_arrays(const ModelDetail::Store& s) {
+            for (const auto& op : s.operations)
+                if (op.kind == ModelDetail::OperationKind::SetArray) {
+                    if (!s.sets || op.index >= s.sets->array_records.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-array record index");
+                    const auto& r = s.sets->array_records[op.index];
+                    if (static_cast<unsigned char>(r.kind) >
+                            static_cast<unsigned char>(ModelDetail::SetArrayKind::AtmostOne) ||
+                        !ModelDetail::valid_propagation_level(r.ipl) ||
+                        !ModelDetail::valid_span(r.first, r.count, s.sets->array_sets.size()) ||
+                        !ModelDetail::valid_span(r.literal_first, r.literal_count, s.sets->array_literals.size()) ||
+                        !ModelDetail::valid_span(r.presence_first, r.presence_count, s.sets->array_presences.size()) ||
+                        (!(r.flags & 16U) && r.presence_count) || ((r.flags & 16U) && r.presence_count != r.count))
+                        throw ModelInvalidState("Model::compile: corrupt set-array record");
+                    for (std::uint32_t i = 0; i < r.presence_count; i++)
+                        if (s.sets->array_presences[r.presence_first + i] >= s.bool_domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set-array presence index");
+                    for (std::uint32_t i = 0; i < r.count; i++)
+                        if (s.sets->array_sets[r.first + i] >= s.sets->domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set-array set index");
+                    for (std::uint32_t i = 0; i < r.literal_count; i++) {
+                        const auto& d = s.sets->array_literals[r.literal_first + i];
+                        if (!ModelDetail::valid_span(d.first, 2 * d.lub_ranges, s.sets->array_bounds.size()))
+                            throw ModelInvalidState("Model::compile: corrupt set-array literal span");
+                    }
+                    if ((r.flags & 1U) && r.selector >= s.sets->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-array selector");
+                    if ((r.flags & 2U) && r.result >= s.sets->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-array result");
+                    if ((r.flags & 4U) && r.selector >= s.int_domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-array index");
+                    if ((r.flags & 8U) && r.selector2 >= s.int_domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-array second index");
+                    const bool variable_payload = r.kind != ModelDetail::SetArrayKind::ElementConst &&
+                                                  r.kind != ModelDetail::SetArrayKind::SelectConst;
+                    if ((variable_payload && r.literal_count != 0) || (!variable_payload && r.count != 0))
+                        throw ModelInvalidState("Model::compile: corrupt set-array payload kind");
+                    if ((r.flags & 8U) && (!r.width || !r.height || r.width > static_cast<std::uint32_t>(INT_MAX) ||
+                                           static_cast<std::uint64_t>(r.width) * r.height !=
+                                               (variable_payload ? r.count : r.literal_count)))
+                        throw ModelInvalidState("Model::compile: corrupt set-array dimensions");
+                    const auto flags = r.flags;
+                    switch (r.kind) {
+                    case ModelDetail::SetArrayKind::Member:
+                        if (flags != 1U && flags != 17U)
+                            throw ModelInvalidState("Model::compile: corrupt set-array member shape");
+                        break;
+                    case ModelDetail::SetArrayKind::Precede:
+                        if (flags != 0U && flags != 16U)
+                            throw ModelInvalidState("Model::compile: corrupt set-array precede shape");
+                        break;
+                    case ModelDetail::SetArrayKind::ElementVar:
+                    case ModelDetail::SetArrayKind::ElementConst:
+                        if ((flags != 6U && flags != 14U) || (variable_payload ? r.count : r.literal_count) == 0)
+                            throw ModelInvalidState("Model::compile: corrupt set-array element shape");
+                        break;
+                    case ModelDetail::SetArrayKind::SelectVar:
+                    case ModelDetail::SetArrayKind::SelectConst:
+                        if (flags != 3U ||
+                            (r.op != std::to_underlying(SOT_UNION) && r.op != std::to_underlying(SOT_INTERSECTION) &&
+                             r.op != std::to_underlying(SOT_DISJOINT_UNION)) ||
+                            !ModelDetail::valid_span(static_cast<std::uint32_t>(r.a),
+                                                     2U * static_cast<std::uint32_t>(r.b), s.sets->array_bounds.size()))
+                            throw ModelInvalidState("Model::compile: corrupt set-array selection shape");
+                        break;
+                    case ModelDetail::SetArrayKind::Union:
+                    case ModelDetail::SetArrayKind::Intersect:
+                        if (flags != 2U ||
+                            (r.op != std::to_underlying(SOT_UNION) && (r.kind != ModelDetail::SetArrayKind::Union ||
+                                                                       r.op != std::to_underlying(SOT_DISJOINT_UNION))))
+                            throw ModelInvalidState("Model::compile: corrupt set-array aggregate shape");
+                        break;
+                    case ModelDetail::SetArrayKind::Convex:
+                        if (flags != 0U || r.count != 1U)
+                            throw ModelInvalidState("Model::compile: corrupt set convex shape");
+                        break;
+                    case ModelDetail::SetArrayKind::Sequence:
+                        if (flags != 0U)
+                            throw ModelInvalidState("Model::compile: corrupt set sequence shape");
+                        break;
+                    case ModelDetail::SetArrayKind::SequenceUnion:
+                        if (flags != 1U)
+                            throw ModelInvalidState("Model::compile: corrupt set sequence-union shape");
+                        break;
+                    case ModelDetail::SetArrayKind::AtmostOne:
+                        if (flags != 0U || r.a < 0 || std::cmp_greater(r.a, Set::Limits::card))
+                            throw ModelInvalidState("Model::compile: corrupt set atmost-one shape");
+                        break;
+                    }
+                }
+        }
+        void
+        validate_set_channels(const ModelDetail::Store& s) {
+            for (const auto& op : s.operations)
+                if (op.kind == ModelDetail::OperationKind::SetChannel) {
+                    if (!s.sets || op.index >= s.sets->channel_records.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-channel record index");
+                    const auto& r = s.sets->channel_records[op.index];
+                    if (static_cast<unsigned char>(r.kind) >
+                            static_cast<unsigned char>(ModelDetail::SetChannelKind::Roots) ||
+                        !ModelDetail::valid_propagation_level(r.ipl) ||
+                        (r.sizing != ModelDetail::RootsSizing::Native &&
+                         (r.sizing != ModelDetail::RootsSizing::Exact || r.kind != ModelDetail::SetChannelKind::Roots)))
+                        throw ModelInvalidState("Model::compile: corrupt set-channel record");
+                    const auto& pool = r.kind == ModelDetail::SetChannelKind::BoolSet      ? s.sets->channel_bools
+                                       : r.kind == ModelDetail::SetChannelKind::SetInverse ? s.sets->channel_sets
+                                                                                           : s.sets->channel_ints;
+                    if (!ModelDetail::valid_span(r.first, r.first_count, pool.size()) ||
+                        !ModelDetail::valid_span(r.second, r.second_count, s.sets->channel_sets.size()))
+                        throw ModelInvalidState("Model::compile: corrupt set-channel span");
+                    for (std::uint32_t i = 0; i < r.first_count; i++) {
+                        auto v = pool[r.first + i];
+                        if ((r.kind == ModelDetail::SetChannelKind::BoolSet      ? v >= s.bool_domains.size()
+                             : r.kind == ModelDetail::SetChannelKind::SetInverse ? v >= s.sets->domains.size()
+                                                                                 : v >= s.int_domains.size()))
+                            throw ModelInvalidState("Model::compile: corrupt set-channel operand");
+                    }
+                    for (std::uint32_t i = 0; i < r.second_count; i++)
+                        if (s.sets->channel_sets[r.second + i] >= s.sets->domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set-channel set operand");
+                    if ((r.kind == ModelDetail::SetChannelKind::Sorted ||
+                         r.kind == ModelDetail::SetChannelKind::BoolSet ||
+                         r.kind == ModelDetail::SetChannelKind::Range ||
+                         r.kind == ModelDetail::SetChannelKind::Roots) &&
+                        r.selector >= s.sets->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-channel selector");
+                    if ((r.kind == ModelDetail::SetChannelKind::Range ||
+                         r.kind == ModelDetail::SetChannelKind::Roots) &&
+                        r.result >= s.sets->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt set-channel result");
+                }
+        }
+        void
+        validate_set_branches(const ModelDetail::Store& s) {
+            for (const auto& op : s.operations)
+                if (op.kind == ModelDetail::OperationKind::SetBranch) {
+                    if (!s.sets || op.index >= s.sets->branches.size())
+                        throw ModelInvalidState("Model::compile: corrupt set branch index");
+                    const auto& r = s.sets->branches[op.index];
+                    if (!ModelDetail::valid_span(r.first, r.count, s.sets->branch_variables.size()) ||
+                        r.count > static_cast<std::uint32_t>(std::numeric_limits<int>::max()))
+                        throw ModelInvalidState("Model::compile: corrupt set branch span");
+                    for (std::uint32_t i = 0; i < r.count; i++)
+                        if (s.sets->branch_variables[r.first + i] >= s.sets->domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt set branch variable");
+                    const unsigned char value = value_code(r.value_selection);
+                    const bool assignment = is_assignment(r.value_selection);
+                    const bool value_commit = value == std::to_underlying(SetValBranch::SEL_VAL_COMMIT);
+                    const bool symmetric = branch_symmetries<SetVar>(s, op.index) != nullptr;
+                    const bool solution_guided =
+                        !assignment && is_solution_selection(static_cast<SetValBranch::Select>(value));
+                    const unsigned char last_value = assignment
+                                                         ? std::to_underlying(SetAssign::SEL_VAL_COMMIT)
+                                                         : std::to_underlying(SetValBranch::SEL_SOLUTION_RND_EXC);
+                    if (!valid_var_selections(r.variable_selections, r.variable_count,
+                                              std::to_underlying(SetVarBranch::SEL_CHB_SIZE_MAX)) ||
+                        r.completion > 1 || value > last_value || (assignment && (r.completion || symmetric)) ||
+                        (solution_guided && symmetric) ||
+                        !valid_branch_functions<SetVar>(s, op.index, s.sets->branches.size(), r.variable_selections,
+                                                        r.variable_count, value_commit) ||
+                        !valid_branch_payload(branch_functions<SetVar>(s, op.index), solution_guided,
+                                              !assignment && !symmetric) ||
+                        (r.completion && branch_functions<SetVar>(s, op.index)) ||
+                        !valid_branch_symmetries<SetVar>(s, op.index, s.sets->branches.size(), r.count) ||
+                        (r.completion && branch_symmetries<SetVar>(s, op.index)) ||
+                        !valid_branch_states(s, r.state_index, r.variable_selections, r.variable_count,
+                                             set_value_state(r.value_selection)))
+                        throw ModelInvalidState("Model::compile: corrupt set branch selector");
+                }
+        }
+#endif
 
     } // namespace
 
@@ -481,6 +855,12 @@ namespace Gecode::ModelDetail {
             validate_array_updates(s);
             validate_orders(s);
             validate_symmetries(s);
+#ifdef GECODE_HAS_SET_VARS
+            validate_set_globals(s);
+            validate_set_arrays(s);
+            validate_set_channels(s);
+            validate_set_branches(s);
+#endif
         } catch (const ModelInvalidState&) {
             return false;
         }

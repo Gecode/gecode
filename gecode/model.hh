@@ -33,6 +33,7 @@
 // Umbrella header for the Model interface.
 #include <gecode/model/core.hh>
 #include <gecode/model/int.hh>
+#include <gecode/model/set.hh>
 #include <gecode/model/runtime.hh>
 
 #endif

@@ -1089,6 +1089,35 @@ namespace Test::Model { namespace {
         }
     } auto_table_custom_barrier;
 
+#ifdef GECODE_HAS_SET_VARS
+    class AutoTableCardinality : public Test::Base {
+    public:
+        AutoTableCardinality() : Test::Base("Model::Compile::Optional::AutoTable::Cardinality") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            auto x = model.int_vars(2, 0, 1);
+            auto z = model.int_var(0, 2);
+            linear(model, IntArgs({1, 1, -1}), std::vector<IntRef>{x[0], x[1], z}, IRT_EQ, 0);
+            rel(model, z == 1);
+            auto empty = model.set_var(IntSet(), IntSet());
+            cardinality(model, empty, z);
+            output(model, x);
+            branch(model, {x[0], x[1], z}, INT_VAR_NONE(), INT_VAL_MIN());
+            for (bool enabled : {false, true}) {
+                ModelCompileOptions options;
+                options.level = ModelCompileLevel::Full;
+                if (!enabled)
+                    options.disable_passes = {"auto-table"};
+                const auto compiled = model.compile(options);
+                if (compiled.root()->status() != SS_FAILED)
+                    return false;
+            }
+            return true;
+        }
+    } auto_table_cardinality;
+#endif
+
     class DistinctCliquePass : public Test::Base {
         static ModelCompileOptions
         options(unsigned int minimum = 3) {

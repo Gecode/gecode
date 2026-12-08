@@ -58,10 +58,16 @@ namespace Test::Model { namespace {
     public:
         IntVarArray x;
         BoolVarArray b;
+#ifdef GECODE_HAS_SET_VARS
+        SetVarArray s;
+#endif
         NativeSpace() = default;
         NativeSpace(NativeSpace& other) : Space(other) {
             x.update(*this, other.x);
             b.update(*this, other.b);
+#ifdef GECODE_HAS_SET_VARS
+            s.update(*this, other.s);
+#endif
         }
         Space*
         copy() override {
@@ -136,6 +142,34 @@ namespace Test::Model { namespace {
         }
     } int_traces;
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Set traces against native tracing.
+    class SetTraces : public Test::Base {
+    public:
+        SetTraces() : Test::Base("Model::Trace::Set") {}
+        bool
+        run() override {
+            std::ostringstream native_out;
+            StdSetTracer native_tracer(native_out);
+            auto native = std::make_unique<NativeSpace>();
+            native->s = SetVarArray(*native, 2, IntSet::empty, IntSet(1, 2));
+            trace(*native, native->s, variable_events, native_tracer);
+            rel(*native, native->s[0], SRT_SUB, native->s[1]);
+            branch(*native, native->s, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            explore(std::move(native));
+
+            std::ostringstream model_out;
+            StdSetTracer tracer(model_out);
+            Gecode::Model model;
+            const auto s = model.set_vars(2, IntSet::empty, IntSet(1, 2));
+            trace(model, s, variable_events, tracer);
+            rel(model, s[0], SRT_SUB, s[1]);
+            branch(model, s, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            return same_trace(model_trace(model, ModelCompileLevel::Direct, model_out), native_out.str());
+        }
+    } set_traces;
+#endif
+
     /// Return the text that print() writes for \a model compiled at \a level.
     std::string
     printed(const Gecode::Model& model, ModelCompileLevel level) {
@@ -178,8 +212,14 @@ namespace Test::Model { namespace {
         bool
         run() override {
             Gecode::Model model;
+#ifdef GECODE_HAS_SET_VARS
+            trace(model, model.set_vars(1, IntSet::empty, IntSet(1, 2)), TE_DONE);
+#endif
             const std::string text = printed(model, ModelCompileLevel::Direct);
             bool ok = true;
+#ifdef GECODE_HAS_SET_VARS
+            ok &= text.contains("trace.set [s0] events=16");
+#endif
             if (!ok)
                 olog << text;
             return ok;

@@ -127,6 +127,14 @@ Module: model
 What:   new
 Rank:   minor
 [DESCRIPTION]
+Add the set variable family to Model: set variables, expressions,
+constraints and branching, enabled when Gecode is built with set variables.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
 Add the optional Model compilation levels O2 (Advanced) and O3 (Full) with
 the passes implication-chain, cse, auto-table, distinct-clique and
 lifted-cumulative. Each pass can also be enabled by name at any level.

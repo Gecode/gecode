@@ -91,6 +91,10 @@ namespace Gecode::ModelDetail { namespace {
      */
     constexpr const char* const int_relation_names[] = {"==", "!=", "<=", "<", ">=", ">"};
     static_assert(std::size(int_relation_names) == enum_count(IRT_GR));
+#ifdef GECODE_HAS_SET_VARS
+    constexpr const char* const set_relation_names[] = {"==", "!=", "sub", "sup", "disj", "cmpl", "<=", "<", ">=", ">"};
+    static_assert(std::size(set_relation_names) == enum_count(SRT_GR));
+#endif
     constexpr const char* const reify_mode_names[] = {"eqv", "imp", "rimp"};
     static_assert(std::size(reify_mode_names) == enum_count(RM_RIMP));
     constexpr const char* const bool_operation_names[] = {"and", "or", "imp", "eqv", "xor"};
@@ -164,9 +168,32 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(std::size(int_expression_use_names) == enum_count(IntExpressionUse::Reify));
     constexpr const char* const bool_expression_use_names[] = {"post", "materialize", "reify"};
     static_assert(std::size(bool_expression_use_names) == enum_count(BoolExpressionUse::Reify));
-    constexpr const char* const int_node_names[] = {"sum", "times", "div", "mod",   "abs",     "min",     "max",
-                                                    "sqr", "sqrt",  "pow", "nroot", "element", "element", "ite"};
+    constexpr const char* const int_node_names[] = {"sum",
+                                                    "times",
+                                                    "div",
+                                                    "mod",
+                                                    "abs",
+                                                    "min",
+                                                    "max",
+                                                    "sqr",
+                                                    "sqrt",
+                                                    "pow",
+                                                    "nroot",
+                                                    "element",
+                                                    "element",
+                                                    "ite"
+#ifdef GECODE_HAS_SET_VARS
+                                                    ,
+                                                    "card",
+                                                    "min",
+                                                    "max"
+#endif
+    };
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(std::size(int_node_names) == enum_count(IntExpressionNode::Kind::SetMax));
+#else
     static_assert(std::size(int_node_names) == enum_count(IntExpressionNode::Kind::Ite));
+#endif
     constexpr const char* const bool_binary_names[] = {"&&", "||", "^", "==", "!=", "->", "<-"};
     static_assert(std::size(bool_binary_names) ==
                   enum_count(BoolExpressionNode::Kind::ReverseImply) - code_of(BoolExpressionNode::Kind::And));
@@ -192,6 +219,10 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(std::size(variable_selection_names) == enum_count(IntVarBranch::SEL_REGRET_MAX_MAX));
     static_assert(static_cast<int>(BoolVarBranch::SEL_CHB_MAX) == static_cast<int>(IntVarBranch::SEL_CHB_MAX),
                   "Boolean selections share the integer selection names");
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(static_cast<int>(SetVarBranch::SEL_CHB_SIZE_MAX) == static_cast<int>(IntVarBranch::SEL_CHB_SIZE_MAX),
+                  "set selections share the integer selection names");
+#endif
     constexpr const char* const int_value_names[] = {"min",          "med",          "max",         "rnd",
                                                      "split-min",    "split-max",    "range-min",   "range-max",
                                                      "val-commit",   "values-min",   "values-max",  "solution-min",
@@ -204,6 +235,36 @@ namespace Gecode::ModelDetail { namespace {
     static_assert(std::size(bool_value_names) == enum_count(BoolValBranch::SEL_SOLUTION_RND));
     constexpr const char* const bool_assign_names[] = {"min", "max", "rnd", "val-commit"};
     static_assert(std::size(bool_assign_names) == enum_count(BoolAssign::SEL_VAL_COMMIT));
+
+#ifdef GECODE_HAS_SET_VARS
+    constexpr const char* const set_value_names[] = {
+        "min-inc",          "min-exc",          "med-inc",          "med-exc",          "max-inc",
+        "max-exc",          "rnd-inc",          "rnd-exc",          "val-commit",       "solution-min-inc",
+        "solution-min-exc", "solution-med-inc", "solution-med-exc", "solution-max-inc", "solution-max-exc",
+        "solution-rnd-inc", "solution-rnd-exc"};
+    static_assert(std::size(set_value_names) == enum_count(SetValBranch::SEL_SOLUTION_RND_EXC));
+    constexpr const char* const set_assign_names[] = {"min-inc", "min-exc", "med-inc", "med-exc",   "max-inc",
+                                                      "max-exc", "rnd-inc", "rnd-exc", "val-commit"};
+    static_assert(std::size(set_assign_names) == enum_count(SetAssign::SEL_VAL_COMMIT));
+    constexpr const char* const set_opcode_names[] = {"relation", "member",    "cardinality", "algebra",
+                                                      "weights",  "singleton", "min",         "max",
+                                                      "domain",   "mixed",     "convex-hull", "ite"};
+    static_assert(std::size(set_opcode_names) == enum_count(SetOpcode::Ite));
+    constexpr const char* const set_array_names[] = {"member",     "precede",      "element-var",    "element-const",
+                                                     "select-var", "select-const", "union",          "intersect",
+                                                     "convex",     "sequence",     "sequence-union", "atmost-one"};
+    static_assert(std::size(set_array_names) == enum_count(SetArrayKind::AtmostOne));
+    constexpr const char* const set_channel_names[] = {"sorted",   "int-set", "set-inverse",
+                                                       "bool-set", "range",   "roots"};
+    static_assert(std::size(set_channel_names) == enum_count(SetChannelKind::Roots));
+    constexpr const char* const set_global_names[] = {
+        "pairwise-distinct", "pairwise-equal", "pairwise-disjoint", "count", "gcc", "gcc-bounds", "sum-pred"};
+    static_assert(std::size(set_global_names) == enum_count(SetGlobalKind::SumPred));
+    constexpr const char* const set_expression_use_names[] = {"materialize", "relation", "reify"};
+    static_assert(std::size(set_expression_use_names) == enum_count(SetExpressionUse::Reify));
+    constexpr const char* const set_node_names[] = {"constant", "singleton", "compl", "&", "|", "+", "-"};
+    static_assert(std::size(set_node_names) == enum_count(SetExpressionNode::Kind::Difference));
+#endif
 
     /// \name Scalars
     //@{
@@ -568,6 +629,15 @@ namespace Gecode::ModelDetail { namespace {
                 integer(n.inputs[1]);
                 out << ')';
                 return;
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetCardinality:
+            case Kind::SetMin:
+            case Kind::SetMax:
+                out << name << '(';
+                set(n.set);
+                out << ')';
+                return;
+#endif
             case Kind::Abs:
             case Kind::Min:
             case Kind::Max:
@@ -659,6 +729,31 @@ namespace Gecode::ModelDetail { namespace {
                 out << ')';
                 return;
             }
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetRelation: {
+                const Model::SetRelation& relation = n.as<BoolSetRelationNode>().relation;
+                set_relation(Access::left(relation), Access::relation(relation), Access::right(relation));
+                return;
+            }
+            case Kind::SetDomain: {
+                const auto& domain = n.as<BoolSetDomainNode>();
+                out << '(';
+                set(domain.set);
+                out << ' ' << name_of(set_relation_names, domain.relation) << ' ';
+                write_int_set(out, domain.domain);
+                out << ')';
+                return;
+            }
+            case Kind::SetMixed: {
+                const auto& mixed = n.as<BoolSetMixedNode>();
+                out << '(';
+                set(mixed.set);
+                out << ' ' << name_of(int_relation_names, mixed.relation) << ' ';
+                integer(mixed.integer);
+                out << ')';
+                return;
+            }
+#endif
             }
         }
 
@@ -671,6 +766,59 @@ namespace Gecode::ModelDetail { namespace {
             integer(right);
             out << ')';
         }
+
+#ifdef GECODE_HAS_SET_VARS
+        void
+        set(const Model::SetExpr& e) {
+            if (e.id()) {
+                out << 's' << handle_index(e.id());
+                return;
+            }
+            if (!Access::node(e)) {
+                out << "none";
+                return;
+            }
+            if (!enter())
+                return;
+            const SetExpressionNode& n = *Access::node(e);
+            using Kind = SetExpressionNode::Kind;
+            switch (n.kind) {
+            case Kind::Constant:
+                write_int_set(out, n.constant);
+                return;
+            case Kind::Singleton:
+                out << '{';
+                integer(n.integer);
+                out << '}';
+                return;
+            case Kind::Complement:
+                out << "compl(";
+                set(n.left);
+                out << ')';
+                return;
+            case Kind::Intersection:
+            case Kind::Union:
+            case Kind::DisjointUnion:
+            case Kind::Difference:
+                out << '(';
+                set(n.left);
+                out << ' ' << name_of(set_node_names, n.kind) << ' ';
+                set(n.right);
+                out << ')';
+                return;
+            }
+        }
+
+        /// Write the relation \a left \a relation \a right in parentheses.
+        void
+        set_relation(const Model::SetExpr& left, SetRelType relation, const Model::SetExpr& right) {
+            out << '(';
+            set(left);
+            out << ' ' << name_of(set_relation_names, relation) << ' ';
+            set(right);
+            out << ')';
+        }
+#endif
     };
 
     /// Write \a count local indexes of \a pool from \a first to \a list.
@@ -689,6 +837,9 @@ namespace Gecode::ModelDetail { namespace {
         ListWriter list(out);
         add_indexes(list, out, 'i', s.int_dependencies, record.int_first, record.int_count);
         add_indexes(list, out, 'b', s.bool_dependencies, record.bool_first, record.bool_count);
+#ifdef GECODE_HAS_SET_VARS
+        add_indexes(list, out, 's', s.set_dependencies, record.set_first, record.set_count);
+#endif
         list.close();
     }
 
@@ -700,6 +851,9 @@ namespace Gecode::ModelDetail { namespace {
         const auto& pool = s.callback_dependencies;
         add_indexes(list, out, 'i', pool, record.int_first, record.int_count);
         add_indexes(list, out, 'b', pool, record.bool_first, record.bool_count);
+#ifdef GECODE_HAS_SET_VARS
+        add_indexes(list, out, 's', pool, record.set_first, record.set_count);
+#endif
         list.close();
     }
 
@@ -710,6 +864,9 @@ namespace Gecode::ModelDetail { namespace {
         ListWriter list(out);
         add_indexes(list, out, 'i', objective.integers, 0, objective.integers.size());
         add_indexes(list, out, 'b', objective.booleans, 0, objective.booleans.size());
+#ifdef GECODE_HAS_SET_VARS
+        add_indexes(list, out, 's', objective.sets, 0, objective.sets.size());
+#endif
         list.close();
     }
 
@@ -787,6 +944,20 @@ namespace Gecode::ModelDetail { namespace {
     order_label(const Records& r, std::uint32_t i, LinePrinter& p) {
         p.label(name_of(order_names, r.globals->orders.records[i].opcode));
     }
+#ifdef GECODE_HAS_SET_VARS
+    void
+    set_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(set_opcode_names, r.sets->records[i].opcode));
+    }
+    void
+    set_array_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(set_array_names, r.sets->array_records[i].kind));
+    }
+    void
+    set_channel_label(const Records& r, std::uint32_t i, LinePrinter& p) {
+        p.label(name_of(set_channel_names, r.sets->channel_records[i].kind));
+    }
+#endif
     //@}
 
     /// \name Custom formatters
@@ -1738,6 +1909,10 @@ namespace Gecode::ModelDetail { namespace {
             return {"int", 'i'};
         case TraceKind::Boolean:
             return {"bool", 'b'};
+#ifdef GECODE_HAS_SET_VARS
+        case TraceKind::Set:
+            return {"set", 's'};
+#endif
         case TraceKind::General:
             break;
         }
@@ -1802,6 +1977,93 @@ namespace Gecode::ModelDetail { namespace {
         }
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    void
+    format_set_expression(const Records& r, std::uint32_t i, LinePrinter& p) {
+        const SetExpressionRecord& e = r.sets->expressions[i];
+        std::ostream& out = p.stream();
+        ExpressionWriter writer(out);
+        p.label(name_of(set_expression_use_names, e.use));
+        out << ' ';
+        switch (e.use) {
+        case SetExpressionUse::Materialize:
+            out << 's' << e.result << " = ";
+            writer.set(e.left);
+            break;
+        case SetExpressionUse::Relation:
+            writer.set_relation(e.left, e.relation, e.right);
+            break;
+        case SetExpressionUse::Reify:
+            writer.set_relation(e.left, e.relation, e.right);
+            out << ' ' << name_of(reify_mode_names, e.mode) << ' ';
+            write_control(out, e.literal, e.control);
+            break;
+        }
+    }
+
+    void
+    format_set_global(const Records& r, std::uint32_t i, LinePrinter& p) {
+        const SetGlobalPools& g = r.sets->globals;
+        const SetGlobalRecord& c = g.records[i];
+        std::ostream& out = p.stream();
+        p.label(name_of(set_global_names, c.kind));
+        if (c.kind == SetGlobalKind::Count) {
+            // A variable count value is the last set, its result the integer.
+            const bool constant = c.flags & SetGlobalFlag::constant_sets;
+            const std::uint32_t sets = constant || c.set_count == 0 ? c.set_count : c.set_count - 1U;
+            write_operands(out, 's', g.sets, c.set_first, sets);
+            out << " value=";
+            if (constant)
+                write_range_pairs(out, g.values.data() + c.value_first, c.value_count / 2U);
+            else if (sets < c.set_count)
+                out << 's' << g.sets[c.set_first + sets];
+            out << ' ' << name_of(int_relation_names, c.relation) << ' ';
+            if (c.flags & SetGlobalFlag::constant_result) {
+                if (c.bound_count > 0)
+                    out << g.bounds[c.bound_first];
+            } else if (c.int_count > 0) {
+                out << 'i' << g.integers[c.int_first];
+            }
+        } else {
+            write_operands(out, 's', g.sets, c.set_first, c.set_count);
+            if (c.int_count > 0)
+                write_indexes(out, "ints", 'i', g.integers, c.int_first, c.int_count);
+            if (c.value_count > 0)
+                write_values(out, "values", g.values, c.value_first, c.value_count);
+            if (c.bound_count > 0)
+                write_values(out, "bounds", g.bounds, c.bound_first, c.bound_count);
+        }
+        if (c.flags & SetGlobalFlag::reified)
+            write_reification(out, c.mode,
+                              (c.flags & SetGlobalFlag::control_literal)
+                                  ? (c.flags & SetGlobalFlag::control_literal_value) >>
+                                        SetGlobalFlag::control_literal_value_shift
+                                  : 0U,
+                              c.control);
+        if (c.flags & SetGlobalFlag::closed)
+            out << " closed";
+        write_level(out, c.ipl);
+    }
+
+    void
+    format_set_branch(const Records& r, std::uint32_t i, LinePrinter& p) {
+        const SetModule& sets = *r.sets;
+        const SetBranchRecord& b = sets.branches[i];
+        std::ostream& out = p.stream();
+        write_operands(out, 's', sets.branch_variables, b.first, b.count);
+        std::uint32_t state = b.state_index;
+        write_selections(out, r, state, b.variable_selections, b.variable_count);
+        if (is_assignment(b.value_selection))
+            out << " assign=" << name_of(set_assign_names, value_code(b.value_selection));
+        else
+            out << " val=" << name_of(set_value_names, b.value_selection);
+        write_selector_state(out, r.branch_states, state, set_value_state(b.value_selection));
+        write_branch_functions(out, branch_functions<SetVar>(r, i), b.variable_count);
+        write_branch_symmetries(out, branch_symmetries<SetVar>(r, i), 's', sets.branch_variables, b.first);
+        if (b.completion)
+            out << " completion";
+    }
+#endif
     //@}
 
     /// The name and formatter of the records of one operation kind.
@@ -1865,6 +2127,14 @@ namespace Gecode::ModelDetail { namespace {
         {K::BranchObject, "branch-object", format_branch_object},
         {K::Trace, "trace", format_trace},
         {K::OpenIntList, "open-int-list", format_open_int_list},
+#ifdef GECODE_HAS_SET_VARS
+        {K::Set, "set", format_described<K::Set, set_label>},
+        {K::SetGlobal, "set-global", format_set_global},
+        {K::SetArray, "set-array", format_described<K::SetArray, set_array_label>},
+        {K::SetChannel, "set-channel", format_described<K::SetChannel, set_channel_label>},
+        {K::SetBranch, "branch-set", format_set_branch},
+        {K::SetExpression, "set-expr", format_set_expression},
+#endif
     };
 
     /// Whether family_formats has one named row per kind, in kind order. The
@@ -1917,6 +2187,21 @@ namespace Gecode::ModelDetail { namespace {
         }
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Whether the set domains \a a and \a b of \a sets are equal.
+    bool
+    same_set_domain(const SetModule& sets, const SetDomain& a, const SetDomain& b) {
+        if (a.glb_ranges != b.glb_ranges || a.lub_ranges != b.lub_ranges || a.card_min != b.card_min ||
+            a.card_max != b.card_max)
+            return false;
+        const std::size_t ints = 2U * (static_cast<std::size_t>(a.glb_ranges) + a.lub_ranges);
+        for (std::size_t i = 0; i < ints; i++)
+            if (sets.bounds[a.first + i] != sets.bounds[b.first + i])
+                return false;
+        return true;
+    }
+#endif
+
     /// Write open-list declaration \a declaration with index \a i.
     void
     write_open_list_declaration(std::ostream& out, std::size_t i, const OpenListDeclaration& declaration) {
@@ -1946,6 +2231,10 @@ namespace Gecode::ModelDetail { namespace {
     void
     write_variables(std::ostream& out, const Records& r) {
         std::size_t count = r.int_domains.size() + r.bool_domains.size();
+#ifdef GECODE_HAS_SET_VARS
+        if (r.sets)
+            count += r.sets->domains.size();
+#endif
         if (count == 0) {
             out << "variables: none\n";
             return;
@@ -1959,6 +2248,20 @@ namespace Gecode::ModelDetail { namespace {
             out, 'b', r.bool_domains, r.bool_retained,
             [](const BoolDomain& a, const BoolDomain& b) { return a.min == b.min && a.max == b.max; },
             [&out](const BoolDomain& d) { out << +d.min << ".." << +d.max; });
+#ifdef GECODE_HAS_SET_VARS
+        if (r.sets) {
+            const SetModule& sets = *r.sets;
+            write_variable_runs(
+                out, 's', sets.domains, r.set_retained,
+                [&sets](const SetDomain& a, const SetDomain& b) { return same_set_domain(sets, a, b); },
+                [&out, &sets](const SetDomain& d) {
+                    write_range_pairs(out, sets.bounds.data() + d.first, d.glb_ranges);
+                    out << "..";
+                    write_range_pairs(out, sets.bounds.data() + d.first + 2U * d.glb_ranges, d.lub_ranges);
+                    out << " card " << d.card_min << ".." << d.card_max;
+                });
+        }
+#endif
         if (r.open_lists)
             for (std::size_t i = 0; i < r.open_lists->declarations.size(); i++) {
                 write_open_list_declaration(out, i, r.open_lists->declarations[i]);
@@ -2148,6 +2451,9 @@ namespace Gecode::ModelDetail { namespace {
     void
     write_counts(std::ostream& out, const Records& r) {
         out << ": " << r.int_domains.size() << " int, " << r.bool_domains.size() << " bool, ";
+#ifdef GECODE_HAS_SET_VARS
+        out << (r.sets ? r.sets->domains.size() : 0U) << " set, ";
+#endif
         if (r.open_lists) {
             std::size_t bool_lists = 0;
             for (const OpenListDeclaration& declaration : r.open_lists->declarations)

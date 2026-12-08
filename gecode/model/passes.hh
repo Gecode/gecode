@@ -83,6 +83,23 @@ namespace Gecode {
         }
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// The declared domain of a set variable, as a pass reads it.
+    /// \ingroup TaskModelModelPasses
+    struct ModelSetDomain {
+        /// \name Bounds
+        //@{
+        /// The greatest lower and least upper bound.
+        IntSet glb, lub;
+        //@}
+        /// \name Cardinality
+        //@{
+        /// The cardinality bounds, clamped to the sizes of glb and lub.
+        unsigned int card_min, card_max;
+        //@}
+    };
+#endif
+
     /** Typed inspection and edits during one compile-time callback.
      * Views, spans and Expr adapters are borrowed for this invocation and stay valid
      * until the callback returns: replacement builders post into a separate
@@ -128,6 +145,16 @@ namespace Gecode {
          * \exception ModelOutOfRange if \a local_index is out of range.
          */
         IntSet int_domain(std::uint32_t local_index) const;
+#ifdef GECODE_HAS_SET_VARS
+        /// The number of set variables.
+        std::size_t set_var_count() const;
+        /**
+         * Return the declared domain of set \a local_index. Set domain
+         * records over it do not restrict it.
+         * \exception ModelOutOfRange if \a local_index is out of range.
+         */
+        ModelSetDomain set_domain(std::uint32_t local_index) const;
+#endif
         /**
          * Call \a visit with the type and local index of each variable operand
          * of \a operation, once per stored occurrence. Custom actors, branching
@@ -149,6 +176,11 @@ namespace Gecode {
         Model::BoolExpr bool_expr(std::uint32_t local_index) const;
         Model::BoolExpr bool_expr(BoolRef) const;
         Model::BoolExpr bool_expr(BoolAux) const;
+#ifdef GECODE_HAS_SET_VARS
+        Model::SetExpr set_expr(std::uint32_t local_index) const;
+        Model::SetExpr set_expr(SetRef) const;
+        Model::SetExpr set_expr(SetAux) const;
+#endif
         //@}
         /**
          * Erase an entry operation.
@@ -177,6 +209,9 @@ namespace Gecode {
         /// Remove the auxiliary variable at \a local_index
         void remove_int_aux(std::uint32_t local_index);
         void remove_bool_aux(std::uint32_t local_index);
+#ifdef GECODE_HAS_SET_VARS
+        void remove_set_aux(std::uint32_t local_index);
+#endif
         //@}
         /// Run the built-in pass that this callback replaces
         void run_builtin();

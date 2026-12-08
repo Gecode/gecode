@@ -129,14 +129,27 @@ namespace Test::ModelFault {
         std::uint64_t revision;
         std::uint32_t identity;
         std::size_t operations, ints, bools, open_lists;
+#ifdef GECODE_HAS_SET_VARS
+        std::size_t sets;
+#endif
         explicit Footprint(const Gecode::Model& model)
             : revision(Inspector::revision(model)), identity(Inspector::identity(model)),
               operations(model.operation_count()), ints(model.int_var_count()), bools(model.bool_var_count()),
-              open_lists(Inspector::open_list_count(model)) {}
+              open_lists(Inspector::open_list_count(model))
+#ifdef GECODE_HAS_SET_VARS
+              ,
+              sets(model.set_var_count())
+#endif
+        {
+        }
         bool
         operator==(const Footprint& f) const {
             return revision == f.revision && identity == f.identity && operations == f.operations && ints == f.ints &&
-                   bools == f.bools && open_lists == f.open_lists;
+                   bools == f.bools && open_lists == f.open_lists
+#ifdef GECODE_HAS_SET_VARS
+                   && sets == f.sets
+#endif
+                ;
         }
         bool
         operator!=(const Footprint& f) const {
@@ -761,6 +774,14 @@ namespace Test::ModelFault {
          },
          true},
         {"GeneralTrace", [](Gecode::Model&) -> Post { return [](Gecode::Model& m) { trace(m, TE_POST); }; }, false},
+#ifdef GECODE_HAS_SET_VARS
+        {"SetTrace",
+         [](Gecode::Model& m) -> Post {
+             const auto s = m.set_vars(2, IntSet::empty, IntSet(1, 2));
+             return [s](Gecode::Model& m) { trace(m, s, TE_INIT); };
+         },
+         false},
+#endif
         {"OutputText", [](Gecode::Model&) -> Post { return [](Gecode::Model& m) { output_text(m, "fault"); }; }, false},
         {"OutputCallback",
          [](Gecode::Model& m) -> Post {
@@ -1077,6 +1098,91 @@ namespace Test::ModelFault {
          true},
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Set variables, constraints and branchings.
+    const Posting set_postings[] = {
+        {"SetVars",
+         [](Gecode::Model&) -> Post {
+             return [](Gecode::Model& m) { (void)m.set_vars(2, IntSet(1, 1), IntSet(1, 3)); };
+         },
+         false},
+        {"SetAuxs",
+         [](Gecode::Model& m) -> Post {
+             (void)m.set_var(1, 2);
+             return [](Gecode::Model& m) { (void)m.set_auxs(2, IntSet::empty, IntSet(1, 3)); };
+         },
+         false},
+        {"SetRelation",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(1, 2);
+             return [a, b](Gecode::Model& m) { rel(m, a, SRT_EQ, b); };
+         },
+         false},
+        {"SetExpr",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(2, 3);
+             return [a, b](Gecode::Model& m) { (void)expr(m, Gecode::Model::SetExpr(a) | b); };
+         },
+         false},
+        {"SetAlgebra",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(IntSet(1, 1), IntSet(1, 1)), b = m.set_var(IntSet(2, 2), IntSet(2, 2)),
+                          c = m.set_var(IntSet(1, 2), IntSet(1, 2));
+             return [a, b, c](Gecode::Model& m) { rel(m, a, SOT_UNION, b, SRT_EQ, c); };
+         },
+         false},
+        {"SetWeights",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(IntSet(1, 3), IntSet(1, 3));
+             const IntRef sum = m.int_var(60, 60);
+             return [a, sum](Gecode::Model& m) { weights(m, IntArgs({1, 2, 3}), IntArgs({10, 20, 30}), a, sum); };
+         },
+         false},
+        {"SetCount",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(1, 2);
+             const IntRef n = m.int_var(0, 2);
+             return [a, b, n](Gecode::Model& m) { count(m, {a, b}, a, IRT_EQ, n); };
+         },
+         false},
+        {"SetMember",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(1, 2);
+             return [a, b](Gecode::Model& m) { member(m, {a, b}, a); };
+         },
+         false},
+        {"SetElement",
+         [](Gecode::Model& m) -> Post {
+             const SetRef a = m.set_var(IntSet(1, 1), IntSet(1, 1)), b = m.set_var(IntSet(2, 2), IntSet(2, 2)),
+                          u = m.set_var(IntSet(1, 2), IntSet(1, 2)), i = m.set_var(IntSet(0, 1), IntSet(0, 1));
+             return [a, b, u, i](Gecode::Model& m) { element(m, SOT_UNION, {a, b}, i, u, IntSet(1, 2)); };
+         },
+         false},
+        {"SetIntChannel",
+         [](Gecode::Model& m) -> Post {
+             const IntRef x = m.int_var(1, 2);
+             const auto y = m.set_vars(2, IntSet::empty, IntSet(0, 0));
+             return [x, y](Gecode::Model& m) { gecode_int_set_channel(m, {x}, 0, {y[0], y[1]}, 1); };
+         },
+         false},
+        {"SetBranch",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.set_vars(2, IntSet::empty, IntSet(1, 2));
+             return [x](Gecode::Model& m) { branch(m, x, SET_VAR_NONE(), SET_VAL_MIN_INC()); };
+         },
+         false},
+        {"SetBranchSymmetries",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.set_vars(2, IntSet::empty, IntSet(1, 2));
+             branch(m, x, SET_VAR_NONE(), SET_VAL_MIN_INC(), {variable_symmetry(x)});
+             return [x](Gecode::Model& m) {
+                 branch(m, x, SET_VAR_NONE(), SET_VAL_MIN_INC(), {value_symmetry(IntArgs({1, 2}))});
+             };
+         },
+         true},
+    };
+#endif
+
     /// One registered construction rollback test for each posting.
     class ConstructionRollbacks {
         std::vector<std::unique_ptr<ConstructionRollback>> tests;
@@ -1098,6 +1204,9 @@ namespace Test::ModelFault {
             add(custom_postings);
             add(search_postings);
             add(open_list_postings);
+#ifdef GECODE_HAS_SET_VARS
+            add(set_postings);
+#endif
         }
     } construction_rollbacks;
 
@@ -1434,6 +1543,49 @@ namespace Test::ModelFault {
          ModelCompileLevel::Advanced},
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Set records.
+    const Compilation set_compilations[] = {
+        {"SetGlobalCardinality",
+         [](Gecode::Model& m) -> Check {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(1, 2);
+             const IntRef n = m.int_var(0, 2);
+             global_cardinality(m, {a, b}, IntArgs({1, 2}), std::vector<IntRef>{n, n}, true);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"SetMember",
+         [](Gecode::Model& m) -> Check {
+             const SetRef a = m.set_var(1, 2), b = m.set_var(1, 2);
+             member(m, {a, b}, a);
+             return solvable;
+         },
+         ModelCompileLevel::Basic},
+        {"SetGlobals",
+         [](Gecode::Model& m) -> Check {
+             const SetRef a = m.set_var(IntSet::empty, IntSet(1, 2)), b = m.set_var(IntSet::empty, IntSet(1, 2));
+             const IntRef i = m.int_var(0, 1), t = m.int_var(0, 3);
+             distinct(m, {a, b});
+             count(m, {a, b}, IntSet(1, 1), IRT_LQ, 1, eqv(true));
+             sum_pred(m, i, {IntSet(0, 0), IntSet({0, 1})}, IntArgs({1, 2}), t);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"SetExpressions",
+         [](Gecode::Model& m) -> Check {
+             using SetExpr = Gecode::Model::SetExpr;
+             const SetRef a = m.set_var(IntSet::empty, IntSet(1, 2)), b = m.set_var(IntSet::empty, IntSet(1, 2)),
+                          c = m.set_var(IntSet::empty, IntSet(1, 2));
+             const BoolRef q = m.bool_var();
+             rel(m, SetExpr(a) == (SetExpr(b) | SetExpr(c)));
+             rel(m, (SetExpr(a) & SetExpr(b)) != SetExpr(c), eqv(q));
+             (void)expr(m, SetExpr(b) - SetExpr(c));
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+    };
+#endif
+
     /// One registered compilation rollback test for each compilation.
     class CompilationRollbacks {
         std::vector<std::unique_ptr<CompilationRollback>> tests;
@@ -1449,6 +1601,9 @@ namespace Test::ModelFault {
             add(scheduling_compilations);
             add(legalization_compilations);
             add(pass_compilations);
+#ifdef GECODE_HAS_SET_VARS
+            add(set_compilations);
+#endif
         }
     } compilation_rollbacks;
 
@@ -1699,6 +1854,11 @@ namespace Test::ModelFault {
             cumulative(m, m.int_var(2, 2), {s[0], s[1]}, {m.int_var(2, 2), m.int_var(2, 2)},
                        {m.int_var(1, 1), m.int_var(2, 2)});
             unary(m, {s[0], s[1]}, IntArgs({1, 1}));
+#ifdef GECODE_HAS_SET_VARS
+            const SetRef a = m.set_var(IntSet::empty, IntSet(1, 2));
+            weights(m, IntArgs({1, 2}), IntArgs({1, 2}), a, x[3]);
+            branch(m, {a}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+#endif
             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
             branch(m, c, INT_VAR_NONE(), INT_VAL_MIN());
             branch(m, s, INT_VAR_NONE(), INT_VAL_MIN());

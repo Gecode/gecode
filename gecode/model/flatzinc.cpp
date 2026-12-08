@@ -277,6 +277,15 @@ namespace Gecode {
         return *Access::random(context);
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    void
+    flatzinc_completion_branch(Model& model, const Model::SetExprArgs& variables,
+                               const TieBreak<SetVarBranch>& variable_selection, const SetValBranch& value_selection) {
+        ModelDetail::SetBranchRecorder::record(model, variables, variable_selection, value_selection, nullptr, nullptr,
+                                               true, nullptr, "flatzinc_completion_branch(Model,set)");
+    }
+#endif
+
 } // namespace Gecode
 
 // STATISTICS: model-any

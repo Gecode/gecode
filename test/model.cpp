@@ -88,7 +88,7 @@ namespace Test::Model {
     [[maybe_unused]] static void
     aux_posting_api_calls(Gecode::Model& model, const TupleSet& tuples, const DFA& dfa, const IntArgs& durations,
                           const IntArgs& costs, Gecode::Model::Reify reification,
-                          const ModelPropagatorCallback& propagator, const ModelBrancherCallback&) {
+                          const ModelPropagatorCallback& propagator, ModelBrancherCallback brancher) {
         auto retained = model.int_vars(4, 0, 3);
         auto auxiliary = model.int_auxs(4, 0, 3);
         auto matrix = model.matrix(retained, 2, 2);
@@ -113,6 +113,14 @@ namespace Test::Model {
         circuit(model, costs, retained, auxiliary, auxiliary[2]);
         circuit(model, costs, 1, std::vector<IntRef>{retained[0], retained[1]}, matrix.row(0), auxiliary[2]);
         post(model, "int-bool", {{auxiliary[0]}, {presences[0]}}, propagator);
+#ifdef GECODE_HAS_SET_VARS
+        auto set = model.set_aux(0, 1);
+        ModelDependencies set_dependencies;
+        set_dependencies.integers = {auxiliary[0]};
+        set_dependencies.booleans = {presences[0]};
+        set_dependencies.sets = {set};
+        branch(model, "int-bool-set", set_dependencies, std::move(brancher));
+#endif
     }
     using IntExprArgs = Gecode::Model::IntExprArgs;
     using BoolExprArgs = Gecode::Model::BoolExprArgs;
@@ -140,6 +148,17 @@ namespace Test::Model {
                                      IntExprArgs> &&
                       std::is_same_v<decltype(std::declval<BoolExprArgs&>().slice(0)), BoolExprArgs>,
                   "argument array operations must keep the Model array type");
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(converts<std::vector<SetRef>, Gecode::Model::SetExprArgs> &&
+                      converts<std::vector<SetAux>, Gecode::Model::SetExprArgs> &&
+                      converts<std::vector<Gecode::Model::SetExpr>, Gecode::Model::SetExprArgs> &&
+                      converts<SetRefArray, Gecode::Model::SetExprArgs> &&
+                      converts<SetAuxArray, Gecode::Model::SetExprArgs> &&
+                      converts<SetRefMatrix, Gecode::Model::SetExprArgs> &&
+                      converts<SetAuxMatrix, Gecode::Model::SetExprArgs> &&
+                      !converts<SetRef, Gecode::Model::SetExprArgs>,
+                  "every set collection form must convert to SetExprArgs");
+#endif
     using IntRefArgs = Gecode::Model::IntRefArgs;
     using BoolRefArgs = Gecode::Model::BoolRefArgs;
     static_assert(converts<std::vector<IntRef>, IntRefArgs> && converts<std::initializer_list<IntRef>, IntRefArgs> &&
@@ -197,6 +216,27 @@ namespace Test::Model {
                       !HasBoolValues<std::vector<Gecode::Model::BoolExpr>>::value &&
                       !HasBoolValues<BoolExprArgs>::value && !HasBoolValues<BoolAux>::value,
                   "Boolean readback takes only retained references");
+#ifdef GECODE_HAS_SET_VARS
+    using SetRefArgs = Gecode::Model::SetRefArgs;
+    static_assert(converts<std::vector<SetRef>, SetRefArgs> && converts<std::initializer_list<SetRef>, SetRefArgs> &&
+                      converts<SetRefArray, SetRefArgs> && converts<SetRefMatrix, SetRefArgs> &&
+                      !converts<SetAuxArray, SetRefArgs> && !converts<std::vector<SetAux>, SetRefArgs> &&
+                      !converts<std::vector<Gecode::Model::SetExpr>, SetRefArgs> &&
+                      !converts<Gecode::Model::SetExprArgs, SetRefArgs> && !converts<SetRef, SetRefArgs> &&
+                      !converts<IntRefArray, SetRefArgs>,
+                  "only retained set selections convert to SetRefArgs");
+    template <class T, class = void>
+    struct HasSetValues : std::false_type {};
+    template <class T>
+    struct HasSetValues<T, std::void_t<decltype(std::declval<const ModelSpace&>().values(std::declval<T>()))>>
+        : std::true_type {};
+    // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+    static_assert(HasSetValues<std::vector<SetRef>>::value && HasSetValues<SetRefArray>::value &&
+                      HasSetValues<SetRefMatrix>::value && !HasSetValues<SetAuxArray>::value &&
+                      !HasSetValues<std::vector<SetAux>>::value &&
+                      !HasSetValues<std::vector<Gecode::Model::SetExpr>>::value && !HasSetValues<SetAux>::value,
+                  "set readback takes only retained references");
+#endif
     /// Branch, assign and optimize over one integer collection form.
     template <class Variables>
     static void
@@ -220,6 +260,21 @@ namespace Test::Model {
         (void)space.values(variables);
         restart_relax(model, variables);
     }
+#ifdef GECODE_HAS_SET_VARS
+    /// Post, branch on and read one set matrix selection through SetExprArgs
+    /// and SetRefArgs.
+    static void
+    set_matrix_shapes(Gecode::Model& model, const ModelSpace& space, const SetRefMatrix& selection) {
+        rel(model, selection, SRT_SUB);
+        rel(model, SOT_UNION, selection, selection[0]);
+        distinct(model, selection);
+        (void)set_union(selection);
+        branch(model, selection, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        (void)Gecode::Model::SetExprArgs(selection);
+        (void)space.values(selection);
+        (void)space.values(Gecode::Model::SetRefArgs(selection));
+    }
+#endif
     /// Each call must resolve to exactly one shape; ambiguity fails to compile.
     [[maybe_unused]] static void
     runtime_argument_array_calls(Gecode::Model& model, const ModelSpace& space) {
@@ -277,6 +332,26 @@ namespace Test::Model {
         (void)space.values(board.row(1));
         (void)space.values(std::vector<BoolRef>{b});
         (void)space.values({b, b});
+#ifdef GECODE_HAS_SET_VARS
+        auto sets = model.set_vars(2, IntSet::empty, IntSet(0, 3));
+        auto set_helpers = model.set_auxs(2, IntSet::empty, IntSet(0, 3));
+        SetRef s = sets[0];
+        SetAux set_helper = set_helpers[0];
+        branch(model, sets, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        branch(model, set_helpers, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        branch(model, std::vector<SetRef>{s}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        branch(model, std::vector<SetAux>{set_helper}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        branch(model, {s}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        branch(model, {s, set_helper}, SET_VAR_SIZE_MIN(), SET_VAL_MAX_EXC());
+        (void)space.values(sets);
+        (void)space.values(std::vector<SetRef>{s});
+        (void)space.values({s, s});
+        auto set_grid = model.matrix(model.set_vars(4, IntSet::empty, IntSet(0, 3)), 2, 2);
+        set_matrix_shapes(model, space, set_grid);
+        set_matrix_shapes(model, space, set_grid.row(0));
+        set_matrix_shapes(model, space, set_grid.column(1));
+        set_matrix_shapes(model, space, set_grid.slice(0, 1, 0, 2));
+#endif
     }
 
     namespace {
@@ -711,6 +786,18 @@ namespace Test::Model {
     static_assert(!HasIntegerReadback<BoolAux>::value && !HasIntegerReadback<Gecode::Model::BoolExpr>::value &&
                       !HasIntegerOutput<BoolAux>::value && !HasIntegerOutput<Gecode::Model::BoolExpr>::value,
                   "Boolean auxiliaries and expressions cannot bypass readback");
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(std::is_convertible_v<SetRef, Gecode::Model::SetExpr> &&
+                      std::is_convertible_v<SetAux, Gecode::Model::SetExpr> && !std::is_convertible_v<SetAux, SetRef> &&
+                      !std::is_convertible_v<Gecode::Model::SetExpr, SetRef>,
+                  "set auxiliaries may be posted but require keep for readback");
+    static_assert(std::is_convertible_v<Gecode::Model::SetAuxArray, std::vector<Gecode::Model::SetExpr>>,
+                  "set arrays must convert to expressions");
+    // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+    static_assert(!HasIntegerReadback<SetAux>::value && !HasIntegerReadback<Gecode::Model::SetExpr>::value &&
+                      !HasIntegerOutput<SetAux>::value && !HasIntegerOutput<Gecode::Model::SetExpr>::value,
+                  "set auxiliaries and expressions cannot bypass readback");
+#endif
     class ForceValue : public UnaryPropagator<Int::IntView, Int::PC_INT_DOM> {
     protected:
         using UnaryPropagator<Int::IntView, Int::PC_INT_DOM>::x0;
@@ -871,9 +958,44 @@ namespace Test::Model {
             Gecode::Model model;
             auto integers = model.int_vars(4, 0, 1);
             auto booleans = model.bool_auxs(3);
-            return !(!iterates(integers) || !iterates(booleans) || !iterates(model.matrix(integers, 2, 2)) ||
-                     !iterates(model.matrix(integers, 2, 2).column(1)) || !iterates(model.int_vars(0, 0, 1)) ||
-                     !iterates(Gecode::Model::BoolAuxMatrix()));
+            if (!iterates(integers) || !iterates(booleans) || !iterates(model.matrix(integers, 2, 2)) ||
+                !iterates(model.matrix(integers, 2, 2).column(1)) || !iterates(model.int_vars(0, 0, 1)) ||
+                !iterates(Gecode::Model::BoolAuxMatrix()))
+                return false;
+
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model set_source;
+            auto sets = set_source.set_vars(2, IntSet(1, 1), IntSet(1, 1), 1, 1);
+            auto no_sets = set_source.set_vars(0, IntSet::empty, IntSet::empty);
+            Gecode::Model set_copy(set_source);
+            branch(set_copy, sets, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            branch(set_copy, no_sets, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            ModelOutputFormat set_format;
+            set_format.separator = '|';
+            output(set_copy, sets, set_format);
+            output(set_copy, no_sets, set_format);
+            if (set_source.set_var_count() != 2 || set_copy.set_var_count() != 2)
+                return false;
+            CompiledModel set_compiled = set_copy.compile(ModelCompileLevel::Basic);
+            std::unique_ptr<ModelSpace> set_root = set_compiled.root();
+            if (set_root->status() == SS_FAILED || set_compiled.set_var_count() != 2)
+                return false;
+            std::ostringstream set_output;
+            set_compiled.render(set_output, *set_root);
+            if (!set_output.str().contains('|'))
+                return false;
+            Gecode::Model empty_set_model;
+            auto empty_sets = empty_set_model.set_vars(0, IntSet::empty, IntSet::empty);
+            output(empty_set_model, empty_sets);
+            CompiledModel empty_set_compiled = empty_set_model.compile(ModelCompileLevel::Basic);
+            std::unique_ptr<ModelSpace> empty_set_root = empty_set_compiled.root();
+            std::ostringstream empty_set_output;
+            empty_set_compiled.render(empty_set_output, *empty_set_root);
+            return !(empty_set_root->status() == SS_FAILED || empty_set_compiled.set_var_count() != 0 ||
+                     !empty_set_output.str().empty());
+#else
+            return true;
+#endif
         }
     } array_iterators;
 
@@ -1399,7 +1521,56 @@ namespace Test::Model {
                     return false;
                 ++solutions;
             }
-            return !(solutions != 3 || *propagator_posts != 2 || *brancher_posts != 2 || second->status() != SS_BRANCH);
+            if (solutions != 3 || *propagator_posts != 2 || *brancher_posts != 2 || second->status() != SS_BRANCH)
+                return false;
+
+#ifdef GECODE_HAS_SET_VARS
+            {
+                Gecode::Model sets;
+                SetRef value = sets.set_var(1, 2);
+                auto posts = std::make_shared<unsigned int>(0);
+                ModelDependencies dependencies;
+                dependencies.sets = {value};
+                post(sets, "set-propagator", dependencies,
+                     ModelPropagatorCallback([value, posts](ModelPropagatorContext& context) {
+                         ++*posts;
+                         SetVar indexed = context.set_var(0);
+                         (void)context.var(value);
+                         dom(context.home(), indexed, SRT_EQ, IntSet(1, 1));
+                     }));
+                CompiledModel set_compiled = sets.compile();
+                std::unique_ptr<ModelSpace> set_root = set_compiled.root();
+                std::unique_ptr<ModelSpace> set_clone(set_root->clone());
+                std::unique_ptr<ModelSpace> set_second = set_compiled.root();
+                if (*posts != 2 || set_root->status() != SS_SOLVED || set_clone->status() != SS_SOLVED ||
+                    set_second->status() != SS_SOLVED || !set_root->var(value).assigned() ||
+                    !set_root->var(value).contains(1) || set_root->var(value).contains(2))
+                    return false;
+            }
+
+            {
+                Gecode::Model sets;
+                SetRef value = sets.set_var(1, 2);
+                auto posts = std::make_shared<unsigned int>(0);
+                ModelDependencies dependencies;
+                dependencies.sets = {value};
+                branch(sets, "set-brancher", dependencies,
+                       ModelBrancherCallback([value, posts](ModelBrancherContext& context) {
+                           ++*posts;
+                           (void)context.set_var(0);
+                           branch(context.home(), context.var(value), SET_VAL_MIN_INC());
+                       }));
+                CompiledModel set_compiled = sets.compile();
+                std::unique_ptr<ModelSpace> set_root = set_compiled.root();
+                std::unique_ptr<ModelSpace> set_clone(set_root->clone());
+                std::unique_ptr<ModelSpace> set_second = set_compiled.root();
+                if (*posts != 2 || set_root->status() != SS_BRANCH || set_clone->status() != SS_BRANCH ||
+                    set_second->status() != SS_BRANCH)
+                    return false;
+            }
+#endif
+
+            return true;
         }
     } custom_actors;
 
@@ -1445,7 +1616,31 @@ namespace Test::Model {
                     return false;
                 ++solutions;
             }
-            return solutions == 2;
+            if (solutions != 2)
+                return false;
+
+#ifdef GECODE_HAS_SET_VARS
+            {
+                Gecode::Model set_ancestor;
+                SetRef set = set_ancestor.set_var(1, 2);
+                Gecode::Model set_child(set_ancestor);
+                auto set_posts = std::make_shared<unsigned int>(0);
+                ModelDependencies dependencies;
+                dependencies.sets = {set};
+                post(set_child, "ancestral-set", dependencies,
+                     ModelPropagatorCallback([set, set_posts](ModelPropagatorContext& context) {
+                         ++*set_posts;
+                         dom(context.home(), context.var(set), SRT_EQ, IntSet(1, 1));
+                     }));
+                Gecode::Model set_grandchild(set_child);
+                std::unique_ptr<ModelSpace> set_root = set_grandchild.compile().root();
+                if (*set_posts != 1 || set_root->status() != SS_SOLVED || !set_root->var(set).contains(1) ||
+                    set_root->var(set).contains(2))
+                    return false;
+            }
+#endif
+
+            return true;
         }
     } custom_ancestry;
 
@@ -1480,6 +1675,25 @@ namespace Test::Model {
                 if (std::string(error.what()) != "ModelBrancherContext::var: Boolean handle was not declared")
                     return false;
             }
+
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model sets;
+            SetRef set0 = sets.set_var(1, 2), set1 = sets.set_var(1, 2);
+            ModelDependencies set_dependencies;
+            set_dependencies.sets = {set0};
+            post(sets, "undeclared-set", set_dependencies,
+                 ModelPropagatorCallback([set1](ModelPropagatorContext& context) {
+                     (void)context.set_var(0);
+                     (void)context.var(set1);
+                 }));
+            try {
+                (void)sets.compile().root();
+                return false;
+            } catch (const ModelInvalidHandle& error) {
+                if (std::string(error.what()) != "ModelPropagatorContext::var: set handle was not declared")
+                    return false;
+            }
+#endif
 
             return true;
         }
@@ -1648,6 +1862,20 @@ namespace Test::Model {
                                              "Boolean handle was not declared"))
                     return false;
             }
+
+#ifdef GECODE_HAS_SET_VARS
+            {
+                Gecode::Model model;
+                SetAux declared = model.set_aux(0, 1), omitted = model.set_aux(0, 1);
+                ModelDependencies dependencies;
+                dependencies.sets = std::vector<SetAux>{declared};
+                branch(model, "undeclared-set-aux", dependencies,
+                       ModelBrancherCallback([omitted](ModelBrancherContext& context) { (void)context.var(omitted); }));
+                if (!rejects_callback(model, "ModelBrancherContext::var: "
+                                             "set handle was not declared"))
+                    return false;
+            }
+#endif
 
             return true;
         }
@@ -1998,6 +2226,10 @@ namespace Test::Model {
             BoolRef true_value = model.bool_var(1, 1);
             rel(model, std::vector<Gecode::Model::OptionalBoolExpr>{{false_value, retained}, {true_value, present}},
                 IRT_LQ);
+#ifdef GECODE_HAS_SET_VARS
+            SetRef set = model.set_var(IntSet(1, 1), IntSet(1, 1), 1, 1);
+            member(model, std::vector<Gecode::Model::OptionalSetExpr>{{set, present}}, set);
+#endif
             // Read after the expected exception, which the analyzer does not model
             // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores)
             const auto revision = Inspector::revision(model);

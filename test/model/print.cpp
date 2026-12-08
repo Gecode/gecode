@@ -324,6 +324,39 @@ namespace Test::ModelPrint {
     post_open_int_list(Gecode::Model& m) {
         distinct(m, m.open_int_list(IntSet(0, 2), 3), IPL_DOM);
     }
+#ifdef GECODE_HAS_SET_VARS
+    static void
+    post_set(Gecode::Model& m) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3)), t = m.set_var(IntSet::empty, IntSet(1, 3));
+        rel(m, s, SRT_SUB, t);
+    }
+    static void
+    post_set_global(Gecode::Model& m) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3)), t = m.set_var(IntSet::empty, IntSet(1, 3));
+        disjoint(m, {s, t});
+    }
+    static void
+    post_set_array(Gecode::Model& m) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3));
+        convex(m, s);
+    }
+    static void
+    post_set_channel(Gecode::Model& m) {
+        const auto b = m.bool_vars(2);
+        const SetRef s = m.set_var(IntSet::empty, IntSet(0, 1));
+        channel(m, {b[0], b[1]}, s);
+    }
+    static void
+    post_set_branch(Gecode::Model& m) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3));
+        branch(m, std::vector<SetRef>{s}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+    }
+    static void
+    post_set_expression(Gecode::Model& m) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3)), t = m.set_var(IntSet::empty, IntSet(1, 3));
+        static_cast<void>(expr(m, s | t)); // only the definition is printed
+    }
+#endif
 
     /// One test case per operation family.
     struct FamilyCase {
@@ -387,6 +420,14 @@ namespace Test::ModelPrint {
         {K::BranchObject, "branch-object", Stage::Authored, post_branch_object, "i0 i1"},
         {K::Trace, "trace", Stage::Authored, post_trace, "b0 b1"},
         {K::OpenIntList, "open-int-list", Stage::Authored, post_open_int_list, ""},
+#ifdef GECODE_HAS_SET_VARS
+        {K::Set, "set", Stage::Authored, post_set, "s0 s1"},
+        {K::SetGlobal, "set-global", Stage::Authored, post_set_global, "s0 s1"},
+        {K::SetArray, "set-array", Stage::Authored, post_set_array, "s0"},
+        {K::SetChannel, "set-channel", Stage::Authored, post_set_channel, "b0 b1 s0"},
+        {K::SetBranch, "branch-set", Stage::Authored, post_set_branch, "s0"},
+        {K::SetExpression, "set-expr", Stage::Authored, post_set_expression, "s2 s0 s1"},
+#endif
     };
 
     static constexpr bool
@@ -622,6 +663,18 @@ namespace Test::ModelPrint {
         const auto x = m.int_vars(2, 0, 1);
         var_perm_sym(m, {x[0], x[1]}, {c, 1 - c, 1 - c, c}, 2);
     }
+#ifdef GECODE_HAS_SET_VARS
+    static void
+    constant_set_count(Gecode::Model& m, int c) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3)), t = m.set_var(IntSet::empty, IntSet(1, 3));
+        count(m, {s, t}, IntSet(c, c), IRT_EQ, 1);
+    }
+    static void
+    constant_set_branch(Gecode::Model& m, int c) {
+        const SetRef s = m.set_var(IntSet::empty, IntSet(1, 3));
+        branch(m, std::vector<SetRef>{s}, SET_VAR_AFC_MAX(c / 4.0), SET_VAL_MIN_INC());
+    }
+#endif
 
     /// Two models that differ only in one constant, and how each prints it.
     struct ConstantCase {
@@ -659,6 +712,10 @@ namespace Test::ModelPrint {
         {"steiner", constant_steiner, 1, 3, "0-1(1):b2", "0-1(3):b2"},
         {"array-update", constant_array_update, 0, 1, "offset=0", "offset=1"},
         {"symmetry", constant_symmetry, 0, 1, "permutations=[0 1 1 0]", "permutations=[1 0 0 1]"},
+#ifdef GECODE_HAS_SET_VARS
+        {"set-count", constant_set_count, 1, 3, "value={1}", "value={3}"},
+        {"branch-set", constant_set_branch, 1, 3, "decay=0.25", "decay=0.75"},
+#endif
     };
 
     /// Two models that differ only in one constant print differently.
@@ -844,6 +901,12 @@ namespace Test::ModelPrint {
                  {"val=min symmetries=variables[i2 i0],variable-sequences/2[i0 i1 i2 i3],"
                   "value-sequences/1[2 0],values{0,2},value-sequences/2[0 1 1 0]\n",
                   "[b0 b1] var=none val=min symmetries=none\n", "[i0 i1 i2 i3] var=none val=min\n"}}};
+#ifdef GECODE_HAS_SET_VARS
+            rows.push_back(
+                {"set assignments",
+                 [](Gecode::Model& m) { assign(m, m.set_var(IntSet::empty, IntSet(0, 2)), SET_ASSIGN_MAX_EXC()); },
+                 {"[s0] var=none assign=max-exc\n"}});
+#endif
             for (const Row& row : rows) {
                 Gecode::Model m;
                 row.post(m);

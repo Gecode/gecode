@@ -90,6 +90,10 @@ namespace Gecode {
                     }
                 mark_branches(s.int_branches, s.int_branch_variables, s.int_retained);
                 mark_branches(s.bool_branches, s.bool_branch_variables, s.bool_retained);
+#ifdef GECODE_HAS_SET_VARS
+                if (s.sets)
+                    mark_branches(s.sets->branches, s.sets->branch_variables, s.set_retained);
+#endif
             }
 
             /// Reads the compile-entry readability marks of compiled groups, which
@@ -108,6 +112,10 @@ namespace Gecode {
                         return _store.int_branches[_int++].readable;
                     case ModelVariableType::Boolean:
                         return _store.bool_branches[_bool++].readable;
+#ifdef GECODE_HAS_SET_VARS
+                    case ModelVariableType::Set:
+                        return _store.sets->branches[_set++].readable;
+#endif
                     default:
                         return false;
                     }
@@ -116,6 +124,9 @@ namespace Gecode {
             private:
                 const ModelDetail::Records& _store;
                 std::size_t _explicit = 0, _int = 0, _bool = 0;
+#ifdef GECODE_HAS_SET_VARS
+                std::size_t _set = 0;
+#endif
             };
 
             /// Record the readback entry of a compiled \a group in \a handles.

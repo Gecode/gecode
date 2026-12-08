@@ -46,6 +46,7 @@
 #include <gecode/model/records/boolean.hh>
 #include <gecode/model/records/packing.hh>
 #include <gecode/model/records/scheduling.hh>
+#include <gecode/model/records/set.hh>
 #include <gecode/model/flatzinc.hh>
 #include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
@@ -1418,6 +1419,26 @@ namespace Test::Model { namespace {
                 ModelPassPlacement::before("graph-legalization"));
             return offsets;
         }
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the offsets of the set selection records of \a model as the
+        /// first legalization receives them
+        static std::vector<int>
+        set_select_offsets(const Gecode::Model& model) {
+            std::vector<int> offsets;
+            ModelCompileOptions options;
+            options.level = ModelCompileLevel::Direct;
+            (void)ModelSupport::compile_observed(
+                model, options,
+                [&](ModelPassContext& context) {
+                    for (const auto& r : ModelSetArray::records(context))
+                        if (r.record.kind() == ModelSetArrayKind::SelectVar ||
+                            r.record.kind() == ModelSetArrayKind::SelectConst)
+                            offsets.push_back(r.record.offset());
+                },
+                ModelPassPlacement::before("graph-legalization"));
+            return offsets;
+        }
+#endif
         static std::set<std::vector<int>>
         solved(Graph& g, int offset, ModelCompileLevel level) {
             branch(g.model, g.nodes, BOOL_VAR_NONE(), BOOL_VAL_MIN());
@@ -1471,6 +1492,68 @@ namespace Test::Model { namespace {
             } catch (const ModelOutOfRange&) {
                 // Expected
             }
+#ifdef GECODE_HAS_SET_VARS
+            const std::vector<IntSet> constants{IntSet({1}), IntSet(2, 3)};
+            for (bool constant : {true, false}) {
+                auto select = [&](bool offset_form) {
+                    Gecode::Model m;
+                    std::vector<SetRef> sets;
+                    sets.reserve(2);
+                    for (int i = 0; i < 2; i++)
+                        sets.push_back(m.set_var(IntSet::empty, IntSet(0, 1)));
+                    const auto selector = m.set_var(IntSet::empty, IntSet(0, 3));
+                    const auto result = m.set_var(IntSet::empty, IntSet(0, 3));
+                    const IntSet universe(0, 3);
+                    if (offset_form) {
+                        if (constant)
+                            gecode_array_set_element(m, SOT_UNION, constants, 1, selector, result, universe);
+                        else
+                            gecode_array_set_element(m, SOT_UNION, sets, 1, selector, result, universe);
+                    } else {
+                        // The selection the FlatZinc route used to post.
+                        rel(m, selector, SRT_DISJOINT, m.set_var(IntSet(0, 0), IntSet(0, 0)));
+                        if (constant) {
+                            std::vector<IntSet> front{IntSet::empty};
+                            front.insert(front.end(), constants.begin(), constants.end());
+                            element(m, SOT_UNION, front, selector, result, universe);
+                        } else {
+                            std::vector<SetRef> front{m.set_var(IntSet::empty, IntSet::empty)};
+                            front.insert(front.end(), sets.begin(), sets.end());
+                            element(m, SOT_UNION, front, selector, result, universe);
+                        }
+                    }
+                    if (offset_form && !check(set_select_offsets(m) == std::vector<int>({1}),
+                                              "an offset set selection record carries its offset"))
+                        return std::set<std::vector<int>>();
+                    std::vector<SetRef> searched = sets;
+                    searched.push_back(selector);
+                    searched.push_back(result);
+                    branch(m, searched, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                    return solution_values(m.compile(ModelCompileLevel::Direct), [&](const ModelSpace& solution) {
+                        std::vector<int> values;
+                        for (const auto& x : searched) {
+                            for (SetVarGlbValues v(solution.var(x)); v(); ++v)
+                                values.push_back(v.val());
+                            values.push_back(-1);
+                        }
+                        return values;
+                    });
+                };
+                const auto offset_solutions = select(true);
+                if (!check(!offset_solutions.empty() && offset_solutions == select(false),
+                           "offset set selection equals the shifted native form"))
+                    return false;
+            }
+            Gecode::Model negative;
+            try {
+                gecode_array_set_element(negative, SOT_UNION, constants, -1,
+                                         negative.set_var(IntSet::empty, IntSet(0, 3)),
+                                         negative.set_var(IntSet::empty, IntSet(0, 3)), IntSet(0, 3));
+                return check(false, "a negative set selection offset is rejected");
+            } catch (const Int::OutOfLimits&) {
+                // Expected
+            }
+#endif
             return true;
         }
     } frontend_offsets;
@@ -2925,6 +3008,9 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             std::vector<IntRef> ints;
             std::vector<BoolRef> bools;
+#ifdef GECODE_HAS_SET_VARS
+            std::vector<SetRef> sets;
+#endif
             explicit RefOnlyShape(const char* legalizer0) : legalizer(legalizer0) {}
             IntRef
             int_var(int min, int max) {
@@ -2936,6 +3022,13 @@ namespace Test::Model { namespace {
                 bools.push_back(model.bool_var());
                 return bools.back();
             }
+#ifdef GECODE_HAS_SET_VARS
+            SetRef
+            set_var(const IntSet& lub) {
+                sets.push_back(model.set_var(IntSet::empty, lub));
+                return sets.back();
+            }
+#endif
         };
 
         static RefOnlyShape
@@ -2989,6 +3082,15 @@ namespace Test::Model { namespace {
             count(shape.model, {x, x}, IntArgs({Int::Limits::min, -9}), IRT_EQ, n);
             return shape;
         }
+#ifdef GECODE_HAS_SET_VARS
+        static RefOnlyShape
+        set_global_shape() {
+            RefOnlyShape shape("set-global");
+            const SetRef s0 = shape.set_var(IntSet(1, 3)), s1 = shape.set_var(IntSet(1, 3));
+            count(shape.model, {s0, s1}, IntSet(1, 2), IRT_EQ, 1);
+            return shape;
+        }
+#endif
         static RefOnlyShape
         flexible_unary_shape() {
             RefOnlyShape shape("flexible-unary");
@@ -3060,6 +3162,9 @@ namespace Test::Model { namespace {
         static std::size_t
         compiled_variables(const CompiledModel& compiled) {
             std::size_t n = compiled.int_var_count() + compiled.bool_var_count();
+#ifdef GECODE_HAS_SET_VARS
+            n += compiled.set_var_count();
+#endif
             return n;
         }
         /// Return the number of variables that \a root keeps
@@ -3067,6 +3172,9 @@ namespace Test::Model { namespace {
         retained_variables(const ModelSpace& root) {
             std::size_t n = static_cast<std::size_t>(Inspector::retained_ints(root).size()) +
                             static_cast<std::size_t>(Inspector::retained_bools(root).size());
+#ifdef GECODE_HAS_SET_VARS
+            n += static_cast<std::size_t>(Inspector::retained_sets(root).size());
+#endif
             return n;
         }
         /// Whether the root of \a shape compiled at \a level retains only its
@@ -3078,6 +3186,9 @@ namespace Test::Model { namespace {
             const std::string where = std::string(shape.legalizer) + " at O" + std::to_string(static_cast<int>(level));
             bool user_slots = holds_only(*root, Inspector::retained_ints(*root), shape.ints) &&
                               holds_only(*root, Inspector::retained_bools(*root), shape.bools);
+#ifdef GECODE_HAS_SET_VARS
+            user_slots = user_slots && holds_only(*root, Inspector::retained_sets(*root), shape.sets);
+#endif
             return check(user_slots, (where + ": every retained slot holds a user Ref").c_str()) &&
                    check(compiled_variables(compiled) > retained_variables(*root),
                          (where + ": the legalizer creates variables").c_str());
@@ -3090,6 +3201,9 @@ namespace Test::Model { namespace {
             using Shape = RefOnlyShape (*)();
             const Shape shapes[] = {sort_by_shape,        array_update_shape,         span_shape,
                                     int_global_shape,     count_global_shape,         count_matches_shape,
+#ifdef GECODE_HAS_SET_VARS
+                                    set_global_shape,
+#endif
                                     flexible_unary_shape, optional_cumulatives_shape, compact_cumulative_shape,
                                     packing_shape,        graph_tree_shape,           graph_reachable_shape};
             bool retained_only = true;

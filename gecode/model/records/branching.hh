@@ -72,6 +72,15 @@ namespace Gecode {
         static ModelPassRecords<ModelBranchRecord> records(const ModelPassContext&);
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Inspection of the set branchings during a pass callback.
+    class GECODE_MODEL_EXPORT ModelSetBranch {
+    public:
+        /// The set branchings and assignments of the callback's entry operations.
+        static ModelPassRecords<ModelBranchRecord> records(const ModelPassContext&);
+    };
+#endif
+
     /**
      * Accessor of one assignment of the items of a multidimensional bin
      * packing, posted by assign(Model&, ModelBinPackingConflicts, const
