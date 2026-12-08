@@ -110,6 +110,125 @@
  */
 
 /**
+ * \defgroup TaskModelModel Symbolic models
+ *
+ * A Gecode::Model records variables and constraints independently of a
+ * space. Compiling it gives a Gecode::CompiledModel, whose root() creates
+ * the Gecode::ModelSpace to search.
+ *
+ * Functions that record into a model report invalid use with the Model
+ * exceptions; see \ref FuncThrowModel.
+ *
+ * Requires \code #include <gecode/model.hh> \endcode
+ * \ingroup TaskModel
+ */
+
+/**
+ * \defgroup TaskModelModelCore Variables and expressions
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelInt Integer and Boolean constraints
+ *
+ * Constraints over integer and Boolean model variables. Most of them
+ * mirror a native constraint of the same name in \ref TaskModelInt.
+ *
+ * A variable position takes a Model::IntExpr or Model::BoolExpr, so that
+ * it accepts both a Ref and an Aux identity, and a variable collection
+ * takes Model::IntExprArgs or Model::BoolExprArgs. Unless a function says
+ * otherwise, these positions reject constants and compound expressions;
+ * expr() turns a compound expression into an Aux identity.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelIntExpr Expressions and relations
+ *
+ * Factories that build integer and Boolean expressions without posting,
+ * and the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntRel Simple relations
+ *
+ * Relations, Boolean operations, domain and membership constraints, and
+ * if-then-else.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntArith Arithmetic constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntLinear Linear constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntCount Distinct, distance, and counting
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntElement Element, channel, and sorting
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntExt Extensional constraints
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntSched Scheduling and packing
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelIntGraph Graph and flow constraints
+ *
+ * Circuits and Hamiltonian paths over successor variables, constraints on
+ * Boolean node and edge selections of a fixed graph, and network flow.
+ *
+ * In the graph constraints, edge i joins from[i] and to[i], nodes are
+ * numbered from 0, and the Boolean nodes and edges select them. A root,
+ * source, sink, cost or weight is an IntRef/IntAux identity or an int.
+ * \ingroup TaskModelModelInt
+ */
+
+/**
+ * \defgroup TaskModelModelCompile Compilation
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelRuntime Solving compiled models
+ *
+ * The callbacks of a model, such as outputs, custom posts, objectives and
+ * branching functions, are shared by its copies, its compiled artifacts and
+ * the spaces built from them. They may run concurrently, so shared external
+ * state needs synchronization. Exceptions propagate to the caller of the
+ * operation that ran the callback. Objects captured by reference must
+ * outlive every artifact and space that can run the callback.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelBranch Branching and symmetries
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelOutput Solution output
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskDriver Script commandline driver
  * \ingroup TaskModel
  */
