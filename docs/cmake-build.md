@@ -95,7 +95,7 @@ Other configuration options:
 | `GECODE_ENABLE_INSTANCE` | `ON` | Instance file reader (enabled with driver) |
 | `GECODE_ENABLE_DRIVER` | `ON` | Command-line script driver |
 | `GECODE_ENABLE_MODEL` | `ON` | Model component (CMake-only); requires search and int |
-| `GECODE_ENABLE_FLATZINC` | `ON` | FlatZinc interpreter and MiniZinc library |
+| `GECODE_ENABLE_FLATZINC` | `ON` | FlatZinc interpreter and MiniZinc library; requires Model |
 | `GECODE_ENABLE_MPFR` | `ON` | MPFR backend for float constraints (`find_package(MPFR)`) |
 | `GECODE_ENABLE_QT` | `AUTO` | Qt 6 support (`AUTO`, `ON`, or `OFF`) |
 | `GECODE_ENABLE_GIST` | `AUTO` (`OFF` on macOS) | Gist graphical search tool (`AUTO`, `ON`, or `OFF`) |
@@ -136,7 +136,9 @@ Notes on specific options:
   `GECODE_ENABLE_ALLOCATOR=ON`, is incompatible with `GECODE_SANITIZER` and
   `GECODE_PEAKHEAP`, and requires rebuilding downstream consumers when toggled.
 - **Model (`GECODE_ENABLE_MODEL`)**: Model uses set and float support when
-  those components are enabled.
+  those components are enabled. FlatZinc requires Model, so a lean build
+  without Model disables both explicitly:
+  `-DGECODE_ENABLE_MODEL=OFF -DGECODE_ENABLE_FLATZINC=OFF`.
 - **Model quickstarts**: `share/doc/gecode/examples/model` holds the installed
   Model quickstarts as a standalone project.
 - **Deprecated aliases**: `ENABLE_THREADS`, `ENABLE_GIST`, `BUILD_EXAMPLES`,

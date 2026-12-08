@@ -39,6 +39,14 @@ namespace Test::FlatZinc { namespace {
         /// Perform creation and registration
         Create() {
             (void)new FlatZincTest(
+                "2DPacking::EmptyNoOverlap",
+                "predicate gecode_nooverlap(array[int] of var int: x,array[int] of var int: w,array[int] of var int: y,array[int] of var int: h);\n\
+constraint gecode_nooverlap([],[],[],[]);\n\
+solve satisfy;\n\
+",
+                "----------\n\
+");
+            (void)new FlatZincTest(
                 "2DPacking", "predicate bool_lin_ge(array [int] of int: a, array [int] of var bool: x, var int: c);\n\
 predicate bool_lin_gt(array [int] of int: a, array [int] of var bool: x, var int: c);\n\
 predicate bool_lin_lt(array [int] of int: a, array [int] of var bool: x, var int: c);\n\

@@ -275,6 +275,10 @@ if(GECODE_ENABLE_DRIVER)
   gecode_force_option_on(GECODE_ENABLE_INT_VARS "Driver requires int variables")
 endif()
 if(GECODE_ENABLE_FLATZINC)
+  if(NOT GECODE_ENABLE_MODEL)
+    message(FATAL_ERROR
+      "GECODE_ENABLE_FLATZINC=ON requires GECODE_ENABLE_MODEL=ON; disable FlatZinc explicitly for a Model-free build")
+  endif()
   gecode_force_option_on(GECODE_ENABLE_SEARCH "FlatZinc requires search")
   gecode_force_option_on(GECODE_ENABLE_INT_VARS "FlatZinc requires int variables")
   gecode_force_option_on(GECODE_ENABLE_SET_VARS "FlatZinc requires set variables")
@@ -1219,7 +1223,7 @@ if(GECODE_BUILD_GIST_TARGET)
   gecode_link_component(gist ${gist_deps})
 endif()
 if(GECODE_ENABLE_FLATZINC)
-  set(fzn_deps minimodel driver)
+  set(fzn_deps minimodel model driver)
   if(GECODE_BUILD_GIST_TARGET)
     list(APPEND fzn_deps gist)
   endif()
@@ -1412,6 +1416,26 @@ if(BUILD_TESTING)
       list(APPEND GECODE_TEST_LINK_LIBS gecodeflatzinc)
     endif()
     target_link_libraries(gecode-test PRIVATE ${GECODE_TEST_LINK_LIBS})
+    if(GECODE_ENABLE_FLATZINC AND GECODE_HAS_QT_RUNTIME)
+      add_library(gecode-flatzinc-myplugin MODULE
+        gecode/flatzinc/exampleplugin/myplugin.cpp
+        gecode/flatzinc/exampleplugin/myplugin.hh)
+      set_target_properties(gecode-flatzinc-myplugin PROPERTIES
+        AUTOMOC ON OUTPUT_NAME myplugin)
+      target_link_libraries(gecode-flatzinc-myplugin PRIVATE
+        gecodeflatzinc ${GECODE_QT_CORE})
+      add_library(gecode-flatzinc-incompatible-plugin MODULE
+        test/flatzinc/plugin-incompatible.cpp)
+      set_target_properties(gecode-flatzinc-incompatible-plugin PROPERTIES
+        AUTOMOC ON)
+      target_link_libraries(gecode-flatzinc-incompatible-plugin PRIVATE
+        ${GECODE_QT_CORE})
+      target_compile_definitions(gecode-test PRIVATE
+        GECODE_TEST_BRANCH_PLUGIN="$<TARGET_FILE:gecode-flatzinc-myplugin>"
+        GECODE_TEST_INCOMPATIBLE_PLUGIN="$<TARGET_FILE:gecode-flatzinc-incompatible-plugin>")
+      add_dependencies(gecode-test gecode-flatzinc-myplugin
+        gecode-flatzinc-incompatible-plugin)
+    endif()
     add_executable(gecode-random-replay EXCLUDE_FROM_ALL
       ${GECODE_TEST_MAIN_SOURCE} test/random-replay.cpp)
     target_link_libraries(gecode-random-replay PRIVATE gecodetest)
@@ -1633,10 +1657,13 @@ if(GECODE_INSTALL)
       PATTERN "model.hh" EXCLUDE
       PATTERN "model" EXCLUDE
       PATTERN "mznlib" EXCLUDE
-      PATTERN "flatzinc/registry-internal.hh" EXCLUDE
       PATTERN "flatzinc/blackbox.hh" EXCLUDE
       PATTERN "flatzinc/blackbox-backend.hh" EXCLUDE
       PATTERN "flatzinc/blackbox-process.hh" EXCLUDE
+      PATTERN "flatzinc/model-route.hh" EXCLUDE
+      PATTERN "flatzinc/model-route-internal.hh" EXCLUDE
+      PATTERN "flatzinc/plugin-internal.hh" EXCLUDE
+      PATTERN "flatzinc/variable-slots.hh" EXCLUDE
       PATTERN "instance/eval.hpp" EXCLUDE
       PATTERN "instance/impl.hpp" EXCLUDE
       PATTERN "exampleplugin" EXCLUDE

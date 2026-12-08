@@ -240,19 +240,36 @@ target_link_libraries(consumer_l PRIVATE Gecode::gecodeflatzinc)
 EOF
 cat > "$work/l/main.cpp" <<'EOF'
 #include <gecode/flatzinc.hh>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <string>
 
 bool check(const char* name, const char* model, bool expect_failed = false) {
   std::istringstream source(model);
   std::ostringstream errors;
+  std::ostringstream out;
   Gecode::FlatZinc::Printer printer;
-  std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> space(
-    Gecode::FlatZinc::parse(source, printer, errors));
-  if (!space || (space->status() == Gecode::SS_FAILED) != expect_failed) {
-    std::cerr << name << ": unexpected parse or propagation result\n"
-              << errors.str();
+  Gecode::FlatZinc::FlatZincOptions options("consumer");
+  Gecode::Support::Timer timer;
+  timer.start();
+  try {
+    std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> space(
+      Gecode::FlatZinc::parse(source, printer, errors));
+    if (space) {
+      space->create_branchers(printer, space->solve_annotations(), options,
+                              false, errors);
+      space->run(out, printer, options, timer);
+    }
+  } catch (const std::exception& e) {
+    errors << e.what() << "\n";
+  }
+  const char* expected =
+    expect_failed ? "=====UNSATISFIABLE=====" : "----------";
+  if (out.str().find(expected) == std::string::npos) {
+    std::cerr << name << ": unexpected parse or solve result\n"
+              << out.str() << errors.str();
     return false;
   }
   return true;
@@ -262,13 +279,13 @@ int main() {
   bool ok = check("integer and boolean aliases",
     "var 0..1:x; var bool:b; constraint fzn_int_eq(x,1); "
     "constraint gecode_bool_eq(b,true); constraint bool2int(b,x); "
-    "constraint fzn_gecode_all_different_offset_fzn([0,0],[x,2]); "
+    "constraint gecode_all_different_offset_fzn([0,0],[x,2]); "
     "solve satisfy;");
   ok = check("scheduling aliases",
     "constraint fzn_cumulatives([0,0],[2,2],[1,1],1); solve satisfy;",
     true) && ok;
   ok = check("flexible scheduling alias",
-    "constraint fzn_gecode_cumulatives_flex([0,0],[2,2],[2,2],"
+    "constraint gecode_cumulatives_flex([0,0],[2,2],[2,2],"
     "[3,-2],[0,0],[1],true); solve satisfy;") && ok;
   ok = check("membership and fallback aliases",
     "var 0..2:x; var bool:b; constraint set_in(x,{1}); "
@@ -278,7 +295,7 @@ int main() {
     "var 0..0:x; constraint set_in(x,{1}); solve satisfy;", true) && ok;
 #ifdef GECODE_HAS_SET_VARS
   ok = check("set aliases",
-    "var set of 1..2:s; constraint fzn_gecode_set_ite(true,{1},{2},s); "
+    "var set of 1..2:s; constraint gecode_set_ite(true,{1},{2},s); "
     "constraint gecode_set_eq(s,{1}); constraint set_card(s,1); "
     "solve satisfy;") && ok;
   ok = check("set propagation",
@@ -289,7 +306,7 @@ int main() {
   ok = check("float aliases",
     "var 0.0..4.0:x; constraint fzn_int2float(2,x); "
     "constraint gecode_float_plus(x,2.0,4.0); "
-    "constraint fzn_gecode_float_pow(x,2,4.0); solve satisfy;") && ok;
+    "constraint gecode_float_pow(x,2,4.0); solve satisfy;") && ok;
   ok = check("float propagation",
     "var 0.0..1.0:x; constraint fzn_float_eq(x,2.0); solve satisfy;",
     true) && ok;
@@ -413,9 +430,14 @@ grep -q "Gecode_INCLUDE_DIRS=$expected_include" "$work/a/configure.log"
 if [ "$mode" = "mpfr" ]; then
   grep -q '^#define GECODE_HAS_MPFR 1$' "$expected_include/gecode/support/config.hpp"
 fi
-"$prefix/bin/fzn-gecode" --help
-test -x "$prefix/bin/mzn-gecode"
-if grep -q "/usr/local" "$prefix/bin/mzn-gecode"; then exit 1; fi
+if [ -x "$prefix/bin/fzn-gecode" ]; then
+  bash "$GITHUB_WORKSPACE/.github/ci/flatzinc-tools-smoke.sh" "$prefix"
+
+  # Solving pulls every enabled predicate-table family from an ordinary static archive.
+  cmake -S "$work/l" -B "$work/l/build" -DCMAKE_PREFIX_PATH="$prefix"
+  cmake --build "$work/l/build" -j4
+  "$work/l/build/consumer_l"
+fi
 
 # Build and run a downstream test against the installed harness.
 source_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -424,9 +446,3 @@ cmake -S "$source_root/test/package/public-test-component" -B "$work/test" \
   -DCMAKE_PREFIX_PATH="$cmake_prefix_path"
 cmake --build "$work/test" -j4
 ctest --test-dir "$work/test" --output-on-failure
-
-# Parsing pulls every enabled registry family from an ordinary static archive.
-test ! -e "$expected_include/gecode/flatzinc/registry-internal.hh"
-cmake -S "$work/l" -B "$work/l/build" -DCMAKE_PREFIX_PATH="$prefix"
-cmake --build "$work/l/build" -j4
-"$work/l/build/consumer_l"

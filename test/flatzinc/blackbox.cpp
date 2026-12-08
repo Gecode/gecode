@@ -394,7 +394,6 @@ namespace Test::FlatZinc {
                                                 "blackbox_exec([]);\n"
                                                 "solve satisfy;\n",
                                             {}, "expected a target string and an argument array");
-
 #if defined(_WIN32) || defined(GECODE_HAS_POSIX_BLACKBOX_EXEC)
                 const char* exec = std::getenv("GECODE_TEST_BLACKBOX_EXEC");
                 if (exec != nullptr) {
@@ -408,7 +407,6 @@ namespace Test::FlatZinc {
                                                ";\n"
                                                "solve satisfy;\n",
                                            "y = 7;\n----------\n");
-
                     (void)new FlatZincTest(TestTags::check(), "blackbox::constant_value_unsat",
                                            std::string(blackbox_decl) +
                                                "var 8..8: y;\n"
@@ -457,7 +455,6 @@ namespace Test::FlatZinc {
                                            "x = 0;\ny = 0;\n----------\n"
                                            "x = 1;\ny = 5;\n----------\n==========\n",
                                            false, {"-a"});
-
 #ifdef GECODE_HAS_FLOAT_VARS
                     (void)new FlatZincErrorTest(TestTags::check(), "blackbox::missing_bounds_reason_entry",
                                                 std::string(blackbox_bounds_decl) +

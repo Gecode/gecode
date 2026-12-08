@@ -39,6 +39,8 @@
 
 #include <exception>
 #include <iostream>
+#include <string>
+#include <vector>
 
 #include <gecode/kernel.hh>
 #include <gecode/int.hh>
@@ -48,7 +50,6 @@
 #ifdef GECODE_HAS_FLOAT_VARS
 #include <gecode/float.hh>
 #endif
-#include <map>
 
 /*
  * Support for DLLs under Windows
@@ -77,6 +78,8 @@
 #endif
 
 #include <gecode/driver.hh>
+
+#include <gecode/model/core.hh>
 
 #include <gecode/flatzinc/conexpr.hh>
 #include <gecode/flatzinc/ast.hh>
@@ -112,54 +115,16 @@ namespace Gecode::FlatZinc {
         std::vector<std::string> sv_names;
 #endif
         AST::Array* _output;
-        void print_elem(std::ostream& out, AST::Node* ai, const Gecode::IntVarArray& iv, const Gecode::BoolVarArray& bv
-#ifdef GECODE_HAS_SET_VARS
-                        ,
-                        const Gecode::SetVarArray& sv
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                        ,
-                        const Gecode::FloatVarArray& fv
-#endif
-        ) const;
-        void print_elem_diff(std::ostream& out, AST::Node* ai, const Gecode::IntVarArray& iv1,
-                             const Gecode::IntVarArray& iv2, const Gecode::BoolVarArray& bv1,
-                             const Gecode::BoolVarArray& bv2
-#ifdef GECODE_HAS_SET_VARS
-                             ,
-                             const Gecode::SetVarArray& sv1, const Gecode::SetVarArray& sv2
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                             ,
-                             const Gecode::FloatVarArray& fv1, const Gecode::FloatVarArray& fv2
-#endif
-        ) const;
+
     public:
         Printer() : _output(nullptr) {}
         void init(AST::Array* output);
 
-        void print(std::ostream& out, const Gecode::IntVarArray& iv, const Gecode::BoolVarArray& bv
-#ifdef GECODE_HAS_SET_VARS
-                   ,
-                   const Gecode::SetVarArray& sv
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                   ,
-                   const Gecode::FloatVarArray& fv
-#endif
-        ) const;
-
-        void print_diff(std::ostream& out, const Gecode::IntVarArray& iv1, const Gecode::IntVarArray& iv2,
-                        const Gecode::BoolVarArray& bv1, const Gecode::BoolVarArray& bv2
-#ifdef GECODE_HAS_SET_VARS
-                        ,
-                        const Gecode::SetVarArray& sv1, const Gecode::SetVarArray& sv2
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                        ,
-                        const Gecode::FloatVarArray& fv1, const Gecode::FloatVarArray& fv2
-#endif
-        ) const;
+        /// The parsed output items, or nullptr before init()
+        const AST::Array*
+        output() const {
+            return _output;
+        }
 
         ~Printer();
 
@@ -187,21 +152,6 @@ namespace Gecode::FlatZinc {
             return sv_names[i];
         }
 #endif
-
-        void shrink_element(AST::Node* node, std::map<int, int>& iv, std::map<int, int>& bv, std::map<int, int>& sv,
-                            std::map<int, int>& fv);
-
-        void shrink_arrays(Space& home, int& opt_var, bool opt_var_is_int, Gecode::IntVarArray& iv,
-                           Gecode::BoolVarArray& bv
-#ifdef GECODE_HAS_SET_VARS
-                           ,
-                           Gecode::SetVarArray& sv
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                           ,
-                           Gecode::FloatVarArray& fv
-#endif
-        );
 
         Printer(const Printer&) = delete;
         Printer& operator=(const Printer&) = delete;
@@ -240,9 +190,14 @@ namespace Gecode::FlatZinc {
 
         /// \name Execution options
         //@{
-        Gecode::Driver::EnumOption<Gecode::ScriptMode> _mode; ///< Script mode to run
-        Gecode::Driver::BoolOption _stat;                     ///< Emit statistics
-        Gecode::Driver::StringValueOption _output;            ///< Output file
+        Gecode::Driver::EnumOption<Gecode::ScriptMode> _mode;      ///< Script mode to run
+        Gecode::Driver::BoolOption _stat;                          ///< Emit statistics
+        Gecode::Driver::StringValueOption _output;                 ///< Output file
+        Gecode::Driver::StringOption _model_optimization;          ///< Model level
+        Gecode::Driver::StringValueOption _model_enable_passes;    ///< Passes to enable
+        Gecode::Driver::StringValueOption _model_disable_passes;   ///< Passes to disable
+        Gecode::Driver::IntOption _model_distinct_clique_min_size; ///< Clique threshold
+        Gecode::Driver::BoolOption _model_pipeline;                ///< Print pipeline
 
 #ifdef GECODE_HAS_CPPROFILER
         Gecode::Driver::ProfilerOption _profiler; ///< Use this execution id for the CP-profiler
@@ -252,10 +207,11 @@ namespace Gecode::FlatZinc {
     public:
         /// Constructor
         FlatZincOptions(const char* s)
-            : Gecode::BaseOptions(s), _solutions("n", "number of solutions (0 = all, -1 = one/best)", -1),
+            : Gecode::BaseOptions(s), _solutions("n", "number of solutions (0 = all, negative = one/best)", -1),
               _all_solutions("a", "return all solutions (equal to -n 0)"),
               _threads("p", "number of threads (0 = #processing units)", Gecode::Search::Config::threads),
-              _free("f", "free search, no need to follow search-specification"), _decay("decay", "decay factor", 0.99),
+              _free("f", "free search (accepted; search annotations are still followed)"),
+              _decay("decay", "decay factor", 0.99),
               _c_d("c-d", "recomputation commit distance", Gecode::Search::Config::c_d),
               _a_d("a-d", "recomputation adaption distance", Gecode::Search::Config::a_d),
               _node("node", "node cutoff (0 = none, solution mode)"),
@@ -271,8 +227,14 @@ namespace Gecode::FlatZinc {
               _interrupt("interrupt", "whether to catch Ctrl-C (true) or not (false)", true),
               _step("step", "step distance for float optimization", 0.0),
               _rel_step("rel-step", "step for float optimization relative to the objective (0 = none)", 0.0),
-              _mode("mode", "how to execute script", Gecode::SM_SOLUTION), _stat("s", "emit statistics"),
-              _output("o", "file to send output to")
+              _mode("mode", "how to execute script (stat also emits statistics, as -s)", Gecode::SM_SOLUTION),
+              _stat("s", "emit statistics"), _output("o", "file to send output to"),
+              _model_optimization("model-optimization", "model compilation optimization level", 1),
+              _model_enable_passes("model-enable-passes", "comma-separated built-in model passes to enable"),
+              _model_disable_passes("model-disable-passes", "comma-separated built-in model passes to disable"),
+              _model_distinct_clique_min_size("model-distinct-clique-min-size",
+                                              "minimum clique size for the distinct-clique pass", 3),
+              _model_pipeline("model-pipeline", "print the effective model pipeline", false)
 
 #ifdef GECODE_HAS_CPPROFILER
               ,
@@ -287,6 +249,10 @@ namespace Gecode::FlatZinc {
             _restart.add(RESTART_LINEAR, "linear");
             _restart.add(RESTART_LUBY, "luby");
             _restart.add(RESTART_GEOMETRIC, "geometric");
+            _model_optimization.add(0, "O0", "direct lowering");
+            _model_optimization.add(1, "O1", "conservative optimization");
+            _model_optimization.add(2, "O2", "advanced optimization");
+            _model_optimization.add(3, "O3", "all validated built-in rewrites");
 
             add(_solutions);
             add(_threads);
@@ -312,6 +278,11 @@ namespace Gecode::FlatZinc {
             add(_mode);
             add(_stat);
             add(_output);
+            add(_model_optimization);
+            add(_model_enable_passes);
+            add(_model_disable_passes);
+            add(_model_distinct_clique_min_size);
+            add(_model_pipeline);
 #ifdef GECODE_HAS_CPPROFILER
             add(_profiler);
 #endif
@@ -320,7 +291,7 @@ namespace Gecode::FlatZinc {
         void
         parse(int& argc, char* argv[]) {
             Gecode::BaseOptions::parse(argc, argv);
-            if (_all_solutions.value() && _solutions.value() == -1) {
+            if (_all_solutions.value() && _solutions.value() < 0) {
                 _solutions.value(0);
             }
             if (_time_limit.value()) {
@@ -391,6 +362,17 @@ namespace Gecode::FlatZinc {
         output() const {
             return _output.value();
         }
+        int
+        model_optimization() const {
+            return _model_optimization.value();
+        }
+        bool
+        model_pipeline() const {
+            return _model_pipeline.value();
+        }
+        /// The Model compilation options that the model-* options select
+        GECODE_FLATZINC_EXPORT
+        Gecode::ModelCompileOptions model_compile_options() const;
 
         Gecode::ScriptMode
         mode() const {
@@ -465,36 +447,18 @@ namespace Gecode::FlatZinc {
         }
     };
 
-    class BranchInformation : public SharedHandle {
-    public:
-        /// Constructor
-        BranchInformation();
-        /// Copy constructor
-        BranchInformation(const BranchInformation& bi) = default;
-        /// Initialise for use
-        void init();
-        /// Add new brancher information
-        void add(BrancherGroup bg, const std::string& rel0, const std::string& rel1, const std::vector<std::string>& n);
-        /// Output branch information
-        void print(const Brancher& b, unsigned int a, int i, int n, std::ostream& o) const;
-#ifdef GECODE_HAS_FLOAT_VARS
-        /// Output branch information
-        void print(const Brancher& b, unsigned int a, int i, const FloatNumBranch& nl, std::ostream& o) const;
-#endif
-        /// Assignment operator
-        BranchInformation& operator=(const BranchInformation&) = default;
-    };
-
     /// Default random number generator, initialized with seed 0
     GECODE_FLATZINC_EXPORT
     extern Rnd defrnd;
 
     class FlatZincSpaceInitData;
-    class BlackBoxAccess;
 
     /**
      * \brief A space that can be initialized with a %FlatZinc model
      *
+     * Parsing records the model; create_branchers() compiles it with the
+     * Model route, and run() searches the compiled model. The parsed space
+     * itself never propagates.
      */
     class GECODE_FLATZINC_EXPORT FlatZincSpace : public Space {
     public:
@@ -506,16 +470,8 @@ namespace Gecode::FlatZinc {
         using enum Meth;
 
     protected:
-        /// Initialisation data (only used for posting constraints)
+        /// Initialisation data (only used while parsing and running the root)
         FlatZincSpaceInitData* _init_data;
-        /// Number of integer variables
-        int int_var_count;
-        /// Number of Boolean variables
-        int bool_var_count;
-        /// Number of float variables
-        int float_var_count;
-        /// Number of set variables
-        int set_var_count;
 
         /// Index of the variable to optimize
         int _opt_var;
@@ -525,156 +481,22 @@ namespace Gecode::FlatZinc {
         /// Whether to solve as satisfaction or optimization problem
         Meth _method;
 
-        /// Percentage of variables to keep in LNS (or 0 for no LNS)
-        unsigned int _lns;
-
-        /// Initial solution to start the LNS (or nullptr for no LNS)
-        IntSharedArray _lns_initial_solution;
-
-        /// Random number generator
-        Rnd _random;
-
         /// Annotations on the solve item
         AST::Array* _solve_annotations;
 
         /// Copy constructor
         FlatZincSpace(FlatZincSpace&);
 
-    private:
-        friend class BlackBoxAccess;
-        /// Run the search engine
-        template <template <class> class Engine>
-        void run_engine(std::ostream& out, const Printer& p, const FlatZincOptions& opt,
-                        Gecode::Support::Timer& t_total);
-        /// Run the meta search engine
-        template <template <class> class Engine, template <class, template <class> class> class Meta>
-        void run_meta(std::ostream& out, const Printer& p, const FlatZincOptions& opt, Gecode::Support::Timer& t_total);
-        void branch_with_plugin(AST::Node* ann);
-
     public:
-        /// The integer variables
-        Gecode::IntVarArray iv;
-        /// The introduced integer variables
-        Gecode::IntVarArray iv_aux;
-
-        /// The integer variables used in LNS
-        Gecode::IntVarArray iv_lns;
-
-        /* === Experimental `on_restart` support === */
-        class OnRestartHandle : public SharedHandle {
-        protected:
-            class OnRestartData : public SharedHandle::Object {
-            public:
-                /// Marker set to `true` if solve process can be marked as complete
-                bool mark_complete = false;
-                /// Inclusive ranges to assign random values
-                std::vector<std::pair<int, int>> uniform_range_int;
-#ifdef GECODE_HAS_FLOAT_VARS
-                std::vector<std::pair<FloatVal, FloatVal>> uniform_range_float;
-#endif
-                /// Last assigned values for different types of decisions
-                std::vector<bool> last_val_bool;
-                std::vector<int> last_val_int;
-#ifdef GECODE_HAS_SET_VARS
-                std::vector<IntSet> last_val_set;
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-                std::vector<FloatVal> last_val_float;
-#endif
-                /// Number of `sol` calls for which variables are stored in
-                /// on_restart_iv. In the array you first find this number of variable
-                /// for which the solution is read, then you find the same number of
-                /// variables which value is set.
-                int on_restart_iv_sol = 0;
-                int on_restart_bv_sol = 0;
-                int on_restart_sv_sol = 0;
-                int on_restart_fv_sol = 0;
-                /// Whether the last on_restart_iv should be set to the restart status
-                bool on_restart_status = false;
-            };
-
-        public:
-            OnRestartHandle() = default;
-            OnRestartHandle(const OnRestartHandle& handle) = default;
-            OnRestartHandle& operator=(const OnRestartHandle& handle) = default;
-            virtual ~OnRestartHandle() = default;
-
-            void
-            init() {
-                if (object() == nullptr) {
-                    object(new OnRestartData());
-                }
-            }
-            bool
-            initialized() const {
-                return object() != nullptr;
-            }
-            OnRestartData&
-            operator()() {
-                return *static_cast<OnRestartData*>(object());
-            };
-        };
-        OnRestartHandle restart_data;
-        /// On Restart Tracked Integer Variables
-        Gecode::IntVarArray on_restart_iv;
-        /// On Restart Tracked Boolean Variables
-        Gecode::BoolVarArray on_restart_bv;
-#ifdef GECODE_HAS_SET_VARS
-        /// On Restart Tracked Set Variables
-        Gecode::SetVarArray on_restart_sv;
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-        /// On Restart Tracked Floating Point Variables
-        Gecode::FloatVarArray on_restart_fv;
-#endif
-        /* === End `on_restart` === */
-
-        /// Indicates whether an integer variable is introduced by mzn2fzn
-        std::vector<bool> iv_introduced;
-        /// Indicates whether an integer variable aliases a Boolean variable
-        int* iv_boolalias;
-        /// The Boolean variables
-        Gecode::BoolVarArray bv;
-        /// The introduced Boolean variables
-        Gecode::BoolVarArray bv_aux;
-        /// Indicates whether a Boolean variable is introduced by mzn2fzn
-        std::vector<bool> bv_introduced;
-#ifdef GECODE_HAS_SET_VARS
-        /// The set variables
-        Gecode::SetVarArray sv;
-        /// The introduced set variables
-        Gecode::SetVarArray sv_aux;
-        /// Indicates whether a set variable is introduced by mzn2fzn
-        std::vector<bool> sv_introduced;
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-        /// The float variables
-        Gecode::FloatVarArray fv;
-        /// The introduced float variables
-        Gecode::FloatVarArray fv_aux;
-        /// Indicates whether a float variable is introduced by mzn2fzn
-        std::vector<bool> fv_introduced;
-        /**
-         * \brief Absolute improvement step for float optimization cuts
-         *
-         * Each new solution must improve on the incumbent objective \f$v\f$ by
-         * more than \f$d=\max(\mathit{step},\mathit{rel\_step}\cdot|v|)\f$,
-         * where \f$v\f$ is the lower bound of the incumbent when minimizing
-         * and the upper bound when maximizing. Rounding never excludes such a
-         * solution; it may admit one that misses \f$d\f$ by rounding error,
-         * but never one that is not strictly better than \f$v\f$. Both steps
-         * default to 0 for exact optimization; with a nonzero step, an
-         * exhausted search still prints "==========" and proves only that no
-         * solution improves on \f$v\f$ by more than \f$d\f$.
-         */
-        Gecode::FloatNum step;
-        /// Relative improvement step for float optimization cuts (see \a step)
-        Gecode::FloatNum rel_step;
-#endif
-        /// Whether the introduced variables still need to be copied
-        bool need_aux_vars;
-        /// Construct empty space
+        /// Construct empty space; random choices use the seed in the run options
         FlatZincSpace(Rnd& random = defrnd);
+
+        /// Compile the model with \a options instead of the defaults; call before parsing
+        void select_model_route(ModelCompileOptions options);
+        /// Effective built-in compilation pipeline for the model route.
+        std::vector<std::string> model_pipeline() const;
+        /// Return the compiled Model route after create_branchers().
+        const CompiledModel& model_compiled() const;
 
         /// Destructor
         ~FlatZincSpace() override;
@@ -684,10 +506,6 @@ namespace Gecode::FlatZinc {
 
         /// Create new integer variable from specification
         void new_int_var(IntVarSpec* vs);
-        /// Link integer variable \a iv to Boolean variable \a bv
-        void alias_bool2_int(int iv, int bv);
-        /// Return linked Boolean variable for integer variable \a iv
-        int alias_bool2_int(int iv);
         /// Create new Boolean variable from specification
         void new_bool_var(BoolVarSpec* vs);
         /// Create new set variable from specification
@@ -704,42 +522,11 @@ namespace Gecode::FlatZinc {
         void minimize(int var, bool is_int, AST::Array* annotation);
         /// Post that integer variable \a var should be maximized
         void maximize(int var, bool is_int, AST::Array* annotation);
+        /// Post a parser-private literal objective
+        void objective_literal(bool minimize, AST::Array* annotation);
 
         /// Run the search
         void run(std::ostream& out, const Printer& p, const FlatZincOptions& opt, Gecode::Support::Timer& t_total);
-
-        /// Produce output on \a out using \a p
-        void print(std::ostream& out, const Printer& p) const;
-#ifdef GECODE_HAS_CPPROFILER
-        /// Get string representing the domains of variables (for cpprofiler)
-        std::string get_domains(const Printer& p) const;
-#endif
-        /// Compare this space with space \a s and print the differences on
-        /// \a out
-        void compare(const Space& s, std::ostream& out) const;
-        /**
-         * \brief Compare compatible optimization objectives
-         *
-         * Integer objectives compare assigned values. Float objectives require
-         * the same direction and steps, and assigned intervals, which may span
-         * adjacent float values. Float minimization ranks lower endpoints and
-         * maximization ranks upper endpoints, independently of the steps used
-         * by constrain().
-         */
-        SpaceComparison compare(const Space& s) const override;
-        /// Compare this space with space \a s and print the differences on
-        /// \a out using \a p
-        void compare(const FlatZincSpace& s, std::ostream& out, const Printer& p) const;
-
-        /**
-         * \brief Remove all variables not needed for output
-         *
-         * After calling this function, no new constraints can be posted through
-         * FlatZinc variable references, and the create_branchers method must
-         * not be called again.
-         *
-         */
-        void shrink_arrays(Printer& p);
 
         /// Return whether to solve a satisfaction or optimization problem
         Meth method() const;
@@ -764,61 +551,11 @@ namespace Gecode::FlatZinc {
         /// Return the solve item annotations
         AST::Array* solve_annotations() const;
 
-        /// Information for printing branches
-        BranchInformation branch_info;
-
-        /// Implement optimization
-        void constrain(const Space& s) override;
         /// Copy function
         Gecode::Space* copy() override;
-        /// Spoke hook for restarts: on_restart and LNS spokes have partial coverage
-        void spoke(SpokeContext& sc) override;
 
-        /// \name AST to variable and value conversion
-        //@{
-        /// Convert \a arg (array of integers) to IntArgs
-        IntArgs to_int_args(AST::Node* arg, int offset = 0);
-        /// Convert \a arg (array of integers) to IntSharedArray
-        IntSharedArray to_int_shared_array(AST::Node* arg, int offset = 0);
-        /// Convert \a arg (array of Booleans) to IntArgs
-        IntArgs to_bool_args(AST::Node* arg, int offset = 0);
-        /// Convert \a arg (array of integers) to IntSharedArray
-        IntSharedArray to_bool_shared_array(AST::Node* arg, int offset = 0);
-        /// Convert \a n to IntSet
-        IntSet to_int_set(AST::Node* n);
-        /// Convert \a arg to IntSetArgs
-        IntSetArgs to_int_set_args(AST::Node* arg, int offset = 0);
-        /// Convert \a arg to IntVarArgs
-        IntVarArgs to_int_var_args(AST::Node* arg, int offset = 0);
-        /// Convert \a arg to BoolVarArgs
-        BoolVarArgs to_bool_var_args(AST::Node* arg, int offset = 0, int siv = -1);
-        /// Convert \a n to BoolVar
-        BoolVar to_bool_var(AST::Node* n);
-        /// Convert \a n to IntVar
-        IntVar to_int_var(AST::Node* n);
-        /// Convert \a a to TupleSet
-        TupleSet to_tuple_set(const IntArgs& a, int no_of_vars);
-        /// Check if \a b is array of Booleans (or has a single integer)
-        bool is_bool_array(AST::Node* b, int& single_int);
-#ifdef GECODE_HAS_SET_VARS
-        /// Convert \a n to SetVar
-        SetVar to_set_var(AST::Node* n);
-        /// Convert \a n to SetVarArgs
-        SetVarArgs to_set_var_args(AST::Node* arg, int offset = 0, int doffset = 0, const IntSet& od = IntSet::empty);
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-        /// Convert \a n to FloatValArgs
-        FloatValArgs to_float_val_args(AST::Node* arg, int offset = 0);
-        /// Convert \a n to FloatVar
-        FloatVar to_float_var(AST::Node* n);
-        /// Convert \a n to FloatVarArgs
-        FloatVarArgs to_float_var_args(AST::Node* arg, int offset = 0);
-#endif
         /// Convert \a ann to integer propagation level
         IntPropLevel annotation_to_int_prop_level(AST::Node* ann);
-        /// Share DFA \a a if possible
-        DFA get_shared_dfa(DFA& a);
-        //@}
     };
 
     /// %Exception class for %FlatZinc errors
@@ -880,7 +617,7 @@ namespace Gecode::FlatZinc {
     };
 
     /**
-     * \brief Parse FlatZinc file \a fileName into \a fzs and return it.
+     * \brief Parse FlatZinc file \a file_name into \a fzs and return it.
      *
      * Creates a new empty FlatZincSpace if \a fzs is nullptr.
      * The caller owns the returned space. On failure or exception, only a space
