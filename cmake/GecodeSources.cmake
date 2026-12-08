@@ -274,6 +274,7 @@ set(GECODE_MODEL_SOURCES
   gecode/model/output.cpp
   gecode/model/payload-cache.cpp
   gecode/model/runtime.cpp
+  gecode/model/solve.cpp
 )
 
 # Model posting for the set and float components; CMakeLists.txt appends
@@ -304,6 +305,7 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/int.hh
   gecode/model/runtime.hh
   gecode/model/set.hh
+  gecode/model/solve.hh
 )
 
 set(GECODE_DRIVER_SOURCES
@@ -570,6 +572,7 @@ set(GECODE_TEST_SOURCES
   test/model/semantic-scheduling.cpp
   test/model/semantic-set.cpp
   test/model/semantic.cpp
+  test/model/solve.cpp
   test/model/trace.cpp
   test/nogoods.cpp
   test/region.cpp

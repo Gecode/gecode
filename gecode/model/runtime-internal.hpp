@@ -368,6 +368,10 @@ namespace Gecode::ModelDetail {
     /// resolving callback dependencies through \a handles, which may be null.
     void mark_output_reads(const OutputStore& output, const HandleMap* handles, FamilyArray<BitPool>& read);
 
+    /// Throw ModelInvalidState for \a function if \a space leaves its
+    /// integer, lexicographic or float objective unassigned.
+    void require_assigned_objective(const ModelSpace& space, const char* function);
+
     /**
      * \name Completion groups
      *
