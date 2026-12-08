@@ -1076,7 +1076,13 @@ namespace Test::Search {
         CompletionWorkerControl() : CompletionNative("WorkerControl") {}
         bool
         run() override {
-            return worker_control(1) && worker_control(2);
+            if (!worker_control(1))
+                return false;
+#ifdef GECODE_HAS_THREADS
+            return worker_control(2);
+#else
+            return true;
+#endif
         }
     } completion_worker_control;
 
