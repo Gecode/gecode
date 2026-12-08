@@ -90,6 +90,8 @@ namespace Gecode::Search::Seq {
 
     bool
     RBS::hub_event(MetaEvent ev) {
+        // Retained branchers must not keep answers across the restrictions below
+        hub->invalidate_branchers();
         // Constrain the hub with a new solution, whatever hub() does
         if ((ev == MetaEvent::Solution) && best)
             hub->constrain(*last);
@@ -135,6 +137,7 @@ namespace Gecode::Search::Seq {
         hub = next_hub.release();
         episode++;
         SpokeContext sc = MetaContextAccess::spoke(MetaEngine::Restart, ev, episode, 0U, 1U, last, episode_stat, ng);
+        spoke->invalidate_branchers();
         spoke->spoke(sc);
         spoke->random_split(sc);
         hub->reserve_brancher_ids(*spoke);
@@ -219,6 +222,7 @@ namespace Gecode::Search::Seq {
             return;
         delete last;
         last = b.clone();
+        hub->invalidate_branchers();
         hub->constrain(b);
         e->constrain(b);
     }

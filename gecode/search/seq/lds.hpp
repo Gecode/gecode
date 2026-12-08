@@ -182,6 +182,10 @@ namespace Gecode::Search::Seq {
                         cur = s;
                         return nullptr;
                     }
+                    if (!prepare(*s, opt)) {
+                        cur = s;
+                        return nullptr;
+                    }
                     const Choice* ch = s->choice();
                     if (ch->alternatives() > 1)
                         exhausted = false;
@@ -215,9 +219,13 @@ namespace Gecode::Search::Seq {
                     return s;
                 }
             } else {
-                node++;
+                if (stop(opt))
+                    return nullptr;
+                if (!preparing)
+                    node++;
                 switch (cur->status(*this)) {
                 case SS_FAILED:
+                    preparing = false;
                     if (tracer) {
                         SearchTracer::NodeInfo ni(SearchTracer::NodeType::FAILED, tracer.wid(), tracer.nid(), *cur);
                         tracer.node(*tracer.ei(), ni);
@@ -227,6 +235,7 @@ namespace Gecode::Search::Seq {
                     cur = nullptr;
                     goto backtrack;
                 case SS_SOLVED:
+                    preparing = false;
                     if (tracer) {
                         tracer.skip(*tracer.ei());
                     }
@@ -234,6 +243,8 @@ namespace Gecode::Search::Seq {
                     cur = nullptr;
                     goto backtrack;
                 case SS_BRANCH: {
+                    if (!prepare(*cur, opt))
+                        return nullptr;
                     const Choice* ch = cur->choice();
                     unsigned int alt = ch->alternatives();
                     unsigned int nid = tracer.nid();

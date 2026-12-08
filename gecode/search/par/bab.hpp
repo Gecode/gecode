@@ -54,6 +54,7 @@ namespace Gecode::Search::Par {
     forceinline void
     BAB<Tracer>::Worker::reset(Space* s, unsigned int ngdl) {
         tracer.round();
+        tracer.invalidate();
         delete cur;
         delete best;
         best = nullptr;
@@ -118,8 +119,10 @@ namespace Gecode::Search::Par {
         delete best;
         best = b->clone();
         mark = path.entries();
-        if (cur != nullptr)
+        if (cur != nullptr) {
+            cur->invalidate_branchers();
             cur->constrain(*best);
+        }
         m.release();
     }
     template <class Tracer>
@@ -182,8 +185,10 @@ namespace Gecode::Search::Par {
                 d = 0;
                 cur = s;
                 mark = 0;
-                if (best != nullptr)
+                if (best != nullptr) {
+                    cur->invalidate_branchers();
                     cur->constrain(*best);
+                }
                 Statistics t = *this;
                 Search::Worker::reset(r_d);
                 (*this) += t;
@@ -329,7 +334,8 @@ namespace Gecode::Search::Par {
                             m.release();
                             engine().stop(run);
                         } else {
-                            node++;
+                            if (!preparing)
+                                node++;
                             SearchTracer::EdgeInfo ei;
                             if (tracer) {
                                 if (path.entries() > 0) {
@@ -337,12 +343,13 @@ namespace Gecode::Search::Par {
                                     ei.init(tracer.wid(), top.nid(), top.true_alternative(), *cur, *top.choice());
                                 } else if (*tracer.ei()) {
                                     ei = *tracer.ei();
-                                    tracer.invalidate();
                                 }
                             }
-                            unsigned int nid = tracer.nid();
+                            unsigned int nid = preparing ? preparation_nid : tracer.nid();
+                            preparation_nid = nid;
                             switch (cur->status(*this)) {
                             case SS_FAILED:
+                                preparing = false;
                                 if (tracer) {
                                     SearchTracer::NodeInfo ni(SearchTracer::NodeType::FAILED, tracer.wid(), nid, *cur);
                                     tracer.node(ei, ni);
@@ -357,6 +364,7 @@ namespace Gecode::Search::Par {
                                 m.release();
                                 break;
                             case SS_SOLVED: {
+                                preparing = false;
                                 if (tracer) {
                                     SearchTracer::NodeInfo ni(SearchTracer::NodeType::SOLVED, tracer.wid(), nid, *cur);
                                     tracer.node(ei, ni);
@@ -371,6 +379,12 @@ namespace Gecode::Search::Par {
                                 engine().solution(s);
                             } break;
                             case SS_BRANCH: {
+                                if (!prepare(*cur, engine().opt())) {
+                                    m.release();
+                                    engine().stop(run);
+                                    break;
+                                }
+                                tracer.invalidate();
                                 Space* c;
                                 if ((d == 0) || (d >= engine().opt().c_d)) {
                                     c = cur->clone();

@@ -105,15 +105,18 @@ namespace Gecode::Search::Seq {
                     break;
                 path.next();
             }
-            node++;
+            if (!preparing)
+                node++;
             SearchTracer::EdgeInfo ei;
             if (tracer && (path.entries() > 0)) {
                 typename Path<Tracer>::Edge& top = path.top();
                 ei.init(tracer.wid(), top.nid(), top.true_alternative(), *cur, *top.choice());
             }
-            unsigned int nid = tracer.nid();
+            unsigned int nid = preparing ? preparation_nid : tracer.nid();
+            preparation_nid = nid;
             switch (cur->status(*this)) {
             case SS_FAILED:
+                preparing = false;
                 if (tracer) {
                     SearchTracer::NodeInfo ni(SearchTracer::NodeType::FAILED, tracer.wid(), nid, *cur);
                     tracer.node(ei, ni);
@@ -126,6 +129,7 @@ namespace Gecode::Search::Seq {
                 path.next();
                 break;
             case SS_SOLVED: {
+                preparing = false;
                 if (tracer) {
                     SearchTracer::NodeInfo ni(SearchTracer::NodeType::SOLVED, tracer.wid(), nid, *cur);
                     tracer.node(ei, ni);
@@ -138,6 +142,8 @@ namespace Gecode::Search::Seq {
                 return s;
             }
             case SS_BRANCH: {
+                if (!prepare(*cur, opt))
+                    return nullptr;
                 Space* c;
                 if ((d == 0) || (d >= opt.c_d)) {
                     c = cur->clone();

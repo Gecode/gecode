@@ -75,6 +75,9 @@ namespace Gecode::Search::Par {
             using Engine<Tracer>::Worker::start;
             using Engine<Tracer>::Worker::tracer;
             using Engine<Tracer>::Worker::stop;
+            using Engine<Tracer>::Worker::prepare;
+            using Engine<Tracer>::Worker::preparing;
+            using Engine<Tracer>::Worker::preparation_nid;
             /// Fixed worker index
             unsigned int index;
             /// Initialize for space \a s with engine \a e

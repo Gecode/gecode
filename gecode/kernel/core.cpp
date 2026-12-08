@@ -112,7 +112,7 @@ namespace Gecode {
     VarImpDisposerBase* Space::vd[AllVarConf::idx_d];
 #endif
 
-    Space::Space() : mm(ssd.data().sm), no_gpi(false) {
+    Space::Space() : mm(ssd.data().sm), no_gpi(false), retained_branchers(false) {
 #ifdef GECODE_HAS_CBS
         var_id_counter = 0;
 #endif
@@ -558,6 +558,36 @@ namespace Gecode {
         return SS_FAILED;
     }
 
+    bool
+    Brancher::prepare(Space&, Search::Statistics&, const Search::Options&) {
+        return true;
+    }
+
+    bool
+    Brancher::retained() const {
+        return false;
+    }
+
+    void
+    Brancher::invalidate(Space&) {}
+
+    bool
+    Space::_prepare(Search::Statistics& stat, const Search::Options& options) {
+        return b_status == &bl || Brancher::cast(b_status)->prepare(*this, stat, options);
+    }
+
+    void
+    Space::_invalidate_branchers() {
+        if (failed())
+            return;
+        for (ActorLink* a = bl.next(); a != &bl; a = a->next()) {
+            Brancher* b = Brancher::cast(a);
+            if (b->retained())
+                b->invalidate(*this);
+        }
+        b_status = b_commit = bl.next();
+    }
+
     const Choice*
     Space::choice() {
         if (!stable())
@@ -569,9 +599,11 @@ namespace Gecode {
             while (b != &bl) {
                 Brancher* d = Brancher::cast(b);
                 b = b->next();
-                rfree(d, d->dispose(*this));
+                if (failed() || !retained_branchers || !d->retained()) {
+                    d->unlink();
+                    rfree(d, d->dispose(*this));
+                }
             }
-            bl.init();
             b_status = b_commit = &bl;
             return nullptr;
         }
@@ -583,8 +615,10 @@ namespace Gecode {
         while (b != b_status) {
             Brancher* d = Brancher::cast(b);
             b = b->next();
-            d->unlink();
-            rfree(d, d->dispose(*this));
+            if (!retained_branchers || !d->retained()) {
+                d->unlink();
+                rfree(d, d->dispose(*this));
+            }
         }
         // Make sure that b_commit does not point to a deleted brancher!
         b_commit = b_status;
@@ -730,7 +764,8 @@ namespace Gecode {
 #ifdef GECODE_HAS_CBS
           var_id_counter(s.var_id_counter),
 #endif
-          no_gpi(false), d_fst(&Actor::sentinel), d_cur(nullptr), d_lst(nullptr) {
+          no_gpi(false), retained_branchers(s.retained_branchers), d_fst(&Actor::sentinel), d_cur(nullptr),
+          d_lst(nullptr) {
 #ifdef GECODE_HAS_VAR_DISPOSE
         for (int i = 0; i < AllVarConf::idx_d; i++)
             _vars_d[i] = nullptr;

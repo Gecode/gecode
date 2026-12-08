@@ -77,6 +77,9 @@ namespace Gecode::Search::Par {
             using Engine<Tracer>::Worker::start;
             using Engine<Tracer>::Worker::tracer;
             using Engine<Tracer>::Worker::stop;
+            using Engine<Tracer>::Worker::prepare;
+            using Engine<Tracer>::Worker::preparing;
+            using Engine<Tracer>::Worker::preparation_nid;
             /// Number of entries not yet constrained to be better
             int mark;
             /// Best solution found so far

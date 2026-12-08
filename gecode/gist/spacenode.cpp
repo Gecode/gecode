@@ -131,6 +131,7 @@ namespace Gecode::Gist {
                             b.own_best->copy = own_best_space;
                         }
                     }
+                    cur_space->invalidate_branchers();
                     cur_space->constrain(*own_best_space);
                     last_best = b.own_best;
                 }
@@ -178,7 +179,9 @@ namespace Gecode::Gist {
                         own_best->copy = own_best_space;
                     }
                 }
-                static_cast<Space*>(Support::unmark(copy))->constrain(*own_best_space);
+                Space* cur_space = static_cast<Space*>(Support::unmark(copy));
+                cur_space->invalidate_branchers();
+                cur_space->constrain(*own_best_space);
             }
             int d = p->get_distance() + 1;
             if (d > c_d && c_d >= 0 && static_cast<Space*>(Support::unmark(copy))->status() == SS_BRANCH) {

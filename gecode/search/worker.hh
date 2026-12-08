@@ -45,6 +45,10 @@ namespace Gecode::Search {
     protected:
         /// Whether engine has been stopped
         bool _stopped;
+        /// The current node was counted before an interrupted preparation.
+        bool preparing;
+        /// Trace identity retained while preparing that node.
+        unsigned int preparation_nid;
         /// Depth of root node (for work stealing)
         unsigned long int root_depth;
 
@@ -57,6 +61,8 @@ namespace Gecode::Search {
         bool stop(const Options& o);
         /// Check stop and wait for admission of a sequential worker
         bool stop_seq(Options& o);
+        /// Advance a brancher before mutating the search path.
+        bool prepare(Space& s, const Options& o);
         /// Check whether engine has been stopped
         bool stopped() const;
         /// Return why next() returned no solution: Limit if stopped, otherwise Exhausted
@@ -71,7 +77,7 @@ namespace Gecode::Search {
 
     forceinline
     Worker::Worker()
-        : _stopped(false), root_depth(0) {}
+        : _stopped(false), preparing(false), preparation_nid(0), root_depth(0) {}
 
     forceinline void
     Worker::start() {
@@ -102,6 +108,13 @@ namespace Gecode::Search {
         return _stopped;
     }
 
+    forceinline bool
+    Worker::prepare(Space& s, const Options& o) {
+        preparing = !s.prepare(*this, o);
+        _stopped |= preparing;
+        return !preparing;
+    }
+
     forceinline EndReason
     Worker::end_reason() const {
         return _stopped ? EndReason::Limit : EndReason::Exhausted;
@@ -109,6 +122,7 @@ namespace Gecode::Search {
 
     forceinline void
     Worker::reset(unsigned long int d) {
+        preparing = false;
         Statistics::reset();
         root_depth = d;
         depth = std::max(depth, d);

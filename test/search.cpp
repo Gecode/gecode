@@ -37,6 +37,7 @@
 #include <gecode/minimodel.hh>
 #include <gecode/search.hh>
 #include <gecode/search/worker-control.hh>
+#include <gecode/search/completion.hh>
 #ifdef GECODE_HAS_THREADS
 #include <gecode/search/par/bab.hh>
 #endif
@@ -51,8 +52,10 @@
 #include <cmath>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -463,6 +466,686 @@ namespace Test::Search {
         }
     } heuristic_portfolio;
 #endif
+
+    /// A real nested existential search using the production completion owner.
+    class CompletionSpace;
+    class TestCompletion : public Gecode::Search::Completion {
+        int first, count;
+
+    public:
+        TestCompletion(Home home, int f, int n) : Completion(home), first(f), count(n) {}
+        TestCompletion(Space& home, TestCompletion& b) : Completion(home, b), first(b.first), count(b.count) {}
+        bool
+        status(const Space&) const override {
+            return !done && !suppressed;
+        }
+
+    protected:
+        Space* trial(Space& home) override;
+
+    public:
+        Actor*
+        copy(Space& home) override {
+            return new (home) TestCompletion(home, *this);
+        }
+        size_t
+        dispose(Space& home) override {
+            (void)Completion::dispose(home);
+            return sizeof(*this);
+        }
+    };
+
+    class CompletionSpace : public Space {
+    protected:
+        std::shared_ptr<std::atomic<unsigned int>> constraints;
+
+    public:
+        IntVarArray x;
+        CompletionSpace(bool sat, bool nested, bool outer = false,
+                        std::shared_ptr<std::atomic<unsigned int>> constraints0 = {})
+            : constraints(std::move(constraints0)), x(*this, sat ? 4 : 5, 1, 4) {
+            for (int i = 0; i < x.size(); i++)
+                for (int j = 0; j < i; j++)
+                    rel(*this, x[i], IRT_NQ, x[j]);
+            if (outer) {
+                IntVar y(*this, 0, 2);
+                branch(*this, y, INT_VAL_MIN());
+            }
+            if (nested) {
+                (void)new (*this) TestCompletion(*this, 0, 1);
+                (void)new (*this) TestCompletion(*this, 1, x.size() - 1);
+            } else {
+                (void)new (*this) TestCompletion(*this, 0, x.size());
+            }
+        }
+        CompletionSpace(CompletionSpace& s) : Space(s), constraints(s.constraints) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new CompletionSpace(*this);
+        }
+        void
+        hub(HubContext& hc) override {
+            // Portfolio assets share the completion branchers posted by the root.
+            if (hc.engine() != MetaEngine::Portfolio)
+                Space::hub(hc);
+        }
+        // This constrain is a fixed x[i] <= 3 limit, not an objective order, so
+        // CompletionSpace defines no compare: run it under parallel BAB or PBS
+        // only on unsatisfiable instances, where no solutions are compared.
+        void
+        constrain(const Space&) override {
+            if (constraints)
+                constraints->fetch_add(1, std::memory_order_relaxed);
+            // Direct view restriction deliberately bypasses posting Home.
+            for (auto xi : x)
+                if (me_failed(IntView(xi).lq(*this, 3))) {
+                    fail();
+                    return;
+                }
+        }
+    };
+
+    Space*
+    TestCompletion::trial(Space& home) {
+        std::unique_ptr<CompletionSpace> s(down_cast<CompletionSpace&>(home).clone());
+        IntVarArgs args(count);
+        for (int i = 0; i < count; i++)
+            args[i] = s->x[first + i];
+        branch(*s, args, INT_VAR_NONE(), INT_VAL_MIN());
+        return s.release();
+    }
+
+    /// Rewrites itself through Home once its view is assigned.
+    class RewriteOnAssign : public UnaryPropagator<IntView, PC_INT_DOM> {
+        bool rewritten;
+
+    public:
+        RewriteOnAssign(Home home, IntView x, bool r) : UnaryPropagator<IntView, PC_INT_DOM>(home, x), rewritten(r) {}
+        RewriteOnAssign(Space& home, RewriteOnAssign& p)
+            : UnaryPropagator<IntView, PC_INT_DOM>(home, p), rewritten(p.rewritten) {}
+        static ExecStatus
+        post(Home home, IntView x, bool rewritten) {
+            (void)new (home) RewriteOnAssign(home, x, rewritten);
+            return ES_OK;
+        }
+        Actor*
+        copy(Space& home) override {
+            return new (home) RewriteOnAssign(home, *this);
+        }
+        ExecStatus
+        propagate(Space& home, const ModEventDelta&) override {
+            if (rewritten)
+                return home.ES_SUBSUMED(*this);
+            if (!x0.assigned())
+                return ES_FIX;
+            GECODE_REWRITE(*this, post(home(*this), x0, true));
+        }
+    };
+
+    /// Completion over x next to an independent rewriting propagator on z.
+    class RewriteSpace : public CompletionSpace {
+    public:
+        IntVar z;
+        RewriteSpace() : CompletionSpace(true, false), z(*this, 0, 2) {
+            (void)RewriteOnAssign::post(*this, z, false);
+        }
+        RewriteSpace(RewriteSpace& s) : CompletionSpace(s) {
+            z.update(*this, s.z);
+        }
+        Space*
+        copy() override {
+            return new RewriteSpace(*this);
+        }
+    };
+
+    /**
+     * \brief Completion over x followed by branchers posting on commit
+     *
+     * The function brancher posts a brancher on the fresh variable w
+     * whose commit function restricts x, without propagation noticing,
+     * only in its second alternative. The completion trial from the root
+     * takes the first alternative, so the established result is stale
+     * unless the commit invalidates it.
+     */
+    class CommitPostSpace : public CompletionSpace {
+    public:
+        IntVar w;
+        CommitPostSpace() : CompletionSpace(true, false), w(*this, 0, 2) {
+            branch(*this, [](Space& home) {
+                CommitPostSpace& s = down_cast<CommitPostSpace&>(home);
+                rel(home, s.w, IRT_NQ, 1);
+                branch(home, s.w,
+                       INT_VAL([](const Space&, IntVar w, int) { return w.min(); },
+                               [](Space& home, unsigned int a, IntVar w, int, int n) {
+                                   if (a == 0) {
+                                       rel(home, w, IRT_EQ, n);
+                                   } else {
+                                       rel(home, w, IRT_NQ, n);
+                                       rel(home, down_cast<CommitPostSpace&>(home).x, IRT_LQ, 3);
+                                   }
+                               }));
+            });
+        }
+        CommitPostSpace(CommitPostSpace& s) : CompletionSpace(s) {
+            w.update(*this, s.w);
+        }
+        Space*
+        copy() override {
+            return new CommitPostSpace(*this);
+        }
+    };
+
+    /// Native search over completion branchers, split into registered parts.
+    class CompletionNative : public Base {
+    protected:
+        static bool
+        same(const Gecode::Search::Statistics& a, const Gecode::Search::Statistics& b) {
+            return a.node == b.node && a.fail == b.fail && a.propagate == b.propagate && a.depth == b.depth &&
+                   a.restart == b.restart && a.nogood == b.nogood;
+        }
+        class Slice : public Gecode::Search::Stop {
+        public:
+            std::atomic<unsigned long long> limit{2};
+            bool failures = false;
+            std::atomic<bool> valid{true};
+            std::atomic<unsigned int> calls{0};
+            bool
+            stop(const Gecode::Search::Statistics& s, const Gecode::Search::Options& o) override {
+                calls.fetch_add(1, std::memory_order_relaxed);
+                if (o.c_d != 5 || o.a_d != 2 || o.stop != this)
+                    valid.store(false, std::memory_order_relaxed);
+                return (failures ? s.fail : s.node) >= limit.load(std::memory_order_relaxed);
+            }
+        };
+        class ObjectiveSpace : public CompletionSpace {
+        public:
+            IntVar cost;
+            ObjectiveSpace(int fixed = -1, std::shared_ptr<std::atomic<unsigned int>> constraints = {})
+                : CompletionSpace(true, false, false, std::move(constraints)), cost(*this, 0, 2) {
+                if (fixed >= 0)
+                    rel(*this, cost, IRT_EQ, fixed);
+                else
+                    branch(*this, cost, INT_VAL_MAX());
+            }
+            ObjectiveSpace(ObjectiveSpace& s) : CompletionSpace(s) {
+                cost.update(*this, s.cost);
+            }
+            Space*
+            copy() override {
+                return new ObjectiveSpace(*this);
+            }
+            SpaceComparison
+            compare(const Space& s0) const override {
+                const ObjectiveSpace& s = down_cast<const ObjectiveSpace&>(s0);
+                if (cost.val() < s.cost.val())
+                    return SpaceComparison::Better;
+                if (cost.val() > s.cost.val())
+                    return SpaceComparison::Worse;
+                return SpaceComparison::Equivalent;
+            }
+            void
+            constrain(const Space& s0) override {
+                if (constraints)
+                    constraints->fetch_add(1, std::memory_order_relaxed);
+                const ObjectiveSpace& s = down_cast<const ObjectiveSpace&>(s0);
+                if (s.cost.val() > 0) {
+                    rel(*this, cost, IRT_LT, s.cost.val() - 1);
+                } else {
+                    // The strict-better alternative is deliberately infeasible, but
+                    // direct restriction leaves that hidden completion unresolved.
+                    for (auto xi : x)
+                        if (me_failed(IntView(xi).lq(*this, 3))) {
+                            fail();
+                            return;
+                        }
+                }
+            }
+        };
+        static bool
+        incumbent(unsigned int threads, bool interrupt) {
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.threads = threads;
+            Gecode::Search::NodeStop stop(interrupt ? 1 : 100000);
+            if (interrupt)
+                o.stop = &stop;
+            std::unique_ptr<Gecode::Search::Engine> bab(
+                Gecode::Search::build<ObjectiveSpace, Gecode::BAB>(new ObjectiveSpace, o));
+            if (interrupt) {
+                if (bab->next() || (bab->end_reason() != Gecode::Search::EndReason::Limit))
+                    return false;
+                stop.limit(100000);
+            }
+            std::unique_ptr<ObjectiveSpace> first(static_cast<ObjectiveSpace*>(bab->next()));
+            if (!first || first->cost.val() != 2)
+                return false;
+
+            ObjectiveSpace witness_root(0);
+            Gecode::DFS<ObjectiveSpace> dfs(&witness_root);
+            std::unique_ptr<ObjectiveSpace> witness(dfs.next());
+            if (!witness || witness->cost.val() != 0)
+                return false;
+
+            bab->constrain(*witness);
+            while (std::unique_ptr<ObjectiveSpace> s{static_cast<ObjectiveSpace*>(bab->next())})
+                if (s->cost.val() > 0)
+                    return false;
+            return (bab->end_reason() != Gecode::Search::EndReason::Limit);
+        }
+        template <template <class> class Engine>
+        static bool
+        slices(bool sat, bool nested, unsigned int threads = 1) {
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.c_d = 5;
+            o.a_d = 2;
+            o.threads = threads;
+            Engine<CompletionSpace> full(new CompletionSpace(sat, nested), o);
+            unsigned int expected = 0;
+            while (std::unique_ptr<CompletionSpace> s{full.next()})
+                expected++;
+            const auto total = full.statistics();
+            Slice stop;
+            stop.failures = !sat;
+            o.stop = &stop;
+            Engine<CompletionSpace> cut(new CompletionSpace(sat, nested), o);
+            unsigned int found = 0, interruptions = 0;
+            for (unsigned int i = 0; i < 400; i++) {
+                if (std::unique_ptr<CompletionSpace> s{cut.next()}) {
+                    found++;
+                    continue;
+                }
+                if ((cut.end_reason() != Gecode::Search::EndReason::Limit))
+                    return found == expected && same(total, cut.statistics()) &&
+                           stop.valid.load(std::memory_order_relaxed) && stop.calls.load(std::memory_order_relaxed) &&
+                           interruptions;
+                interruptions++;
+                const auto before = cut.statistics();
+                if (stop.stop(before, o)) {
+                    if (cut.next() || (cut.end_reason() != Gecode::Search::EndReason::Limit) ||
+                        !same(before, cut.statistics()))
+                        return false;
+                }
+                stop.limit.fetch_add(2, std::memory_order_relaxed);
+            }
+            return false;
+        }
+        static bool
+        replay() {
+            CompletionSpace root(true, false);
+            Gecode::Search::Options o;
+            o.c_d = 5;
+            o.a_d = 2;
+            Gecode::Search::Statistics stat;
+            Slice stop;
+            o.stop = &stop;
+            if (root.status() != SS_BRANCH || root.prepare(stat, o))
+                return false;
+            std::unique_ptr<CompletionSpace> clone(root.clone());
+            // Restricting a pending source must discard its obsolete trial.
+            root.invalidate_branchers();
+            root.constrain(root);
+            if (root.status() != SS_BRANCH)
+                return false;
+            stop.limit.store(10000, std::memory_order_relaxed);
+            if (!clone->prepare(stat, o))
+                return false;
+            std::unique_ptr<const Choice> ch(clone->choice());
+            Archive archive;
+            ch->archive(archive);
+            std::unique_ptr<const Choice> archived(clone->choice(archive));
+            std::unique_ptr<CompletionSpace> replayed(clone->clone());
+            replayed->commit(*archived, 0);
+            if (replayed->status() != SS_SOLVED)
+                return false;
+            (void)replayed->choice();
+            // Retention through solved cleanup and strengthening without failure.
+            replayed->invalidate_branchers();
+            replayed->constrain(root);
+            if (replayed->status() != SS_BRANCH)
+                return false;
+            replayed->commit(*ch, 0);
+            if (replayed->status() != SS_BRANCH)
+                return false;
+            Slice small;
+            o.stop = &small;
+            Gecode::Search::Statistics revalidation;
+            if (replayed->prepare(revalidation, o))
+                return false;
+            small.limit.store(10000, std::memory_order_relaxed);
+            if (!replayed->prepare(revalidation, o))
+                return false;
+            std::unique_ptr<const Choice> failed(replayed->choice());
+            replayed->commit(*failed, 0);
+            if (replayed->status() != SS_FAILED)
+                return false;
+            // The independent clone's unchanged established choice needs no DFS.
+            clone->commit(*ch, 0);
+            return clone->status() == SS_SOLVED;
+        }
+        /// A propagator rewriting itself during status keeps a found result.
+        static bool
+        rewrite() {
+            RewriteSpace s;
+            Gecode::Search::Statistics stat;
+            Gecode::Search::Options o;
+            if (s.status() != SS_BRANCH || !s.prepare(stat, o))
+                return false;
+            // Restrict z without Home, so that only the rewrite posts.
+            if (me_failed(IntView(s.z).eq(s, 1)))
+                return false;
+            Slice no_budget;
+            no_budget.limit.store(0, std::memory_order_relaxed);
+            o.stop = &no_budget;
+            if (s.status() != SS_BRANCH || !s.prepare(stat, o))
+                return false;
+            std::unique_ptr<const Choice> ch(s.choice());
+            s.commit(*ch, 0);
+            return s.status() == SS_SOLVED;
+        }
+        /// Branchers posted on commit are reached and revalidate completion.
+        static bool
+        commit_posting() {
+            CommitPostSpace root;
+            Gecode::DFS<CommitPostSpace> dfs(&root);
+            std::vector<int> values;
+            while (std::unique_ptr<CommitPostSpace> s{dfs.next()}) {
+                if (!s->w.assigned())
+                    return false;
+                values.push_back(s->w.val());
+            }
+            return values == std::vector<int>{0};
+        }
+        static bool
+        paths_and_reset() {
+            for (unsigned int distance : {1U, 5U}) {
+                Gecode::Search::NodeStop stop(6);
+                Gecode::Search::Options o;
+                o.stop = &stop;
+                o.c_d = distance;
+                o.nogoods_limit = 8;
+                CompletionSpace root(true, true, true);
+                std::unique_ptr<Gecode::Search::Engine> engine(
+                    Gecode::Search::build<CompletionSpace, Gecode::DFS>(&root, o));
+                if (engine->next() || (engine->end_reason() != Gecode::Search::EndReason::Limit) ||
+                    engine->statistics().node <= 2)
+                    return false;
+                engine->nogoods().post(root);
+                Gecode::DFS<CompletionSpace> check(&root);
+                std::unique_ptr<CompletionSpace> witness(check.next());
+                if (!witness)
+                    return false;
+                stop.limit(10000);
+                unsigned int found = 0;
+                while (std::unique_ptr<Space> s{engine->next()})
+                    found++;
+                if (found != 3 || (engine->end_reason() == Gecode::Search::EndReason::Limit))
+                    return false;
+                stop.limit(6);
+                engine->reset(new CompletionSpace(true, true));
+                if (engine->next() || (engine->end_reason() != Gecode::Search::EndReason::Limit))
+                    return false;
+                engine->reset(nullptr);
+                if (engine->next())
+                    return false;
+            }
+            // A new incumbent invalidates an in-flight trial in native BAB.
+            Gecode::Search::NodeStop stop(3);
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.stop = &stop;
+            std::unique_ptr<Gecode::Search::Engine> engine(
+                Gecode::Search::build<CompletionSpace, Gecode::BAB>(new CompletionSpace(true, true), o));
+            if (engine->next() || (engine->end_reason() != Gecode::Search::EndReason::Limit))
+                return false;
+            CompletionSpace best(true, false);
+            best.status();
+            engine->constrain(best);
+            const auto before = engine->statistics();
+            if (engine->next() || (engine->end_reason() != Gecode::Search::EndReason::Limit) ||
+                !same(before, engine->statistics()))
+                return false;
+            stop.limit(10000);
+            return !engine->next() && (engine->end_reason() != Gecode::Search::EndReason::Limit) &&
+                   engine->statistics().fail > before.fail;
+        }
+        static bool
+        meta() {
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.threads = 1;
+            Gecode::Search::FailStop stop(2);
+            o.stop = &stop;
+            o.cutoff = Gecode::Search::Cutoff::constant(100000);
+            Gecode::RBS<CompletionSpace> rbs(new CompletionSpace(false, true), o);
+            if (rbs.next() || (rbs.end_reason() != Gecode::Search::EndReason::Limit))
+                return false;
+            const auto before = rbs.statistics();
+            if (rbs.next() || !same(before, rbs.statistics()))
+                return false;
+            stop.limit(100000);
+            if (rbs.next() || (rbs.end_reason() == Gecode::Search::EndReason::Limit) || rbs.statistics().restart)
+                return false;
+            o.cutoff = Gecode::Search::Cutoff::geometric(2, 2);
+            Gecode::RBS<CompletionSpace> restart(new CompletionSpace(false, true), o);
+            if (restart.next() || (restart.end_reason() == Gecode::Search::EndReason::Limit) ||
+                !restart.statistics().restart)
+                return false;
+            o.cutoff = nullptr;
+            o.assets = 2;
+            o.slice = 2;
+            for (unsigned int threads : {1U, 2U}) {
+                o.threads = threads;
+                Gecode::PBS<CompletionSpace> pbs(new CompletionSpace(false, true), o);
+                if (pbs.next() || (pbs.end_reason() == Gecode::Search::EndReason::Limit) || !pbs.statistics().fail)
+                    return false;
+            }
+            auto rbs_constraints = std::make_shared<std::atomic<unsigned int>>(0);
+            o.threads = 1;
+            o.assets = 1;
+            o.cutoff = Gecode::Search::Cutoff::constant(100000);
+            std::unique_ptr<Gecode::Search::Engine> best_rbs(
+                Gecode::Search::build<ObjectiveSpace, Gecode::RBS<ObjectiveSpace, Gecode::BAB>>(
+                    new ObjectiveSpace(-1, rbs_constraints), o));
+            if (!std::unique_ptr<Space>(best_rbs->next()))
+                return false;
+            rbs_constraints->store(0, std::memory_order_relaxed);
+            ObjectiveSpace rbs_better(0, rbs_constraints);
+            if (rbs_better.status() == SS_FAILED)
+                return false;
+            best_rbs->constrain(rbs_better);
+            std::unique_ptr<Space> extra_rbs(best_rbs->next());
+            if (rbs_constraints->load(std::memory_order_relaxed) < 2 || extra_rbs ||
+                (best_rbs->end_reason() == Gecode::Search::EndReason::Limit))
+                return false;
+
+            auto pbs_constraints = std::make_shared<std::atomic<unsigned int>>(0);
+            o.cutoff = nullptr;
+            o.threads = 2;
+            o.assets = 2;
+            std::unique_ptr<Gecode::Search::Engine> best_pbs(
+                Gecode::Search::build<ObjectiveSpace, Gecode::PBS<ObjectiveSpace, Gecode::BAB>>(
+                    new ObjectiveSpace(-1, pbs_constraints), o));
+            if (!std::unique_ptr<Space>(best_pbs->next()))
+                return false;
+            pbs_constraints->store(0, std::memory_order_relaxed);
+            ObjectiveSpace pbs_better(0, pbs_constraints);
+            if (pbs_better.status() == SS_FAILED)
+                return false;
+            best_pbs->constrain(pbs_better);
+            std::unique_ptr<Space> extra_pbs(best_pbs->next());
+            // A complete asset can stop its peer before the deferred callback.
+            return !(pbs_constraints->load(std::memory_order_relaxed) == 0 || extra_pbs ||
+                     (best_pbs->end_reason() == Gecode::Search::EndReason::Limit));
+        }
+
+    public:
+        CompletionNative(const std::string& part) : Base("Search::Completion::" + part) {}
+    };
+
+    class CompletionSlices : public CompletionNative {
+    public:
+        CompletionSlices() : CompletionNative("Slices") {}
+        bool
+        run() override {
+            return slices<Gecode::DFS>(false, false) && slices<Gecode::DFS>(false, true) &&
+                   slices<Gecode::DFS>(true, true) && slices<Gecode::BAB>(false, true) &&
+                   slices<Gecode::LDS>(false, true) && slices<Gecode::DFS>(false, true, 2) &&
+                   slices<Gecode::BAB>(false, true, 2);
+        }
+    } completion_slices;
+
+    class CompletionReplay : public CompletionNative {
+    public:
+        CompletionReplay() : CompletionNative("Replay") {}
+        bool
+        run() override {
+            return replay() && rewrite();
+        }
+    } completion_replay;
+
+    class CompletionCommit : public CompletionNative {
+    public:
+        CompletionCommit() : CompletionNative("Commit") {}
+        bool
+        run() override {
+            return commit_posting();
+        }
+    } completion_commit;
+
+    class CompletionReset : public CompletionNative {
+    public:
+        CompletionReset() : CompletionNative("Reset") {}
+        bool
+        run() override {
+            return paths_and_reset() && incumbent(1, true) && incumbent(2, true);
+        }
+    } completion_reset;
+
+    class CompletionMeta : public CompletionNative {
+    public:
+        CompletionMeta() : CompletionNative("Meta") {}
+        bool
+        run() override {
+            return meta();
+        }
+    } completion_meta;
+
+    /**
+     * \brief Tracer checking node ids and edges
+     *
+     * The node ids of each worker must be consecutive, and each edge must name
+     * a branch node traced in the current round.
+     */
+    class EdgeCheck : public SearchTracer {
+        std::set<std::pair<unsigned int, unsigned int>> branches;
+        std::map<unsigned int, std::set<unsigned int>> ids;
+        std::map<unsigned int, unsigned int> nodes;
+        bool edges = true;
+
+    public:
+        void
+        init() override {}
+        void
+        round(unsigned int) override {
+            branches.clear();
+        }
+        void
+        skip(const EdgeInfo&) override {}
+        void
+        node(const EdgeInfo& ei, const NodeInfo& ni) override {
+            ids[ni.wid()].insert(ni.nid());
+            nodes[ni.wid()]++;
+            if (ei && !branches.contains({ei.wid(), ei.nid()}))
+                edges = false;
+            if (ni.type() == NodeType::BRANCH)
+                branches.insert({ni.wid(), ni.nid()});
+        }
+        void
+        done() override {}
+        bool
+        valid() const {
+            for (const auto& [wid, nids] : ids)
+                if ((nodes.at(wid) != nids.size()) || (*nids.rbegin() + 1 != nids.size()))
+                    return false;
+            return edges;
+        }
+    };
+
+    /**
+     * \brief Comb of combs whose stolen alternatives are often solved leaves
+     *
+     * Setting a[i] or b[j] to 1 fixes the rest of a or b. A worker that
+     * steals from a comb over b therefore ends its work at once.
+     */
+    class CombSpace : public Space {
+    public:
+        IntVarArray a, b;
+        CombSpace() : a(*this, 20, 0, 1), b(*this, 40, 0, 1) {
+            rel(*this, a, IRT_LQ);
+            rel(*this, b, IRT_LQ);
+            branch(*this, a, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(*this, b, INT_VAR_NONE(), INT_VAL_MIN());
+        }
+        CombSpace(CombSpace& s) : Space(s) {
+            a.update(*this, s.a);
+            b.update(*this, s.b);
+        }
+        Space*
+        copy() override {
+            return new CombSpace(*this);
+        }
+    };
+
+    /// Traced search over interrupted preparation and parallel resets.
+    class CompletionTrace : public CompletionNative {
+        template <class Make>
+        static bool
+        traced(Make make, unsigned int threads, bool slice) {
+            EdgeCheck tracer;
+            Slice stop;
+            Gecode::Search::Options o;
+            o.clone = false;
+            o.c_d = 5;
+            o.a_d = 2;
+            o.threads = threads;
+            o.tracer = &tracer;
+            if (slice)
+                o.stop = &stop;
+            unsigned int interruptions = 0;
+            {
+                std::unique_ptr<Gecode::Search::Engine> e(Gecode::Search::build<Space, Gecode::DFS>(make(), o));
+                for (unsigned int r = 0; r < 20; r++) {
+                    if (r > 0) {
+                        e->reset(make());
+                        stop.limit.store(2, std::memory_order_relaxed);
+                    }
+                    while (true) {
+                        if (std::unique_ptr<Space> s{e->next()})
+                            continue;
+                        if (e->end_reason() != Gecode::Search::EndReason::Limit)
+                            break;
+                        if (++interruptions == 10000)
+                            return false;
+                        stop.limit.fetch_add(2, std::memory_order_relaxed);
+                    }
+                }
+            }
+            return tracer.valid() && (!slice || (interruptions > 0));
+        }
+
+    public:
+        CompletionTrace() : CompletionNative("Trace") {}
+        bool
+        run() override {
+            for (unsigned int threads : {1U, 2U})
+                if (!traced([] { return new CompletionSpace(true, true, true); }, threads, true))
+                    return false;
+            return traced([] { return new CombSpace; }, 4, false);
+        }
+    } completion_trace;
 
     /// Values for selecting branchers
     enum HowToBranch {

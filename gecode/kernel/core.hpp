@@ -168,6 +168,10 @@ namespace Gecode {
     class AFC;
     class Choice;
     class Brancher;
+    namespace Search {
+        class Statistics;
+        class Options;
+    } // namespace Search
     class Group;
     class PropagatorGroup;
     class BrancherGroup;
@@ -1566,6 +1570,40 @@ namespace Gecode {
          */
         virtual bool status(const Space& home) const = 0;
         /**
+         * \brief Prepare the current choice; see Space::prepare
+         *
+         * May add its work to \a stat. Returns false if the stop object of
+         * \a options interrupts; search then stops and retries on the same node.
+         */
+        GECODE_KERNEL_EXPORT
+        virtual bool prepare(Space& home, Search::Statistics& stat, const Search::Options& options);
+        /**
+         * \brief Whether this brancher survives exhaustion
+         *
+         * A retained brancher is not disposed by Space::choice when it is
+         * exhausted, unless the space has failed. It survives until the space
+         * is failed or deleted, so that a later Space::invalidate_branchers
+         * can make it the subject of status again. A brancher returning true
+         * must have called Space::retain_branchers when it was posted.
+         *
+         * The default function returns false.
+         */
+        GECODE_KERNEL_EXPORT
+        virtual bool retained() const;
+        /**
+         * \brief Discard choices established before a restriction
+         *
+         * Called for each retained brancher only by
+         * Space::invalidate_branchers, before the space is restricted in a
+         * way that may change an answer the brancher has already established.
+         * Afterwards Space::status rescans the branchers from the first one.
+         * Posting through Home and propagator rewriting do not call it.
+         *
+         * The default function does nothing.
+         */
+        GECODE_KERNEL_EXPORT
+        virtual void invalidate(Space& home);
+        /**
          * \brief Return choice
          *
          * Note that this method relies on the fact that it is called
@@ -2071,6 +2109,8 @@ namespace Gecode {
          * If equal to &bl, no brancher does exist.
          */
         ActorLink* b_status;
+        /// Whether retained-brancher hooks are consulted (set once, copied)
+        bool retained_branchers;
         /**
          * \brief Points to the first brancher to be used for commit
          *
@@ -2276,6 +2316,13 @@ namespace Gecode {
          */
         GECODE_KERNEL_EXPORT
         void _try_commit(const Choice& c, unsigned int a);
+
+        /// Perform prepare for a space with retained branchers
+        GECODE_KERNEL_EXPORT
+        bool _prepare(Search::Statistics& stat, const Search::Options& options);
+        /// Perform invalidate_branchers for a space with retained branchers
+        GECODE_KERNEL_EXPORT
+        void _invalidate_branchers();
 
         /// Find trace recorder if exists
         GECODE_KERNEL_EXPORT
@@ -2489,6 +2536,37 @@ namespace Gecode {
          */
         GECODE_KERNEL_EXPORT
         SpaceStatus status(StatusStatistics& stat);
+        /**
+         * \brief Prepare the current brancher before search uses its choice
+         *
+         * Must be called after status has returned SS_BRANCH and before
+         * choice is called or the search engine changes its path. Calls
+         * Brancher::prepare for the current brancher when the space has
+         * retained branchers and otherwise just returns true.
+         *
+         * Returns false only when the stop object of \a options interrupts
+         * unfinished preparation; the engine must then report that it is
+         * stopped and call prepare again on the same node later.
+         * \ingroup TaskSearch
+         */
+        bool prepare(Search::Statistics& stat, const Search::Options& options);
+        /**
+         * \brief Enable the retained brancher protocol for this space
+         *
+         * A brancher that overrides Brancher::prepare, Brancher::retained or
+         * Brancher::invalidate must call this function from its posting
+         * constructor; otherwise these hooks are not called. The setting is
+         * copied to clones.
+         */
+        void retain_branchers();
+        /**
+         * \brief Invalidate retained branchers before restricting the space
+         *
+         * Code that restricts a space outside posting through Home, such as
+         * constrain() or a commit function, must call this first.
+         * \ingroup TaskSearch
+         */
+        void invalidate_branchers();
         /// Query space status without collecting statistics
         SpaceStatus status();
         /**
@@ -3731,6 +3809,22 @@ namespace Gecode {
         // cast away the constness. Cloning preserves the dynamic type.
         auto& home = const_cast<Space&>(static_cast<const Space&>(self));
         return down_cast<Self*>(home._clone());
+    }
+
+    forceinline bool
+    Space::prepare(Search::Statistics& stat, const Search::Options& options) {
+        return !retained_branchers || _prepare(stat, options);
+    }
+
+    forceinline void
+    Space::retain_branchers() {
+        retained_branchers = true;
+    }
+
+    forceinline void
+    Space::invalidate_branchers() {
+        if (retained_branchers)
+            _invalidate_branchers();
     }
 
     forceinline void

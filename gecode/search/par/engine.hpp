@@ -89,6 +89,25 @@ namespace Gecode::Search::Par {
         _m_wait.release();
     }
 
+    template <class Tracer>
+    bool
+    Engine<Tracer>::Worker::prepare(Space& s, const Options& o) {
+        class PreparationStop : public Stop {
+            Engine& engine;
+            const Options& original;
+
+        public:
+            PreparationStop(Engine& e, const Options& o) : engine(e), original(o) {}
+            bool
+            stop(const Statistics& stat, const Options&) override {
+                return engine.cmd() != C_WORK || (original.stop && original.stop->stop(stat, original));
+            }
+        } stop(engine(), o);
+        Options options = o;
+        options.stop = &stop;
+        return Search::Worker::prepare(s, options);
+    }
+
     /*
      * Engine: initialization
      */
@@ -502,7 +521,12 @@ namespace Gecode::Search::Par {
             m_search.release();
             return s;
         }
-        // We ignore stopped (it will be reported again if needed)
+        // An unchanged exhausted caller budget must not release other workers.
+        if (has_stopped.load(std::memory_order_acquire) && _opt.stop && _opt.stop->stop(statistics(), _opt)) {
+            end = EndReason::Limit;
+            m_search.release();
+            return nullptr;
+        }
         has_stopped.store(false, std::memory_order_release);
         // No more solutions?
         if (n_busy == 0) {

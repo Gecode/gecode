@@ -91,6 +91,42 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: kernel
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add Brancher::prepare, Brancher::retained and Brancher::invalidate, together
+with Space::prepare, Space::retain_branchers and Space::invalidate_branchers,
+so a brancher can prepare a choice before search takes it and survive
+exhaustion. Space::prepare invokes Brancher::prepare on the current brancher
+after status() returns SS_BRANCH and before choice() or a path change;
+returning false indicates that the stop object interrupted unfinished
+preparation, so the engine reports stopped and calls prepare again on the
+same node. Space::choice keeps an exhausted brancher alive only when the
+space has not failed, has called Space::retain_branchers and the brancher's
+retained() returns true. Space::invalidate_branchers calls
+Brancher::invalidate before a restriction so status() rescans from the first
+brancher. A brancher overriding any of these hooks must call
+Space::retain_branchers from its posting constructor, or the hooks are never
+called; the setting is copied to clones, and other branchers behave as
+before.
+[MORE]
+The defaults are: Brancher::prepare(Space&, Search::Statistics&, const
+Search::Options&) returns true, Brancher::retained() const returns false, and
+Brancher::invalidate(Space&) does nothing. Sequential DFS, BAB, LDS and the
+parallel engines call Space::prepare at branch nodes. Search engines call
+Space::invalidate_branchers before best-solution constraints (including
+during recomputation and stolen work) and before hub() and spoke(). Gist
+calls it before best-solution constraints, and function branchers and user
+value-commit functions call it before invoking the user function. Posting
+through Home does not invalidate; code that restricts a space outside these
+paths after a retained brancher established its answer must call
+Space::invalidate_branchers. In parallel engines, calling next() again after
+a stop while the stop object still reports stop returns nullptr at once
+without restarting workers.
+
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major

@@ -79,6 +79,8 @@ namespace Gecode::Search::Par {
             Statistics statistics();
             /// Provide access to engine
             Engine& engine() const;
+            /// Prepare while observing engine cancellation without relocking workers.
+            bool prepare(Space& s, const Options& o);
             /// Return no-goods
             NoGoods& nogoods();
             /// Destructor

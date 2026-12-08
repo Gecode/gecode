@@ -106,6 +106,7 @@ namespace Gecode {
             Search::Statistics start;
             HubContext hc = Search::MetaContextAccess::hub(MetaEngine::Restart, MetaEvent::Start, MetaDecision::Restart,
                                                            0UL, 0U, 1U, nullptr, start, NoGoods::eng);
+            hub->invalidate_branchers();
             hub->hub(hc);
             if ((hub->status(stat) == SS_FAILED) || (hc.decision() == MetaDecision::Finish)) {
                 // A failed hub is a proof, finishing is not
@@ -119,6 +120,7 @@ namespace Gecode {
             std::unique_ptr<Space> spoke(hub->clone());
             SpokeContext sc = Search::MetaContextAccess::spoke(MetaEngine::Restart, MetaEvent::Start, 0UL, 0U, 1U,
                                                                nullptr, start, NoGoods::eng);
+            spoke->invalidate_branchers();
             spoke->spoke(sc);
             spoke->random_split(sc);
             hub->reserve_brancher_ids(*spoke);

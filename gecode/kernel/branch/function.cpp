@@ -110,6 +110,8 @@ namespace Gecode::Kernel {
     FunctionBranch::commit(Space& home, const Choice&, unsigned int) {
         done = true;
         GECODE_VALID_FUNCTION(f());
+        // The function may post arbitrary restrictions
+        home.invalidate_branchers();
         f()(home);
         return home.failed() ? ES_FAILED : ES_OK;
     }

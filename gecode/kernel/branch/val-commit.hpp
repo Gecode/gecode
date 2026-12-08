@@ -125,6 +125,8 @@ namespace Gecode {
     ValCommitFunction<View>::commit(Space& home, unsigned int a, View x, int i, Val n) {
         typename View::VarType y(x.varimp());
         GECODE_VALID_FUNCTION(c());
+        // The commit function may post arbitrary restrictions
+        home.invalidate_branchers();
         c()(home, a, y, i, n);
         return home.failed() ? ME_GEN_FAILED : ME_GEN_NONE;
     }
