@@ -30,93 +30,73 @@
  *
  */
 
-#include <gecode/driver.hh>
-
-#include <gecode/minimodel.hh>
-#include <gecode/float.hh>
-
+#include <gecode/model/driver.hh>
 using namespace Gecode;
 
-/**
- * \brief %Example: Archimedean spiral
- *
- * The Archimedean Spiral is a spiral where all points
- * corresponding to the locations over time of a point moving
- * away from a fixed point with a constant speed along a line
- * which rotates with constant angular velocity.  It is defined
- * by the polar equation:
- *   \f[ r = a+b\theta \f]
- *
- * To get cartesian coordinates, it can be solved for \f$x\f$
- * and \f$y\f$ in terms of \f$r\f$ and \f$\theta\f$.
- * By setting \f$a=1\f$ and \f$b=1\f$, it yields to the equation:
- *
- * \f[ r = \theta \f] with \f[ x=r\operatorname{cos}(\theta),
- * \quad y=r\operatorname{sin}(\theta) \f]
- *
- * The tuple \f$(r,\theta)\f$ is related to the position for
- * \f$x\f$ and \f$y\f$ on the curve.  \f$r\f$ and \f$\theta\f$
- * are positive numbers.
- *
- * To get reasonable interval starting * sizes, \f$x\f$ and
- * \f$y\f$ are restricted to \f$[-20;20]\f$.
- *
- * \ingroup Example
- */
-class ArchimedeanSpiral : public FloatMaximizeScript {
-protected:
-    /// The numbers
-    FloatVarArray f;
+namespace {
+    /**
+     * \file
+     * \brief %Example: Archimedean spiral
+     *
+     * The Archimedean Spiral is a spiral where all points
+     * corresponding to the locations over time of a point moving
+     * away from a fixed point with a constant speed along a line
+     * which rotates with constant angular velocity.  It is defined
+     * by the polar equation:
+     *   \f[ r = a+b\theta \f]
+     *
+     * To get cartesian coordinates, it can be solved for \f$x\f$
+     * and \f$y\f$ in terms of \f$r\f$ and \f$\theta\f$.
+     * By setting \f$a=1\f$ and \f$b=1\f$, it yields to the equation:
+     *
+     * \f[ r = \theta \f] with \f[ x=r\operatorname{cos}(\theta),
+     * \quad y=r\operatorname{sin}(\theta) \f]
+     *
+     * The tuple \f$(r,\theta)\f$ is related to the position for
+     * \f$x\f$ and \f$y\f$ on the curve.  \f$r\f$ and \f$\theta\f$
+     * are positive numbers.
+     *
+     * To get reasonable interval starting * sizes, \f$x\f$ and
+     * \f$y\f$ are restricted to \f$[-20;20]\f$.
+     *
+     * \ingroup Example
+     */
+    Model
+    archimedean_spiral(const ModelOptions& opt) {
+        (void)opt;
+        Model model;
+        auto f = model.float_vars(4, -20, 20);
+        FloatRef theta = f[0], x = f[1], y = f[2], r = f[3];
 
-public:
-    /// Actual model
-    ArchimedeanSpiral(const Options& opt) : FloatMaximizeScript(opt), f(*this, 4, -20, 20) {
-        // Post equation
-        FloatVar theta = f[0];
-        FloatVar r = f[3];
-        FloatVar x = f[1];
-        FloatVar y = f[2];
+        auto cosine = model.float_var(-1, 1);
+        auto sine = model.float_var(-1, 1);
+        cos(model, theta, cosine);
+        sin(model, theta, sine);
+        mult(model, r, cosine, x);
+        mult(model, r, sine, y);
+        rel(model, theta, FRT_GQ, 0.0);
+        rel(model, theta, FRT_LQ, 6 * FloatVal::pi());
+        rel(model, r, FRT_GQ, 0.0);
+        rel(model, r, FRT_EQ, theta);
+        branch(model, {theta}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        maximize(model, theta);
+        ModelDependencies dependencies;
+        dependencies.floats = {x, y};
+        output_callback(model, "archimedean-spiral", dependencies, [](ModelOutputContext& context) {
+            context.stream() << "XY " << context.float_med(0) << " " << context.float_med(1) << '\n';
+        });
+        return model;
+    }
+} // namespace
 
-        rel(*this, theta >= 0);
-        rel(*this, theta <= 6 * FloatVal::pi());
-        rel(*this, r >= 0);
-        rel(*this, r * cos(theta) == x);
-        rel(*this, r * sin(theta) == y);
-        rel(*this, r == theta);
-
-        branch(*this, f[0], FLOAT_VAL_SPLIT_MIN());
-    }
-    /// Constructor for cloning \a p
-    ArchimedeanSpiral(ArchimedeanSpiral& p) : FloatMaximizeScript(p) {
-        f.update(*this, p.f);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new ArchimedeanSpiral(*this);
-    }
-    /// Cost function
-    FloatVar
-    cost() const override {
-        return f[0];
-    }
-    /// Print solution coordinates
-    void
-    print(std::ostream& os) const override {
-        os << "XY " << f[1].med() << " " << f[2].med() << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates ArchimedeanSpiral
- */
 int
 main(int argc, char* argv[]) {
-    Options opt("ArchimedeanSpiral");
+    ModelOptions opt("ArchimedeanSpiral");
     opt.solutions(0);
     opt.step(0.1);
     opt.parse_strict(argc, argv);
-    FloatMaximizeScript::run<ArchimedeanSpiral, BAB, Options>(opt);
+    Model model = archimedean_spiral(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

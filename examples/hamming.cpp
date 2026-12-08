@@ -6,8 +6,7 @@
  *     Guido Tack, 2004
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,51 +26,35 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
+#include <gecode/model/driver.hh>
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
-#include <gecode/set.hh>
+#include <vector>
 
 using namespace Gecode;
 
-/**
- * \brief %Options for %Hamming problems
- *
- */
-
-class HammingOptions : public Options {
+class HammingOptions : public ModelOptions {
 private:
-    /// Number of bits
     Driver::UnsignedIntOption _bits;
-    /// Minimum distance
     Driver::UnsignedIntOption _distance;
-    /// Number of symbols
     Driver::UnsignedIntOption _size;
 
 public:
-    /// Initialize options for example with name \a s
     HammingOptions(const char* s, unsigned int bits0, unsigned int distance0, unsigned int size0)
-        : Options(s), _bits("bits", "word size in bits", bits0), _distance("distance", "minimum distance", distance0),
-          _size("size", "number of symbols", size0) {
+        : ModelOptions(s), _bits("bits", "word size in bits", bits0),
+          _distance("distance", "minimum distance", distance0), _size("size", "number of symbols", size0) {
         add(_bits);
         add(_distance);
         add(_size);
     }
-
-    /// Return number of bits
     unsigned int
     bits() const {
         return _bits.value();
     }
-    /// Return minimum distance
     unsigned int
     distance() const {
         return _distance.value();
     }
-    /// Return number of symbols
     unsigned int
     size() const {
         return _size.value();
@@ -79,6 +62,7 @@ public:
 };
 
 /**
+ * \file
  * \brief %Example: Generating %Hamming codes
  *
  * Generate a Hamming code that fits in b-bit words to code n symbols where
@@ -87,59 +71,45 @@ public:
  * where they differ.
  *
  * \ingroup Example
- *
  */
-class Hamming : public Script {
-private:
-    /// The hamming code
-    SetVarArray x;
+static Model
+hamming(const HammingOptions& opt) {
+    Model model;
+    IntSet universe(1, static_cast<int>(opt.bits()));
+    auto x = model.set_vars(opt.size(), IntSet::empty, universe);
 
-public:
-    /// Actual model
-    Hamming(const HammingOptions& opt) : Script(opt), x(*this, opt.size(), IntSet::empty, 1, opt.bits()) {
+    if (opt.trace() != 0)
+        trace(model, x, opt.trace());
 
-        if (opt.trace() != 0)
-            trace(*this, x, opt.trace());
+    const auto levels = ModelExprPropLevels(opt.ipl());
+    std::vector<SetAux> complement;
+    complement.reserve(x.size());
+    for (SetRef value : x)
+        complement.push_back(expr(model, -value, levels));
 
-        SetVarArgs cx(x.size());
+    for (std::size_t i = 0; i < x.size(); i++)
+        for (std::size_t j = i + 1; j < x.size(); j++)
+            rel(model,
+                cardinality(x[j] & complement[i]) + cardinality(x[i] & complement[j]) >=
+                    static_cast<int>(opt.distance()),
+                levels);
 
-        for (int i = x.size(); i--;)
-            cx[i] = expr(*this, -x[i]);
-
-        for (int i = 0; i < x.size(); i++)
-            for (int j = i + 1; j < x.size(); j++)
-                rel(*this, cardinality(x[j] & cx[i]) + cardinality(x[i] & cx[j]) >= opt.distance());
-
-        branch(*this, x, SET_VAR_NONE(), SET_VAL_MIN_INC());
+    branch(model, x, SET_VAR_NONE(), SET_VAL_MIN_INC());
+    for (std::size_t i = 0; i < x.size(); i++) {
+        output_text(model, "\t[" + std::to_string(i) + "] = ");
+        output(model, x[i]);
+        output_text(model, "\n");
     }
+    return model;
+}
 
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int i = 0; i < x.size(); i++) {
-            os << "\t[" << i << "] = " << x[i] << '\n';
-        }
-    }
-
-    /// Constructor for copying \a s
-    Hamming(Hamming& s) : Script(s) {
-        x.update(*this, s.x);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Hamming(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates Hamming
- */
 int
 main(int argc, char* argv[]) {
     HammingOptions opt("Hamming", 20, 3, 32);
     opt.parse_strict(argc, argv);
-    Script::run<Hamming, DFS, HammingOptions>(opt);
+
+    Model model = hamming(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

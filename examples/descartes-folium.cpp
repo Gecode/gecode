@@ -30,96 +30,70 @@
  *
  */
 
-#include <gecode/driver.hh>
-
-#include <gecode/minimodel.hh>
-#include <gecode/float.hh>
-
+#include <gecode/model/driver.hh>
 using namespace Gecode;
 
-/**
- * \brief %Example: Folium of Descartes
- *
- * The folium of Descartes is a curve defined by the equation:
- * \f[
- * x^3 + y^3 - 3axy = 0
- * \f]
- *
- * A technique to solve it, is to write \f$y=px\f$ and solve for
- * \f$x\f$ and \f$y\f$ in terms of \f$p\f$.  By setting
- * \f$a=1\f$, it yields to the paramatric equation:
- *
- * \f[
- * x^3 + y^3 - 3xy = 0
- * \f]
- * \f[
- * x=\frac{3p}{1+p^3},\quad y=\frac{3p^2}{1+p^3}
- * \f]
- *
- * The parameter \f$p\f$ is related to the position on the curve
- * and is constrained to get different solutions for \f$x\f$ and
- * \f$y\f$. To get reasonable interval starting sizes, \f$p\f$
- * and \f$y\f$ are restricted to \f$[-20;20]\f$ and \f$x\f$ is
- * restricted to \f$[-1;2]\f$.
- *
- * \ingroup Example
- */
-class DescartesFolium : public FloatMaximizeScript {
-protected:
-    /// The numbers
-    FloatVarArray f;
-    /// Minimum distance between two solutions
-    double step;
-
-public:
-    /// Actual model
-    DescartesFolium(const Options& opt) : FloatMaximizeScript(opt), f(*this, 3, -20, 20) {
+namespace {
+    /**
+     * \file
+     * \brief %Example: Folium of Descartes
+     *
+     * The folium of Descartes is a curve defined by the equation:
+     * \f[
+     * x^3 + y^3 - 3axy = 0
+     * \f]
+     *
+     * A technique to solve it, is to write \f$y=px\f$ and solve for
+     * \f$x\f$ and \f$y\f$ in terms of \f$p\f$.  By setting
+     * \f$a=1\f$, it yields to the paramatric equation:
+     *
+     * \f[
+     * x^3 + y^3 - 3xy = 0
+     * \f]
+     * \f[
+     * x=\frac{3p}{1+p^3},\quad y=\frac{3p^2}{1+p^3}
+     * \f]
+     *
+     * The parameter \f$p\f$ is related to the position on the curve
+     * and is constrained to get different solutions for \f$x\f$ and
+     * \f$y\f$. To get reasonable interval starting sizes, \f$p\f$
+     * and \f$y\f$ are restricted to \f$[-20;20]\f$ and \f$x\f$ is
+     * restricted to \f$[-1;2]\f$.
+     *
+     * \ingroup Example
+     */
+    Model
+    descartes_folium(const ModelOptions& opt) {
+        Model model;
+        auto f = model.float_vars(3, -20, 20);
+        FloatRef p = f[0], x = f[1], y = f[2];
 
         if (opt.trace() != 0)
-            trace(*this, f, opt.trace());
+            trace(model, f, opt.trace());
 
-        // Post equation
-        FloatVar p = f[0];
-        FloatVar x = f[1];
-        FloatVar y = f[2];
-        rel(*this, 3 * p / (1 + pow(p, 3)) == x);
-        rel(*this, 3 * sqr(p) / (1 + pow(p, 3)) == y);
-        rel(*this, pow(x, 3) + pow(y, 3) == 3 * x * y);
-        rel(*this, x == FloatVal(-1, 2));
+        rel(model, 3 * p / (FloatVal(1) + pow(p, 3)) == x);
+        rel(model, 3 * sqr(p) / (FloatVal(1) + pow(p, 3)) == y);
+        rel(model, pow(x, 3) + pow(y, 3) == 3 * x * y);
+        rel(model, x == FloatVal(-1, 2));
+        branch(model, {p}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        maximize(model, p);
+        ModelDependencies dependencies;
+        dependencies.floats = {x, y};
+        output_callback(model, "descartes-folium", dependencies, [](ModelOutputContext& context) {
+            context.stream() << "XY " << context.float_med(0) << " " << context.float_med(1) << '\n';
+        });
+        return model;
+    }
+} // namespace
 
-        branch(*this, p, FLOAT_VAL_SPLIT_MIN());
-    }
-    /// Constructor for cloning \a p
-    DescartesFolium(DescartesFolium& p) : FloatMaximizeScript(p) {
-        f.update(*this, p.f);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new DescartesFolium(*this);
-    }
-    /// Cost function
-    FloatVar
-    cost() const override {
-        return f[0];
-    }
-    /// Print solution coordinates
-    void
-    print(std::ostream& os) const override {
-        os << "XY " << f[1].med() << " " << f[2].med() << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates DescartesFolium
- */
 int
 main(int argc, char* argv[]) {
-    Options opt("DescartesFolium");
+    ModelOptions opt("DescartesFolium");
     opt.solutions(0);
     opt.step(0.1);
     opt.parse_strict(argc, argv);
-    FloatMaximizeScript::run<DescartesFolium, BAB, Options>(opt);
+    Model model = descartes_folium(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

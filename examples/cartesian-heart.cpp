@@ -30,101 +30,102 @@
  *
  */
 
-#include <gecode/driver.hh>
-
-#include <gecode/minimodel.hh>
-#include <gecode/float.hh>
-
+#include <gecode/model/driver.hh>
 using namespace Gecode;
 
-/**
- * \brief %Example: Cartesian Heart
- *
- * There are many mathematical curves that produce heart shapes.
- * With a good solving effort, coordinates of a filled heart shape
- * can be computed by solving the cartesian equation:
- *
- * \f[
- * x^2+2\left(y-p\times\operatorname{abs}(x)^{\frac{1}{q}}\right)^2 = 1
- * \f]
- *
- * By setting \f$p=0.5\f$ and \f$q=2\f$, it yields to the equation:
- *
- * \f[
- * x^2+2\left(y-\frac{\operatorname{abs}(x)^{\frac{1}{2}}}{2}\right)^2 = 1
- * \f]
- *
- * To get reasonable interval starting sizes, \f$x\f$ and \f$y\f$
- * are restricted to \f$[-20;20]\f$.
- *
- * \ingroup Example
- */
-class CartesianHeart : public Script {
-protected:
-    /// The numbers
-    FloatVarArray f;
-    /// Minimum distance between two solutions
-    FloatNum step;
+namespace {
+    /// The point coordinates, which the constrain step reads.
+    struct Coordinates {
+        FloatRef x;
+        FloatRef y;
+    };
 
-public:
-    /// Actual model
-    CartesianHeart(const Options& opt) : Script(opt), f(*this, 2, -20, 20), step(opt.step()) {
+    /**
+     * \file
+     * \brief %Example: Cartesian Heart
+     *
+     * There are many mathematical curves that produce heart shapes.
+     * With a good solving effort, coordinates of a filled heart shape
+     * can be computed by solving the cartesian equation:
+     *
+     * \f[
+     * x^2+2\left(y-p\times\operatorname{abs}(x)^{\frac{1}{q}}\right)^2 = 1
+     * \f]
+     *
+     * By setting \f$p=0.5\f$ and \f$q=2\f$, it yields to the equation:
+     *
+     * \f[
+     * x^2+2\left(y-\frac{\operatorname{abs}(x)^{\frac{1}{2}}}{2}\right)^2 = 1
+     * \f]
+     *
+     * To get reasonable interval starting sizes, \f$x\f$ and \f$y\f$
+     * are restricted to \f$[-20;20]\f$.
+     *
+     * \ingroup Example
+     */
+    Model
+    cartesian_heart(const ModelOptions& opt, Coordinates& coordinates) {
+        (void)opt;
+        Model model;
+        auto f = model.float_vars(2, -20, 20);
+        FloatRef x = f[0], y = f[1];
+        coordinates = {x, y};
+
         int q = 2;
         FloatNum p = 0.5;
-        // Post equation
-        rel(*this, sqr(f[0]) + 2 * sqr(f[1] - p * nroot(abs(f[0]), q)) == 1);
-        branch(*this, f[0], FLOAT_VAL_SPLIT_MIN());
-        branch(*this, f[1], FLOAT_VAL_SPLIT_MIN());
+        rel(model, sqr(x) + 2 * sqr(y - p * nroot(abs(x), q)) == 1);
+        branch(model, {x}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        branch(model, {y}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        ModelDependencies dependencies;
+        dependencies.floats = {x, y};
+        output_callback(model, "cartesian-heart", dependencies, [](ModelOutputContext& context) {
+            context.stream() << "XY " << context.float_med(0) << " " << context.float_med(1) << '\n';
+        });
+        return model;
     }
-    /// Constructor for cloning \a p
-    CartesianHeart(CartesianHeart& p) : Script(p), step(p.step) {
-        f.update(*this, p.f);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new CartesianHeart(*this);
-    }
-    /// Add constraints to current model to get next solution (not too close)
-    void
-    constrain(const Space& _b) override {
-        const CartesianHeart& b = down_cast<const CartesianHeart&>(_b);
-        rel(*this,
-            (f[0] >= (b.f[0].max() + step)) || (f[1] >= (b.f[1].max() + step)) || (f[1] <= (b.f[1].min() - step)));
-    }
-    using Script::compare;
-    /**
-     * \brief Compare with solution \a other
-     *
-     * This model has no objective: constrain only keeps later solutions apart
-     * from earlier ones. A solution counts as better than \a other when it
-     * is far enough from \a other to satisfy constrain, so parallel search keeps
-     * the same kind of solutions as sequential search. This is not an order.
-     */
-    SpaceComparison
-    compare(const Space& _other) const override {
-        const CartesianHeart& b = down_cast<const CartesianHeart&>(_other);
-        bool apart = (f[0].min() >= (b.f[0].max() + step)) || (f[1].min() >= (b.f[1].max() + step)) ||
-                     (f[1].max() <= (b.f[1].min() - step));
-        return apart ? SpaceComparison::Better : SpaceComparison::Worse;
-    }
-    /// Print solution coordinates
-    void
-    print(std::ostream& os) const override {
-        os << "XY " << f[0].med() << " " << f[1].med() << '\n';
-    }
-};
 
-/** \brief Main-function
- *  \relates CartesianHeart
- */
+    /// Requires each next point to lie apart from the previous one.
+    class CartesianHeart : public ModelScript {
+        Coordinates xy;
+        FloatNum step;
+
+    public:
+        CartesianHeart(const Options& options, const CompiledModel& model, const Coordinates& coordinates)
+            : ModelScript(options, model), xy(coordinates), step(options.step()) {}
+        /// Constructor for cloning \a other
+        // NOLINTNEXTLINE(modernize-use-equals-default)
+        CartesianHeart(CartesianHeart& other) : ModelScript(other), xy(other.xy), step(other.step) {}
+        Gecode::Space*
+        copy() override {
+            return new CartesianHeart(*this);
+        }
+        void
+        constrain(const Gecode::Space& best0) override {
+            ModelScript::constrain(best0);
+            const CartesianHeart& best = down_cast<const CartesianHeart&>(best0);
+            rel(*this, (var(xy.x) >= (best.var(xy.x).max() + step)) || (var(xy.y) >= (best.var(xy.y).max() + step)) ||
+                           (var(xy.y) <= (best.var(xy.y).min() - step)));
+        }
+    };
+} // namespace
+
 int
 main(int argc, char* argv[]) {
-    Options opt("CartesianHeart");
+    ModelOptions opt("CartesianHeart");
     opt.solutions(0);
     opt.step(0.01);
     opt.parse_strict(argc, argv);
-    Script::run<CartesianHeart, BAB, Options>(opt);
+    if ((opt.threads() != 1.0) || (opt.assets() > 0)) {
+        // The diversity cut in constrain is not an objective order, so no
+        // compare can rank solutions for parallel or portfolio search.
+        std::cerr << "CartesianHeart: only sequential BAB is supported "
+                  << "(use -threads 1 and -assets 0)" << '\n';
+        return EXIT_FAILURE;
+    }
+    Coordinates xy;
+    Model model = cartesian_heart(opt, xy);
+    // Without an objective, run_model would choose DFS, which never constrains.
+    ModelScript::run<CartesianHeart, BAB>(opt, std::move(model), xy);
     return 0;
 }
 
