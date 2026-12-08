@@ -464,7 +464,10 @@ namespace Gecode::Search::Par {
         release(C_RESET);
         // Wait for reset cycle started
         e_reset_ack_start.wait();
-        ng = &worker(0)->nogoods();
+        // A better solution still in the queue has already constrained the
+        // workers. No-goods from their paths are not valid under the weaker
+        // solution returned by next(), so report none.
+        ng = solutions.empty() ? &worker(0)->nogoods() : &NoGoods::eng;
         // Block workers again to ensure invariant
         block();
         // Release reset lock

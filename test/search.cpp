@@ -3802,6 +3802,56 @@ namespace Test::Search {
 
     RBSIncompleteDefault rbs_incomplete_default;
 
+    /// Restarts after a solution must not lose a better queued solution
+    class RBSParallelNogoods : public Base {
+        class Optimization : public IntMaximizeSpace {
+        public:
+            IntVarArray x;
+            IntVar objective;
+            explicit Optimization(unsigned int seed) : x(*this, 2, 0, 6), objective(*this, 3, 21) {
+                rel(*this, x[0] + x[1] >= 5);
+                rel(*this, objective == 2 * x[0] + x[1] + 3);
+                branch(*this, x, INT_VAR_RND(Rnd(seed)), INT_VAL_RND(Rnd(seed + 1U)));
+            }
+            Optimization(Optimization& other) : IntMaximizeSpace(other) {
+                x.update(*this, other.x);
+                objective.update(*this, other.objective);
+            }
+            Space*
+            copy() override {
+                return new Optimization(*this);
+            }
+            IntVar
+            cost() const override {
+                return objective;
+            }
+        };
+
+    public:
+        RBSParallelNogoods() : Base("Search::RBS::BAB::ParallelNogoods") {}
+        bool
+        run() override {
+            // The default hub posts no-goods and restarts after each solution
+            for (unsigned int i = 0U; i < 32U; i++) {
+                Optimization root(_rand.next());
+                Gecode::Search::Options options;
+                options.threads = 2.0;
+                options.nogoods_limit = 32U;
+                options.cutoff = Gecode::Search::Cutoff::luby(1U);
+                Gecode::RBS<Optimization, Gecode::BAB> search(&root, options);
+                int objective = -1;
+                while (std::unique_ptr<Optimization> solution{search.next()}) {
+                    if (solution->objective.val() <= objective)
+                        return false;
+                    objective = solution->objective.val();
+                }
+                if ((objective != 21) || (search.end_reason() != EndReason::Exhausted))
+                    return false;
+            }
+            return true;
+        }
+    } rbs_parallel_nogoods;
+
     /// %Test for portfolio-based search
     template <class Model, template <class> class Engine>
     class PBS : public Test {
