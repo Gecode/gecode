@@ -64,6 +64,8 @@ namespace Gecode::Search {
     Incomparable::Incomparable(const char* l)
         : Exception(l, "Incomparable objectives are not supported by best solution search") {}
 
+    WrongSpaceType::WrongSpaceType(const char* l) : Exception(l, "Space has the wrong type for the search engine") {}
+
 } // namespace Gecode::Search
 
 // STATISTICS: search-other

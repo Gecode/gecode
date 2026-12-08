@@ -91,6 +91,12 @@ namespace Gecode::Search {
         /// Initialize with location \a l
         Incomparable(const char* l);
     };
+    /// %Exception: Builder applied to a space of a type it cannot search
+    class GECODE_SEARCH_EXPORT WrongSpaceType : public Exception {
+    public:
+        /// Initialize with location \a l
+        WrongSpaceType(const char* l);
+    };
 #ifdef GECODE_HAS_EXPERIMENTAL
     /// %Exception: Missing guidance for heuristic search
     class GECODE_SEARCH_EXPORT UninitializedGuidance : public Exception {

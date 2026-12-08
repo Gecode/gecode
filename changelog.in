@@ -493,6 +493,14 @@ Module: search
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+A search engine builder applied to a space of another type, for example
+through PBS, now throws Search::WrongSpaceType instead of crashing.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 End a portfolio as soon as a non-partial asset exhausts its search space
 instead of waiting for the remaining assets to stop.
 
