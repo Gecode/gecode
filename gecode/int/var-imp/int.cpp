@@ -175,10 +175,7 @@ namespace Gecode::Int {
 
     ModEvent
     IntVarImp::eq_full(Space& home, int m) {
-        dom.min(m);
-        dom.max(m);
         if (!range()) {
-            bool failed = false;
             RangeList* p = nullptr;
             RangeList* c = fst();
             while (m > c->max()) {
@@ -187,8 +184,17 @@ namespace Gecode::Int {
                 p = c;
                 c = n;
             }
-            if (m < c->min())
-                failed = true;
+            if (m < c->min()) {
+                // m lies in a hole: restore the links fixed so far and keep the domain
+                RangeList* q = nullptr;
+                for (RangeList* r = fst(); r != c;) {
+                    RangeList* n = r->next(nullptr);
+                    r->set_prev_next(q, n);
+                    q = r;
+                    r = n;
+                }
+                return fail(home);
+            }
             while (c != nullptr) {
                 RangeList* n = c->next(p);
                 c->fix(n);
@@ -199,9 +205,9 @@ namespace Gecode::Int {
             fst()->dispose(home, p);
             fst(nullptr);
             holes = 0;
-            if (failed)
-                return fail(home);
         }
+        dom.min(m);
+        dom.max(m);
         IntDelta d;
         return notify(home, ME_INT_VAL, d);
     }

@@ -621,6 +621,15 @@ no-goods.
 
 [ENTRY]
 Module: int
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Integer variable tells now check whether an update would empty the domain
+before changing it; if so, the tell returns a failed modification event and
+leaves the domain unchanged.
+
+[ENTRY]
+Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
