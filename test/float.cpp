@@ -653,7 +653,7 @@ namespace Test::Float {
                     CHECK_TEST(subsumed(*s), "No subsumption");
                     delete s;
                 }
-                if (pmi()) {
+                if (rimp()) {
                     START_TEST("Assignment reified (rewrite after post, <=)");
                     TestSpace* s = new TestSpace(arity, dom, step, this, RM_RIMP);
                     s->post();
@@ -683,7 +683,7 @@ namespace Test::Float {
                     CHECK_TEST(subsumed(*s), "No subsumption");
                     delete s;
                 }
-                if (pmi()) {
+                if (rimp()) {
                     START_TEST("Assignment reified (immediate rewrite, <=)");
                     TestSpace* s = new TestSpace(arity, dom, step, this, RM_RIMP);
                     s->rel(sol == MT_TRUE);
@@ -723,7 +723,7 @@ namespace Test::Float {
                     }
                     delete s;
                 }
-                if (pmi()) {
+                if (rimp()) {
                     START_TEST("Assignment reified (before posting, <=)");
                     TestSpace* s = new TestSpace(arity, dom, step, this, RM_RIMP);
                     s->assign(a, sol, false, _rand);
@@ -769,7 +769,7 @@ namespace Test::Float {
                     }
                     delete s;
                 }
-                if (pmi()) {
+                if (rimp()) {
                     START_TEST("Assignment reified (after posting, <=)");
                     TestSpace* s = new TestSpace(arity, dom, step, this, RM_RIMP);
                     s->post();
@@ -826,7 +826,7 @@ namespace Test::Float {
                     }
                     delete s;
                 }
-                if (pmi()) {
+                if (rimp()) {
                     START_TEST("Prune reified, <=");
                     TestSpace* s = new TestSpace(arity, dom, step, this, RM_RIMP);
                     s->post();

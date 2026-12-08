@@ -224,13 +224,13 @@ namespace Test::Float::Linear {
             using namespace Gecode;
             FloatVarArgs x;
             FloatValArgs a;
-            EmptyFixture eq, lq, reified, pmi;
+            EmptyFixture eq, lq, reified, rimp;
             linear(eq, x, FRT_EQ, 0);
             linear(lq, a, x, FRT_LQ, -1);
             linear(reified, x, FRT_EQ, 1, Reify(reified.b));
-            linear(pmi, a, x, FRT_GQ, 0, Reify(pmi.b, RM_RIMP));
+            linear(rimp, a, x, FRT_GQ, 0, Reify(rimp.b, RM_RIMP));
             return (eq.status() == SS_SOLVED) && (lq.status() == SS_FAILED) && reified.is_solved_with_b(0) &&
-                   pmi.is_solved_with_b(1);
+                   rimp.is_solved_with_b(1);
         }
     };
     Empty empty;

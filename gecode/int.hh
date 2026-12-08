@@ -1200,7 +1200,7 @@ namespace Gecode {
      * \brief Use reverse implication for reification
      * \ingroup TaskModelInt
      */
-    Reify pmi(BoolVar x);
+    Reify rimp(BoolVar x);
 
 } // namespace Gecode
 
