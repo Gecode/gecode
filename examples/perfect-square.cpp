@@ -32,9 +32,7 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
@@ -118,123 +116,81 @@ const unsigned int n_specs = sizeof(specs) / sizeof(int*);
 //@}
 
 /**
+ * \file
  * \brief %Example: Packing squares into a rectangle
  *
  * See problem 9 at http://www.csplib.org/.
  *
  * \ingroup Example
  */
-class PerfectSquare : public Script {
-protected:
-    /// Array of x-coordinates of squares
-    IntVarArray x;
-    /// Array of y-coordinates of squares
-    IntVarArray y;
 
-public:
-    /// Propagation to use for model
-    enum {
-        PROP_REIFIED,    ///< Use reified constraints
-        PROP_CUMULATIVES ///< Use cumulatives constraint
-    };
-    /// Actual model
-    PerfectSquare(const SizeOptions& opt)
-        : Script(opt), x(*this, specs[opt.size()][0], 0, specs[opt.size()][1] - 1),
-          y(*this, specs[opt.size()][0], 0, specs[opt.size()][1] - 1) {
+enum { PROP_REIFIED, PROP_CUMULATIVES };
 
-        const int* s = specs[opt.size()];
-        int n = *s++;
-        int w = *s++;
+static Model
+perfect_square_model(const ModelSizeOptions& opt) {
+    const int* s = specs[opt.size()];
+    const int n = *s++;
+    const int w = *s++;
 
-        // Restrict position according to square size
-        for (int i = 0; i < n; i++) {
-            rel(*this, x[i], IRT_LQ, w - s[i]);
-            rel(*this, y[i], IRT_LQ, w - s[i]);
-        }
+    Model model;
+    auto x = model.int_vars(n, 0, w - 1);
+    auto y = model.int_vars(n, 0, w - 1);
+    IntArgs sizes(n, s);
 
-        IntArgs sa(n, s);
+    for (int i = 0; i < n; i++) {
+        rel(model, x[i] <= w - sizes[i]);
+        rel(model, y[i] <= w - sizes[i]);
+    }
 
-        // Squares do not overlap
-        no_overlap(*this, x, sa, y, sa);
+    no_overlap(model, x, sizes, y, sizes);
 
-        /*
-         * Capacity constraints
-         *
-         */
-        switch (opt.propagation()) {
-        case PROP_REIFIED: {
-            for (int cx = 0; cx < w; cx++) {
-                BoolVarArgs bx(*this, n, 0, 1);
-                for (int i = 0; i < n; i++)
-                    dom(*this, x[i], cx - s[i] + 1, cx, bx[i]);
-                linear(*this, sa, bx, IRT_EQ, w);
-            }
-            for (int cy = 0; cy < w; cy++) {
-                BoolVarArgs by(*this, n, 0, 1);
-                for (int i = 0; i < n; i++)
-                    dom(*this, y[i], cy - s[i] + 1, cy, by[i]);
-                linear(*this, sa, by, IRT_EQ, w);
-            }
-        } break;
-        case PROP_CUMULATIVES: {
-            IntArgs m(n), dh(n);
+    switch (opt.propagation()) {
+    case PROP_REIFIED:
+        for (int coordinate = 0; coordinate < w; coordinate++) {
+            auto bx = model.bool_auxs(n);
+            auto by = model.bool_auxs(n);
             for (int i = 0; i < n; i++) {
-                m[i] = 0;
-                dh[i] = s[i];
+                dom(model, x[i], IntSet(coordinate - sizes[i] + 1, coordinate), eqv(bx[i]));
+                dom(model, y[i], IntSet(coordinate - sizes[i] + 1, coordinate), eqv(by[i]));
             }
-            IntArgs limit({w});
-            {
-                // x-direction
-                IntVarArgs e(n);
-                for (int i = 0; i < n; i++)
-                    e[i] = expr(*this, x[i] + dh[i]);
-                cumulatives(*this, m, x, dh, e, dh, limit, true);
-                cumulatives(*this, m, x, dh, e, dh, limit, false);
-            }
-            {
-                // y-direction
-                IntVarArgs e(n);
-                for (int i = 0; i < n; i++)
-                    e[i] = expr(*this, y[i] + dh[i]);
-                cumulatives(*this, m, y, dh, e, dh, limit, true);
-                cumulatives(*this, m, y, dh, e, dh, limit, false);
-            }
-        } break;
-        default:
-            GECODE_NEVER;
+            linear(model, sizes, bx, IRT_EQ, w);
+            linear(model, sizes, by, IRT_EQ, w);
         }
-
-        branch(*this, x, INT_VAR_MIN_MIN(), INT_VAL_MIN());
-        branch(*this, y, INT_VAR_MIN_MIN(), INT_VAL_MIN());
+        break;
+    case PROP_CUMULATIVES: {
+        const IntArgs machines = IntArgs::create(n, 0, 0);
+        const IntArgs capacities({w});
+        for (bool at_most : {true, false}) {
+            cumulatives(model, machines, x, sizes, sizes, capacities, at_most);
+            cumulatives(model, machines, y, sizes, sizes, capacities, at_most);
+        }
+        break;
+    }
+    default:
+        GECODE_NEVER;
     }
 
-    /// Constructor for cloning \a s
-    PerfectSquare(PerfectSquare& s) : Script(s) {
-        x.update(*this, s.x);
-        y.update(*this, s.y);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new PerfectSquare(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t";
-        for (int i = 0; i < x.size(); i++)
-            os << "(" << x[i] << "," << y[i] << ") ";
-        os << '\n';
-    }
-};
+    branch(model, x, INT_VAR_MIN_MIN(), INT_VAL_MIN());
+    branch(model, y, INT_VAR_MIN_MIN(), INT_VAL_MIN());
 
-/** \brief Main-function */
+    output_text(model, "\t");
+    for (int i = 0; i < n; i++) {
+        output_text(model, "(");
+        output(model, x[i]);
+        output_text(model, ",");
+        output(model, y[i]);
+        output_text(model, ") ");
+    }
+    output_text(model, "\n");
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("PerfectSquare");
-    opt.propagation(PerfectSquare::PROP_REIFIED);
-    opt.propagation(PerfectSquare::PROP_REIFIED, "reified");
-    opt.propagation(PerfectSquare::PROP_CUMULATIVES, "cumulatives");
+    ModelSizeOptions opt("PerfectSquare");
+    opt.propagation(PROP_REIFIED);
+    opt.propagation(PROP_REIFIED, "reified");
+    opt.propagation(PROP_CUMULATIVES, "cumulatives");
     opt.a_d(5);
     opt.c_d(20);
     opt.parse(argc, argv);
@@ -242,7 +198,8 @@ main(int argc, char* argv[]) {
         std::cerr << "Error: size must be between 0 and " << n_specs - 1 << '\n';
         return 1;
     }
-    Script::run<PerfectSquare, DFS, SizeOptions>(opt);
+    Model model = perfect_square_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

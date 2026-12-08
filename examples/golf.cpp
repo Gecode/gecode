@@ -10,8 +10,7 @@
  *     Mikael Lagerkivst, 2017
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -31,48 +30,49 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/set.hh>
+#include <gecode/model/driver.hh>
+
+#include <string>
 
 using namespace Gecode;
 
-/// \brief %Options for %Golf example
-class GolfOptions : public Options {
+class GolfOptions : public ModelOptions {
 protected:
-    Driver::IntOption _w; //< Number of weeks
-    Driver::IntOption _g; //< Number of groups
-    Driver::IntOption _s; //< Number of players per group
+    Driver::IntOption _w;
+    Driver::IntOption _g;
+    Driver::IntOption _s;
+
 public:
-    /// Constructor
     GolfOptions()
-        : Options("Golf"), _w("w", "number of weeks", 9), _g("g", "number of groups", 8),
+        : ModelOptions("Golf"), _w("w", "number of weeks", 9), _g("g", "number of groups", 8),
           _s("s", "number of players per group", 4) {
         add(_w);
         add(_g);
         add(_s);
     }
-    /// Return number of weeks
     int
     w() const {
         return _w.value();
     }
-    /// Return number of groups
     int
     g() const {
         return _g.value();
     }
-    /// Return number of players per group
     int
     s() const {
         return _s.value();
     }
 };
 
+namespace {
+    enum { MODEL_PLAIN, MODEL_SYMMETRY };
+    enum { PROP_SET, PROP_INT, PROP_MIXED };
+} // namespace
+
 /**
+ * \file
  * \brief %Example: %Golf tournament
  *
  * Schedule a golf tournament. This is problem 010 from csplib.
@@ -81,167 +81,103 @@ public:
  * as a case study.
  *
  * \ingroup Example
- *
  */
-class Golf : public Script {
-public:
-    /// Model variants
-    enum {
-        MODEL_PLAIN,   ///< A simple model
-        MODEL_SYMMETRY ///< Model with symmetry breaking
-    };
-    /// Propagation
-    enum {
-        PROP_SET,   ///< Propagation of pair play amount using set variables
-        PROP_INT,   ///< Propagation of pair play amount using int variables and distinct
-        PROP_MIXED, ///< Propagation of pair play amount using both set and int variables
-    };
-    int g; ///< Number of groups in a week
-    int s; ///< Number of players in a group
-    int w; ///< Number of weeks
+static Model
+golf(const GolfOptions& opt) {
+    const int g = opt.g(), s = opt.s(), w = opt.w(), player_count = g * s;
+    Model model;
+    auto groups = model.set_vars(g * w, IntSet::empty, IntSet(0, player_count - 1), s, s);
+    auto schedule = model.matrix(groups, g, w);
 
-    /// The sets representing the groups
-    SetVarArray groups;
+    // Groups in one week must be disjoint
+    auto all_players = model.set_aux(IntSet(0, player_count - 1), IntSet(0, player_count - 1));
+    for (int week = 0; week < w; week++)
+        rel(model, set_disjoint_union(schedule.row(week)) == all_players);
 
-    /// Actual model
-    Golf(const GolfOptions& opt)
-        : Script(opt), g(opt.g()), s(opt.s()), w(opt.w()),
-          groups(*this, g * w, IntSet::empty, 0, g * s - 1, static_cast<unsigned int>(s),
-                 static_cast<unsigned int>(s)) {
-        Matrix<SetVarArray> schedule(groups, g, w);
+    if (opt.propagation() == PROP_SET || opt.propagation() == PROP_MIXED)
+        for (std::size_t i = 0; i + 1 < groups.size(); i++)
+            for (std::size_t j = i + 1; j < groups.size(); j++)
+                rel(model, cardinality(groups[i] & groups[j]) <= 1);
 
-        // Groups in one week must be disjoint
-        SetVar all_players(*this, 0, g * s - 1, 0, g * s - 1);
-        for (int i = 0; i < w; i++)
-            rel(*this, set_disjoint_union(schedule.row(i)) == all_players);
-
-        // No two golfers play in the same group more than once
-        if (opt.propagation() == PROP_SET || opt.propagation() == PROP_MIXED) {
-            // Cardinality of intersection between two groups is at most one
-            for (int i = 0; i < groups.size() - 1; i++)
-                for (int j = i + 1; j < groups.size(); j++)
-                    rel(*this, cardinality(groups[i] & groups[j]) <= 1);
-        }
-        if (opt.propagation() == PROP_INT || opt.propagation() == PROP_MIXED) {
-            // Set up table mapping from pairs (p1,p2) (where p1<p2) of players to
-            // unique integer identifiers
-            int player_count = g * s;
-            TupleSet ts(3);
-            int pair_count = 0;
-            for (int p1 = 0; p1 < player_count - 1; p1++)
-                for (int p2 = p1 + 1; p2 < player_count; p2++)
-                    ts.add({p1, p2, pair_count++});
-            ts.finalize(EPK_AUTO);
-
-            // Collect pairs of golfers into pairs
-            IntVarArgs pairs;
-            for (int i = 0; i < groups.size() - 1; i++) {
-                // Channel sorted will ensure that for i<j, group[i]<group[j],
-                // ensuring that the tuple set has a valid mapping.
-                IntVarArgs group(*this, s, 0, player_count - 1);
-                channel_sorted(*this, group, groups[i]);
-                // Collect all pairs in current group
-                for (int p1 = 0; p1 < group.size() - 1; ++p1) {
-                    for (int p2 = p1 + 1; p2 < group.size(); ++p2) {
-                        IntVar pair(*this, 0, pair_count);
-
-                        IntVarArgs args;
-                        args << group[p1] << group[p2] << pair;
-                        extensional(*this, args, ts);
-
-                        pairs << pair;
-                    }
+    if (opt.propagation() == PROP_INT || opt.propagation() == PROP_MIXED) {
+        TupleSet tuples(3);
+        int pair_count = 0;
+        for (int p1 = 0; p1 < player_count - 1; p1++)
+            for (int p2 = p1 + 1; p2 < player_count; p2++)
+                tuples.add({p1, p2, pair_count++});
+        tuples.finalize(EPK_AUTO);
+        Model::IntExprArgs pairs;
+        for (std::size_t i = 0; i + 1 < groups.size(); i++) {
+            auto members = model.int_auxs(s, 0, player_count - 1);
+            channel_sorted(model, members, groups[i]);
+            for (int p1 = 0; p1 < s - 1; p1++)
+                for (int p2 = p1 + 1; p2 < s; p2++) {
+                    auto pair = model.int_aux(0, pair_count);
+                    extensional(model, {members[p1], members[p2], pair}, tuples);
+                    pairs << pair;
                 }
-            }
-
-            // All pairs of golfers (using the unique identifiers) must be different
-            distinct(*this, pairs, opt.ipl());
         }
+        distinct(model, pairs, opt.ipl());
+    }
 
-        if (opt.model() == MODEL_SYMMETRY) {
-
-            /*
-             * Redundant constraints and static symmetry breaking from
-             * "Solving Kirkman's Schoolgirl Problem in a Few Seconds"
-             * Nicolas Barnier, Pascal Brisset, Constraints, 10, 7-21, 2005
-             *
-             */
-
-            // Redundant constraint:
-            // in each week, one player plays in only one group
-            for (int j = 0; j < w; j++) {
-                for (int p = 0; p < g * s; p++) {
-                    BoolVarArgs b(g);
-                    for (int i = 0; i < g; i++)
-                        b[i] = expr(*this, (singleton(p) <= schedule(i, j)));
-                    linear(*this, b, IRT_EQ, 1);
-                }
-            }
-
-            // Symmetry breaking: order groups
-            for (int j = 0; j < w; j++) {
-                IntVarArgs m(g);
+    if (opt.model() == MODEL_SYMMETRY) {
+        // In each week, one player plays in only one group
+        for (int week = 0; week < w; week++)
+            for (int player = 0; player < player_count; player++) {
+                Model::BoolExprArgs present(g);
                 for (int i = 0; i < g; i++)
-                    m[i] = expr(*this, min(schedule(i, j)));
-                rel(*this, m, IRT_LT);
+                    present[i] = expr(model, singleton(player) <= schedule(i, week));
+                linear(model, present, IRT_EQ, 1);
             }
 
-            // Symmetry breaking: order weeks
-            // minElem(group(w,0)\{0}) < minElem(group(w+1,0)\{0})
-            {
-                IntVarArgs m(w);
-                for (int i = 0; i < w; i++)
-                    m[i] = expr(*this, min(schedule(0, i) - IntSet(0, 0)));
-                rel(*this, m, IRT_LT);
-            }
-
-            // Symmetry breaking: value symmetry of player numbers
-            precede(*this, groups, IntArgs::create(groups.size(), 0));
+        // Order the groups of each week
+        for (int week = 0; week < w; week++) {
+            Model::IntExprArgs minima(g);
+            for (int i = 0; i < g; i++)
+                minima[i] = expr(model, min(schedule(i, week)));
+            rel(model, minima, IRT_LT);
         }
 
-        branch(*this, groups, SET_VAR_MIN_MIN(), SET_VAL_MIN_INC());
+        // Order the weeks by their first group without player 0
+        Model::IntExprArgs week_minima(w);
+        for (int week = 0; week < w; week++)
+            week_minima[week] = expr(model, min(schedule(0, week) - IntSet(0, 0)));
+        rel(model, week_minima, IRT_LT);
+
+        precede(model, groups, IntArgs::create(g * w, 0));
     }
 
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "Tournament plan" << '\n';
-        Matrix<SetVarArray> schedule(groups, g, w);
-        for (int j = 0; j < w; j++) {
-            os << "Week " << j << ": " << '\n' << "    ";
-            os << schedule.row(j) << '\n';
+    branch(model, groups, SET_VAR_MIN_MIN(), SET_VAL_MIN_INC());
+    output_text(model, "Tournament plan\n");
+    for (int week = 0; week < w; week++) {
+        output_text(model, "Week " + std::to_string(week) + ": \n    {");
+        for (int i = 0; i < g; i++) {
+            if (i)
+                output_text(model, ", ");
+            output(model, groups[week * g + i]);
         }
+        output_text(model, "}\n");
     }
+    return model;
+}
 
-    /// Constructor for copying \a s
-    Golf(Golf& s) : Script(s), g(s.g), s(s.s), w(s.w) {
-        groups.update(*this, s.groups);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Golf(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates Golf
- */
 int
 main(int argc, char* argv[]) {
     GolfOptions opt;
-    opt.model(Golf::MODEL_PLAIN);
-    opt.model(Golf::MODEL_PLAIN, "none", "no symmetry breaking");
-    opt.model(Golf::MODEL_SYMMETRY, "symmetry", "static symmetry breaking");
-    opt.propagation(Golf::PROP_SET);
-    opt.propagation(Golf::PROP_SET, "set", "Use set intersection cardinality for pair play constraints");
-    opt.propagation(Golf::PROP_INT, "int", "Use integer distinct for pair play constraints");
-    opt.propagation(Golf::PROP_MIXED, "mixed",
+    opt.model(MODEL_PLAIN);
+    opt.model(MODEL_PLAIN, "none", "no symmetry breaking");
+    opt.model(MODEL_SYMMETRY, "symmetry", "static symmetry breaking");
+    opt.propagation(PROP_SET);
+    opt.propagation(PROP_SET, "set", "Use set intersection cardinality for pair play constraints");
+    opt.propagation(PROP_INT, "int", "Use integer distinct for pair play constraints");
+    opt.propagation(PROP_MIXED, "mixed",
                     "Use set intersection cardinality and integer distinct for pair play constraints");
     opt.ipl(IPL_DOM);
     opt.solutions(1);
     opt.parse_strict(argc, argv);
-    Script::run<Golf, DFS, GolfOptions>(opt);
+
+    Model model = golf(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
