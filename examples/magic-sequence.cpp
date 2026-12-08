@@ -32,13 +32,17 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <algorithm>
+#include <vector>
 
 using namespace Gecode;
 
+enum { PROP_COUNT, PROP_GCC };
+
 /**
+ * \file
  * \brief %Example: Magic sequence
  *
  * Find a magic sequence of length \f$n\f$. A magic sequence of
@@ -53,73 +57,52 @@ using namespace Gecode;
  * as a case study.
  *
  * \ingroup Example
- *
  */
-class MagicSequence : public Script {
-private:
-    /// Length of sequence
-    const int n;
-    /// Sequence
-    IntVarArray s;
+static Model
+magic_sequence_model(const ModelSizeOptions& opt) {
+    const int n = opt.size();
+    Model model;
+    auto s = model.int_vars(n, 0, n - 1);
 
-public:
-    /// Propagation to use for model
-    enum {
-        PROP_COUNT, ///< Use count constraints
-        PROP_GCC    ///< Use single global cardinality constraint
-    };
-    /// The actual model
-    MagicSequence(const SizeOptions& opt) : Script(opt), n(opt.size()), s(*this, n, 0, n - 1) {
-        switch (opt.propagation()) {
-        case PROP_COUNT:
-            for (int i = n; i--;)
-                count(*this, s, i, IRT_EQ, s[i]);
-            linear(*this, s, IRT_EQ, n);
-            break;
-        case PROP_GCC:
-            count(*this, s, s, opt.ipl());
-            break;
-        }
-        linear(*this, IntArgs::create(n, -1, 1), s, IRT_EQ, 0);
-        branch(*this, s, INT_VAR_NONE(), INT_VAL_MAX());
+    switch (opt.propagation()) {
+    case PROP_COUNT:
+        for (int i = n; i--;)
+            count(model, s, i, IRT_EQ, s[i]);
+        linear(model, IntArgs::create(n, 1, 0), s, IRT_EQ, n);
+        break;
+    case PROP_GCC:
+        count(model, s, s, IntArgs::create(n, 0, 1), opt.ipl());
+        break;
     }
+    linear(model, IntArgs::create(n, -1, 1), s, IRT_EQ, 0);
+    branch(model, s, INT_VAR_NONE(), INT_VAL_MAX());
 
-    /// Constructor for cloning \a e
-    MagicSequence(MagicSequence& e) : Script(e), n(e.n) {
-        s.update(*this, e.s);
+    ModelOutputFormat format;
+    format.separator = ", ";
+    auto row = model.matrix(s, n, 1);
+    output_text(model, "\t");
+    for (int begin = 0; begin < n; begin += 20) {
+        const int end = std::min(begin + 20, n);
+        output(model, row.slice(begin, end, 0, 1), format);
+        output_text(model, end - begin == 20 ? ", \n\t" : ", ");
     }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new MagicSequence(*this);
-    }
-    /// Print sequence
-    void
-    print(std::ostream& os) const override {
-        os << "\t";
-        for (int i = 0; i < n; i++) {
-            os << s[i] << ", ";
-            if ((i + 1) % 20 == 0)
-                os << '\n' << "\t";
-        }
-        os << '\n';
-    }
-};
+    output_text(model, "\n");
+    return model;
+}
 
-/** \brief Main-function
- *  \relates MagicSequence
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("MagicSequence");
+    ModelSizeOptions opt("MagicSequence");
     opt.solutions(0);
     opt.iterations(4);
     opt.size(500);
-    opt.propagation(MagicSequence::PROP_COUNT);
-    opt.propagation(MagicSequence::PROP_COUNT, "count");
-    opt.propagation(MagicSequence::PROP_GCC, "gcc");
+    opt.propagation(PROP_COUNT);
+    opt.propagation(PROP_COUNT, "count");
+    opt.propagation(PROP_GCC, "gcc");
     opt.parse(argc, argv);
-    Script::run<MagicSequence, DFS, SizeOptions>(opt);
+
+    Model model = magic_sequence_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
