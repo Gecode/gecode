@@ -33,6 +33,9 @@
 #include <gecode/model.hh>
 
 #include "test/test.hh"
+#ifdef GECODE_HAS_FLOAT_VARS
+#include "test/float.hh"
+#endif
 
 #include <functional>
 #include <string>
@@ -51,7 +54,11 @@
  * only the public Model API.
  *
  * Set variables are enumerated over all subsets of a small universe, as in
- * the native set tests.
+ * the native set tests. Float variables follow the native float tests: each
+ * takes every box of a grid, from a grid value v to the next float above v.
+ * Boxes whose propagation and search over the other variables do not fail
+ * are the float solutions. A float
+ * predicate may leave a box undecided; the Model may accept or reject it.
  */
 namespace Test::Model::Semantic {
 
@@ -68,6 +75,18 @@ namespace Test::Model::Semantic {
     };
 
     /**
+     * Float variables, each taking the boxes that start at min, min + step,
+     * ... up to max. Steps that are powers of two keep the grid exact. With
+     * points, the floats take the grid values themselves, which decides ties
+     * that a box leaves open.
+     */
+    struct FloatShape {
+        int count = 0;
+        double min = 0, max = 0, step = 1;
+        bool points = false;
+    };
+
+    /**
      * \brief The variables of one registration
      *
      * Every integer has the domain [min,max] and every Boolean {0,1}. Holes
@@ -81,6 +100,7 @@ namespace Test::Model::Semantic {
         int bools;
         Reification reification = Reification::None;
         SetShape sets = {};
+        FloatShape floats = {};
     };
 
     /// One configuration a registration is posted in
@@ -117,6 +137,11 @@ namespace Test::Model::Semantic {
         /// Return the \a n sets from sets[\a first]
         Gecode::Model::SetExprArgs set_args(int first, int n) const;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::vector<Gecode::FloatRef> floats;
+        /// Return the \a n floats from floats[\a first]
+        Gecode::Model::FloatExprArgs float_args(int first, int n) const;
+#endif
     };
 
     /// The shape variables as variables of one Gecode space
@@ -136,6 +161,11 @@ namespace Test::Model::Semantic {
         /// Return the \a n sets from sets[\a first]
         Gecode::SetVarArgs set_args(int first, int n) const;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        Gecode::FloatVarArgs floats;
+        /// Return the \a n floats from floats[\a first]
+        Gecode::FloatVarArgs float_args(int first, int n) const;
+#endif
     };
 
     /// The values of the shape variables in one solution
@@ -146,6 +176,14 @@ namespace Test::Model::Semantic {
         int control = 0;
         /// The elements of each set, in increasing order
         std::vector<std::vector<int>> sets;
+        /// The lower end of the box of each float
+        std::vector<double> floats;
+        /// Whether each float is the point floats[i] rather than a box
+        bool float_points = false;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the box of float \a i
+        Gecode::FloatVal box(int i) const;
+#endif
     };
     /// Order assignments lexicographically by integers, Booleans and control
     bool operator<(const Assignment& a, const Assignment& b);
@@ -191,11 +229,21 @@ namespace Test::Model::Semantic {
      * applies the reification mode with the control.
      */
     using Predicate = std::function<bool(const Assignment&)>;
+#ifdef GECODE_HAS_FLOAT_VARS
+    /**
+     * Whether the float boxes of an assignment satisfy the unreified
+     * constraint, decided as the native float tests decide it: MT_MAYBE
+     * leaves the assignment undecided.
+     */
+    using BoxPredicate = std::function<::Test::Float::MaybeType(const Assignment&)>;
+#endif
 
     /// The reference solutions of one configuration
     struct Reference {
         /// The sorted, distinct solutions
         std::vector<Assignment> solutions;
+        /// The sorted assignments that the Model may accept or reject
+        std::vector<Assignment> undecided;
     };
 
     /// Return IPL_DEF, IPL_VAL, IPL_BND and IPL_DOM
@@ -284,17 +332,28 @@ namespace Test::Model::Semantic {
         bool probes_are_valid() const;
     };
 
+    /// Whether an assignment satisfies a predicate
+    enum class Truth {
+        False,    ///< It does not
+        True,     ///< It does
+        Undecided ///< The float boxes cannot tell
+    };
+
     /// A registration with a solution predicate and no propagation comparison
     class PredicateTest : public Test {
     public:
         PredicateTest(const std::string& name, Shape shape, ModelPost post, Predicate predicate,
                       std::vector<Gecode::IntPropLevel> levels = all_levels());
+#ifdef GECODE_HAS_FLOAT_VARS
+        PredicateTest(const std::string& name, Shape shape, ModelPost post, BoxPredicate predicate,
+                      std::vector<Gecode::IntPropLevel> levels = default_level());
+#endif
 
     protected:
         Reference expected_solutions(const Posting& posting) const override;
 
     private:
-        Predicate _predicate;
+        std::function<Truth(const Assignment&)> _predicate;
     };
 
 } // namespace Test::Model::Semantic

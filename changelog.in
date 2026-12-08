@@ -125,6 +125,17 @@ Add the set variable family to Model: set variables, expressions,
 constraints and branching, enabled when Gecode is built with set variables.
 
 [ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add the float variable family to Model: float variables, expressions,
+constraints, branching and float objectives, enabled when Gecode is built
+with float variables. A float objective accepts an absolute and a relative
+improvement step, and its cut excludes the incumbent as in
+FloatMinimizeSpace and FloatMaximizeSpace.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   major

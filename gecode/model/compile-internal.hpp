@@ -53,6 +53,8 @@ namespace Gecode::ModelDetail {
         PassOptionalCumulativesLegalization,
         PassPackingLegalization,
         PassArrayUpdateLegalization,
+        PassFloatPiecewiseLegalization,
+        PassFloatNeuralLegalization,
         PassExpressionLegalization,
         PassReificationLegalization,
         PassBool2IntToChannel,

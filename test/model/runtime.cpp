@@ -164,6 +164,11 @@ namespace Test::Model { namespace {
             rel(model, sets[0] == IntSet(1, 1));
             rel(model, sets[1] == IntSet(2, 4));
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto reals = model.float_vars(2, 0.0, 4.0);
+            rel(model, reals[0] == 1.0);
+            rel(model, reals[1] == 3.0);
+#endif
             restart_relax(model, values);
             const auto solution = model.compile(ModelCompileLevel::Direct).root();
             if (solution->status() != SS_SOLVED)
@@ -181,9 +186,16 @@ namespace Test::Model { namespace {
 #ifdef GECODE_HAS_SET_VARS
             const std::vector<IntSet> set_array = solution->values(sets);
             const std::vector<IntSet> set_list = solution->values({sets[1], sets[0], sets[1]});
-            return !(set_array.size() != 2U || set_array[0].min() != 1 || set_array[1].size() != 3U ||
-                     set_list.size() != 3U || set_list[0].min() != 2 || set_list[1].max() != 1 ||
-                     set_list[2].max() != 4);
+            if (set_array.size() != 2U || set_array[0].min() != 1 || set_array[1].size() != 3U ||
+                set_list.size() != 3U || set_list[0].min() != 2 || set_list[1].max() != 1 || set_list[2].max() != 4)
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const std::vector<FloatVal> real_array = solution->values(reals);
+            const std::vector<FloatVal> real_list = solution->values({reals[1], reals[1], reals[0]});
+            return real_array.size() == 2U && real_array[0] == FloatVal(1.0) && real_array[1] == FloatVal(3.0) &&
+                   real_list.size() == 3U && real_list[0] == FloatVal(3.0) && real_list[1] == FloatVal(3.0) &&
+                   real_list[2] == FloatVal(1.0);
 #else
             return true;
 #endif
@@ -240,6 +252,11 @@ namespace Test::Model { namespace {
             auto set_aux = source.set_aux(IntSet::empty, IntSet(1, 4));
             rel(source, set_aux, SRT_EQ, sets[0]);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto floats = source.float_vars(4, 0.0, 4.0);
+            auto float_aux = source.float_aux(0.0, 4.0);
+            rel(source, float_aux, FRT_EQ, floats[0]);
+#endif
             Gecode::Model child(source);
             if (!family(source, child, ints, source.matrix(ints, 2, 2), child.keep(int_aux), foreign.int_var(0, 0),
                         "integer") ||
@@ -249,6 +266,11 @@ namespace Test::Model { namespace {
 #ifdef GECODE_HAS_SET_VARS
             if (!family(source, child, sets, source.matrix(sets, 2, 2), child.keep(set_aux),
                         foreign.set_var(IntSet::empty, IntSet(1, 1)), "set"))
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!family(source, child, floats, source.matrix(floats, 2, 2), child.keep(float_aux),
+                        foreign.float_var(0.0, 1.0), "float"))
                 return false;
 #endif
             return true;
@@ -625,8 +647,17 @@ namespace Test::Model { namespace {
             SetRef set_variable = set_model.set_var(IntSet::empty, IntSet(0, 1));
             branch(set_model, std::vector<SetRef>{set_variable}, SET_VAR_NONE(), SET_VAL_MIN_INC());
             CompiledModel set_compiled = set_model.compile(ModelCompileLevel::Direct);
-            return throws<ModelInvalidArgument>([&] { (void)set_compiled.root(branch_plan({})); }) &&
-                   set_compiled.root()->status() != SS_FAILED;
+            if (!throws<ModelInvalidArgument>([&] { (void)set_compiled.root(branch_plan({})); }) ||
+                set_compiled.root()->status() == SS_FAILED)
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model float_model;
+            FloatRef float_variable = float_model.float_var(0.0, 1.0);
+            branch(float_model, std::vector<FloatRef>{float_variable}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            CompiledModel float_compiled = float_model.compile(ModelCompileLevel::Direct);
+            return throws<ModelInvalidArgument>([&] { (void)float_compiled.root(branch_plan({})); }) &&
+                   float_compiled.root()->status() != SS_FAILED;
 #else
             return true;
 #endif
@@ -718,12 +749,18 @@ namespace Test::Model { namespace {
 #ifdef GECODE_HAS_SET_VARS
             std::vector<IntSet> sets;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            std::vector<FloatVal> floats;
+#endif
             {
                 Gecode::Model source;
                 IntRef ancestral_int = source.int_var(7, 7);
                 BoolRef ancestral_bool = source.bool_var(1, 1);
 #ifdef GECODE_HAS_SET_VARS
                 SetRef ancestral_set = source.set_var(IntSet({1, 3}), IntSet({1, 3}));
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                FloatRef ancestral_float = source.float_var(1.25, 1.25);
 #endif
                 Gecode::Model model(source);
                 IntRef own_int = model.int_var(7, 7);
@@ -739,6 +776,13 @@ namespace Test::Model { namespace {
                 ModelDependencies set_group;
                 set_group.sets = {own_set, ancestral_set, own_set};
                 variable_group(model, "owned-sets", set_group);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                FloatRef own_float = model.float_var(1.25, 1.25);
+                rel(model, own_float, FRT_EQ, ancestral_float);
+                ModelDependencies float_group;
+                float_group.floats = {own_float, ancestral_float, own_float};
+                variable_group(model, "owned-floats", float_group);
 #endif
                 Gecode::Model foreign;
                 IntRef foreign_int = foreign.int_var(7, 7);
@@ -760,6 +804,12 @@ namespace Test::Model { namespace {
                 const std::vector<IntSet> grouped_sets =
                     solution->set_values(group(groups, "owned-sets", ModelVariableType::Set));
                 if (grouped_sets.size() != 2 || grouped_sets[0] != IntSet({1, 3}) || grouped_sets[1] != grouped_sets[0])
+                    return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                floats = solution->values({own_float, ancestral_float, own_float});
+                if (solution->float_values(group(groups, "owned-floats", ModelVariableType::Float)) !=
+                    std::vector<FloatVal>(2, FloatVal(1.25)))
                     return false;
 #endif
                 if (!throws<std::exception>([&] { solution->values({own_int, foreign_int}); },
@@ -784,6 +834,10 @@ namespace Test::Model { namespace {
             if (sets.size() != 3 || sets[0] != IntSet({1, 3}) || sets[1] != sets[0] || sets[2] != sets[0])
                 return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (floats != std::vector<FloatVal>(3, FloatVal(1.25)))
+                return false;
+#endif
 
             Gecode::Model partial;
             IntRef fixed_int = partial.int_var(2, 2);
@@ -799,6 +853,13 @@ namespace Test::Model { namespace {
             set_group.sets = {fixed_set, open_set};
             variable_group(partial, "partial-sets", set_group);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRef fixed_float = partial.float_var(2.0, 2.0);
+            FloatRef open_float = partial.float_var(0.0, 1.0);
+            ModelDependencies float_group;
+            float_group.floats = {fixed_float, open_float};
+            variable_group(partial, "partial-floats", float_group);
+#endif
             CompiledModel partial_compiled = partial.compile(ModelCompileLevel::Direct);
             std::unique_ptr<ModelSpace> partial_root = partial_compiled.root();
             const std::vector<ModelVariableGroup> partial_groups = partial_compiled.variable_groups();
@@ -813,11 +874,19 @@ namespace Test::Model { namespace {
                     "ModelSpace::bool_values: Boolean variable at selected position 1 is not assigned"))
                 return false;
 #ifdef GECODE_HAS_SET_VARS
-            return throws<std::exception>([&] { partial_root->values({fixed_set, open_set}); },
-                                          "ModelSpace::values: set variable at selected position 1 is not assigned");
-#else
-            return true;
+            if (!throws<std::exception>([&] { partial_root->values({fixed_set, open_set}); },
+                                        "ModelSpace::values: set variable at selected position 1 is not assigned"))
+                return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!throws<std::exception>(
+                    [&] {
+                        partial_root->float_values(group(partial_groups, "partial-floats", ModelVariableType::Float));
+                    },
+                    "ModelSpace::float_values: float variable at selected position 1 is not assigned"))
+                return false;
+#endif
+            return true;
         }
     } owned_values;
 
@@ -909,6 +978,147 @@ namespace Test::Model { namespace {
             return true;
         }
     } objective_constrain;
+#ifdef GECODE_HAS_FLOAT_VARS
+
+    /// Float BAB must rank candidates exactly as its cut admits them
+    class FloatObjectiveAgreement : public Test::Base {
+        static Gecode::Model
+        model(Sense sense, FloatRef& value) {
+            Gecode::Model result;
+            value = result.float_var(0.0, 4.0);
+            if (sense == Sense::Minimize)
+                minimize(result, value);
+            else
+                maximize(result, value);
+            return result;
+        }
+        /// Whether \a candidate survives the cut posted against \a incumbent
+        static bool
+        admitted(const ModelSpace& candidate, const ModelSpace& incumbent) {
+            std::unique_ptr<ModelSpace> cut(candidate.clone());
+            cut->constrain(incumbent);
+            return cut->status() != SS_FAILED;
+        }
+        /// Check agreement for candidates built by \a fixed, using \a step
+        template <class Fixed>
+        static bool
+        agrees(Sense sense, double step, const Fixed& fixed) {
+            const bool minimizing = sense == Sense::Minimize;
+            const FloatNum above = std::nextafter(1.0, 2.0);
+            // Incumbent: a tight interval between adjacent float values.
+            const auto incumbent = fixed(1.0, above);
+            // Same ranked bound, other endpoint: equivalent and not admitted.
+            const auto tie = minimizing ? fixed(above, above) : fixed(1.0, 1.0);
+            // Ranked bound improved by one ulp: better, admitted without a step.
+            const auto ulp_better = minimizing ? fixed(1.0, 1.0) : fixed(above, above);
+            if (tie->compare(*incumbent) != SpaceComparison::Equivalent || admitted(*tie, *incumbent) ||
+                ulp_better->compare(*incumbent) != SpaceComparison::Better ||
+                incumbent->compare(*ulp_better) != SpaceComparison::Worse ||
+                admitted(*ulp_better, *incumbent) != (step == 0.0))
+                return false;
+            for (double probe : {0.0, 0.25, 0.75, 1.0, 1.25, 1.75, 2.0}) {
+                const auto candidate = fixed(probe, probe);
+                const SpaceComparison relation = candidate->compare(*incumbent);
+                const double gain = minimizing ? above - probe : probe - 1.0;
+                const bool expected_admission = minimizing ? probe < above - step : probe > 1.0 + step;
+                if (admitted(*candidate, *incumbent) != expected_admission ||
+                    (expected_admission && relation != SpaceComparison::Better) ||
+                    (gain > 0.0) != (relation == SpaceComparison::Better))
+                    return false;
+            }
+            return true;
+        }
+
+    public:
+        FloatObjectiveAgreement() : Test::Base("Model::Runtime::Objective::FloatCompareAgreement") {}
+        bool
+        run() override {
+            for (Sense sense : {Sense::Minimize, Sense::Maximize}) {
+                FloatRef value;
+                const CompiledModel compiled = model(sense, value).compile();
+                if (!agrees(sense, 0.0, [&](FloatNum lo, FloatNum hi) {
+                        std::unique_ptr<ModelSpace> space = compiled.root();
+                        dom(*space, space->var(value), lo, hi);
+                        return space;
+                    }))
+                    return false;
+            }
+            return true;
+        }
+    } float_objective_agreement;
+
+    /// The float cut excludes the incumbent and rounds toward it
+    class FloatCutExcludesIncumbent : public Test::Base {
+        /// A model optimizing a float in [0,1] with \a step
+        static CompiledModel
+        model(Sense sense, FloatNum step, FloatRef& value) {
+            Gecode::Model result;
+            value = result.float_var(0.0, 1.0);
+            if (sense == Sense::Minimize)
+                minimize(result, value, step);
+            else
+                maximize(result, value, step);
+            return std::move(result).compile();
+        }
+        /// Whether a candidate in \a candidate survives the cut of an incumbent in \a incumbent
+        static bool
+        admits(Sense sense, FloatNum step, const FloatVal& incumbent, const FloatVal& candidate) {
+            FloatRef value;
+            const CompiledModel compiled = model(sense, step, value);
+            std::unique_ptr<ModelSpace> best = compiled.root();
+            dom(*best, best->var(value), incumbent.min(), incumbent.max());
+            if (best->status() == SS_FAILED || !best->var(value).assigned())
+                return false;
+            std::unique_ptr<ModelSpace> s = compiled.root();
+            dom(*s, s->var(value), candidate.min(), candidate.max());
+            if (s->status() == SS_FAILED)
+                return false;
+            s->constrain(*best);
+            return s->status() != SS_FAILED;
+        }
+        /// The bound of an unassigned objective cut by the incumbent 0.5
+        static bool
+        cut(Sense sense, FloatNum& bound) {
+            FloatRef value;
+            const CompiledModel compiled = model(sense, 0.0, value);
+            std::unique_ptr<ModelSpace> best = compiled.root();
+            rel(*best, best->var(value), FRT_EQ, 0.5);
+            if (best->status() == SS_FAILED)
+                return false;
+            std::unique_ptr<ModelSpace> s = compiled.root();
+            s->constrain(*best);
+            if (s->status() == SS_FAILED || s->var(value).assigned())
+                return false;
+            bound = sense == Sense::Minimize ? s->var(value).max() : s->var(value).min();
+            return true;
+        }
+
+    public:
+        FloatCutExcludesIncumbent() : Test::Base("Model::Runtime::Objective::FloatCutExcludesIncumbent") {}
+        bool
+        run() override {
+            FloatNum min_bound = 0.0;
+            FloatNum max_bound = 0.0;
+            if (!cut(Sense::Minimize, min_bound) || !cut(Sense::Maximize, max_bound) || min_bound >= 0.5 ||
+                max_bound <= 0.5)
+                return false;
+            // An assigned objective one ulp wide that ranks equal to the
+            // incumbent is no improvement.
+            const FloatVal half_ulp(0.5, std::nextafter(0.5, 1.0));
+            if (admits(Sense::Minimize, 0.0, half_ulp, half_ulp) || admits(Sense::Maximize, 0.0, half_ulp, half_ulp))
+                return false;
+            // Neither 1 - 0.1 nor 0.5 + 0.1 is a float. The float nearest to
+            // each on the improving side improves by more than the step and is
+            // admitted; its neighbour towards the incumbent is not.
+            const FloatVal below = FloatVal(1.0) - 0.1;
+            const FloatVal above = FloatVal(0.5) + 0.1;
+            return below.min() < below.max() && above.min() < above.max() &&
+                   admits(Sense::Minimize, 0.1, 1.0, below.min()) && !admits(Sense::Minimize, 0.1, 1.0, below.max()) &&
+                   admits(Sense::Maximize, 0.1, 0.5, above.max()) && !admits(Sense::Maximize, 0.1, 0.5, above.min());
+        }
+    } float_cut_excludes_incumbent;
+
+#endif
 
     class LexObjective : public Test::Base {
         /// The collection form that declares a lexicographic objective.
@@ -1017,6 +1227,11 @@ namespace Test::Model { namespace {
             minimize(model, std::vector<Gecode::Model::IntExpr>{x, x});
             if (!rejects<ModelInvalidArgument>(model, [&] { maximize(model, x); }))
                 return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRef floating = model.float_var(0, 1);
+            if (!rejects<ModelInvalidArgument>(model, [&] { minimize(model, floating); }))
+                return false;
+#endif
 
             auto lex = model.compile();
             auto candidate = lex.root();
@@ -1158,6 +1373,9 @@ namespace Test::Model { namespace {
             Expression,
             Lexicographic,
             Custom,
+#ifdef GECODE_HAS_FLOAT_VARS
+            Float,
+#endif
         };
 
         /// Declare an objective of \a kind over a new fixed variable of \a model.
@@ -1184,6 +1402,11 @@ namespace Test::Model { namespace {
                     });
                 break;
             }
+#ifdef GECODE_HAS_FLOAT_VARS
+            case Kind::Float:
+                minimize(model, model.float_var(1.0, 1.0));
+                break;
+#endif
             }
         }
 
@@ -1201,7 +1424,12 @@ namespace Test::Model { namespace {
         ObjectiveDeclarationOrigin() : Test::Base("Model::Runtime::Objective::DeclarationOrigin") {}
         bool
         run() override {
-            for (Kind kind : {Kind::Affine, Kind::Expression, Kind::Lexicographic, Kind::Custom}) {
+            for (Kind kind : {Kind::Affine, Kind::Expression, Kind::Lexicographic, Kind::Custom
+#ifdef GECODE_HAS_FLOAT_VARS
+                              ,
+                              Kind::Float
+#endif
+                 }) {
                 if (!ModelSupport::draws_no_origin([]() { return Gecode::Model(); },
                                                    [kind](Gecode::Model& model) { declare(model, kind); }))
                     return false;
@@ -1333,6 +1561,13 @@ namespace Test::Model { namespace {
             BoolRef b_undeclared = model.bool_var();
             ModelDependencies dependencies{Gecode::Model::IntExprArgs(x) << x_auxs, Gecode::Model::BoolExprArgs(b)
                                                                                         << b_auxs};
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto f = model.float_vars(n, 0, 1);
+            auto f_auxs = model.float_auxs(2, 0, 1);
+            const auto f_slice = model.matrix(f, n, 1).slice(1, n, 0, 1);
+            FloatRef f_undeclared = model.float_var(0, 1);
+            dependencies.floats = Gecode::Model::FloatExprArgs(f) << f_auxs;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             auto s = model.set_vars(n, IntSet::empty, IntSet(0, 3));
             auto s_auxs = model.set_auxs(2, IntSet::empty, IntSet(0, 3));
@@ -1349,6 +1584,12 @@ namespace Test::Model { namespace {
                          !rejects(context, x_undeclared) || !rejects(context, x_foreign) ||
                          !rejects(context, b_undeclared))
                          return;
+#ifdef GECODE_HAS_FLOAT_VARS
+                     if (!resolves(context, context.float_vars(), Gecode::Model::FloatExprArgs(f),
+                                   Gecode::Model::FloatExprArgs(f_auxs), Gecode::Model::FloatExprArgs(f_slice), 1) ||
+                         !rejects(context, f_undeclared))
+                         return;
+#endif
 #ifdef GECODE_HAS_SET_VARS
                      if (!resolves(context, context.set_vars(), Gecode::Model::SetExprArgs(s),
                                    Gecode::Model::SetExprArgs(s_auxs), Gecode::Model::SetExprArgs(s_slice), 1) ||
@@ -1727,6 +1968,9 @@ namespace Test::Model { namespace {
             Gecode::Model typed;
             ModelDependencies typed_dependencies;
             typed_dependencies.booleans = {typed.bool_aux(1, 1)};
+#ifdef GECODE_HAS_FLOAT_VARS
+            typed_dependencies.floats = {typed.float_aux(2.0, 2.0)};
+#endif
 #ifdef GECODE_HAS_SET_VARS
             typed_dependencies.sets = {typed.set_aux(IntSet(1, 1), IntSet(1, 1), 1, 1)};
 #endif
@@ -1734,6 +1978,10 @@ namespace Test::Model { namespace {
                              [](const ModelObjectiveReadContext& left, const ModelObjectiveReadContext& right) {
                                  if (!left.bool_var(0).assigned() || !right.bool_var(0).assigned())
                                      throw std::invalid_argument("Boolean dependency unavailable");
+#ifdef GECODE_HAS_FLOAT_VARS
+                                 if (!left.float_var(0).assigned() || !right.float_var(0).assigned())
+                                     throw std::invalid_argument("float dependency unavailable");
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                  if (!left.set_var(0).assigned() || !right.set_var(0).assigned())
                                      throw std::invalid_argument("set dependency unavailable");
