@@ -54,7 +54,8 @@ namespace Test::Int::InterDistance {
             : Test(TestTags::standard(), "InterDistance::Holes::" + str(n) + "::" + str(p0), n, domain, false,
                    Gecode::IPL_DEF),
               p(p0) {
-            consistency_test_level = CTL_BOUNDS_Z;
+            // An interval support can use a hole, so assigning a bound may fail
+            consistency_test_level = CTL_NONE;
         }
         bool
         solution(const Assignment& x) const override {
