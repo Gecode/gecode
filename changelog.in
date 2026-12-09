@@ -302,6 +302,16 @@ The DFS and BAB engines no longer leak a clone when an allocation fails while
 they record a choice.
 
 [ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Parallel DFS and BAB now terminate started workers and free all workers
+and their copies of the root space if launching a worker thread throws
+during construction. Previously, started workers kept waiting on the
+destroyed engine and none of the workers or root copies were freed.
+
+[ENTRY]
 Module: support
 What:   new
 Rank:   minor

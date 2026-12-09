@@ -43,7 +43,7 @@ namespace Gecode::Search::Par {
     template <class Tracer>
     forceinline DFS<Tracer>::Worker*
     DFS<Tracer>::worker(unsigned int i) const {
-        return _worker[i];
+        return down_cast<Worker*>(this->_worker[i]);
     }
 
     /*
@@ -58,19 +58,16 @@ namespace Gecode::Search::Par {
     DFS<Tracer>::DFS(Space* s, const Options& o)
         : Engine<Tracer>(o) {
         WrapTraceRecorder::engine(o.tracer, SearchTracer::EngineType::DFS, workers());
-        // Create workers
-        _worker = static_cast<Worker**>(heap.ralloc(workers() * sizeof(Worker*)));
         // The first worker gets the entire search tree
-        _worker[0] = new Worker(s, *this, 0U);
+        this->_worker[0] = new Worker(s, *this, 0U);
         // All other workers start with no work
         for (unsigned int i = 1; i < workers(); i++)
-            _worker[i] = new Worker(nullptr, *this, i);
-        this->scheduler_enable(_worker[0]->owns_work());
+            this->_worker[i] = new Worker(nullptr, *this, i);
+        this->scheduler_enable(worker(0)->owns_work());
         // Block all workers
         block();
         // Create and start threads
-        for (unsigned int i = 0U; i < workers(); i++)
-            Support::Thread::run(_worker[i]);
+        this->launch();
     }
 
     /*
@@ -370,7 +367,6 @@ namespace Gecode::Search::Par {
     template <class Tracer>
     DFS<Tracer>::~DFS() {
         terminate();
-        heap.rfree(_worker);
     }
 
 } // namespace Gecode::Search::Par

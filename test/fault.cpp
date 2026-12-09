@@ -1035,12 +1035,18 @@ namespace Test::Fault {
     /// Space with two solutions whose portfolio hub keeps its branchers
     class PortfolioSpace : public Space {
     public:
+        static int live;
         IntVar x;
         PortfolioSpace() : x(*this, 0, 1) {
             branch(*this, x, INT_VAL_MIN());
+            live++;
         }
         PortfolioSpace(PortfolioSpace& s) : Space(s) {
             x.update(*this, s.x);
+            live++;
+        }
+        ~PortfolioSpace() override {
+            live--;
         }
         Space*
         copy() override {
@@ -1049,6 +1055,40 @@ namespace Test::Fault {
         void
         hub(HubContext&) override {}
     };
+
+    int PortfolioSpace::live = 0;
+
+    /// A parallel DFS that cannot start all its workers stops the started ones
+    static bool
+    parallel_dfs_launch_failure() {
+        FaultScope scope;
+        PortfolioSpace root;
+        Search::Options o;
+        o.threads = 2;
+        // Start the thread that holds the wait mutex of parallel engines
+        delete dfs(&root, o);
+        // The first worker starts, the second does not
+        Support::FailPoint::fail_after(Phase::ThreadLaunch, 1);
+        try {
+            DFS<PortfolioSpace> e(&root, o);
+            return false;
+        } catch (const MemoryExhausted&) {
+            // Expected
+        }
+        // The started worker has terminated and deleted its copy of the root
+        return PortfolioSpace::live == 1;
+    }
+
+    class ParallelDFSLaunchFailure : public Base {
+    public:
+        ParallelDFSLaunchFailure() : Base("Fault::Search::ParallelDFSLaunchFailure") {}
+        bool
+        run() override {
+            return parallel_dfs_launch_failure();
+        }
+    };
+
+    ParallelDFSLaunchFailure parallel_dfs_launch_failure_test;
 
     /// A parallel portfolio reports an asset it cannot start and stays usable
     static bool

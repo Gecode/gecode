@@ -86,6 +86,8 @@ namespace Gecode::Search::Par {
             /// Terminator (engine)
             Support::Terminator* terminator() const override;
         };
+        /// Workers, created by the subclass and started by launch()
+        Worker** _worker;
         /// Search options
         Options _opt;
         /**
@@ -217,6 +219,8 @@ namespace Gecode::Search::Par {
         void wait_terminate();
         /// For engine to perform thread termination
         void terminate();
+        /// Start the workers; if one fails to start, stop the others and delete the rest
+        void launch();
         //@}
 
         /// \name Reset control
