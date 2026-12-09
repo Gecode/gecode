@@ -97,8 +97,6 @@ namespace Gecode::Search::Par {
             /// Whether this worker currently owns local search
             bool owns_work() const;
         };
-        /// Array of worker references
-        Worker** _worker;
 
     public:
         /// Provide access to worker \a i

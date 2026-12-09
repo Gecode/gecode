@@ -109,8 +109,6 @@ namespace Gecode::Search::Par {
             /// Destructor
             ~Worker() override;
         };
-        /// Array of worker references
-        Worker** _worker;
         /// Best solution so far
         Space* best;
         /// Failure raised while accepting a solution in a worker thread
