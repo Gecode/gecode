@@ -83,6 +83,10 @@ namespace Gecode::Search::Seq {
         unsigned int d;
         /// Whether entire search space has been exhausted
         bool exhausted;
+        /// Whether cur is solved and awaits its solution check
+        bool unchecked;
+        /// Tracer node id of cur while it awaits its solution check
+        unsigned int unchecked_nid = 0;
 
     public:
         /// Initialize

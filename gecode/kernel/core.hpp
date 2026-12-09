@@ -61,6 +61,13 @@ namespace Gecode {
         Incomparable ///< Neither objective dominates the other
     };
 
+    /// Result of checking whether a solved space is a solution
+    enum class SolutionCheck {
+        Accept, ///< The space is a solution
+        Reject, ///< The space is not a solution
+        Stopped ///< The check was stopped before it decided
+    };
+
     /// Optimization direction
     enum class Sense {
         Minimize, ///< Smaller objective values are better
@@ -1723,6 +1730,7 @@ namespace Gecode {
 
     namespace Search {
         class Statistics;
+        class Options;
         class MetaContextAccess;
     } // namespace Search
 
@@ -2426,6 +2434,20 @@ namespace Gecode {
          * \ingroup TaskModelScript
          */
         GECODE_KERNEL_EXPORT virtual SpaceComparison compare(const Space& other) const;
+        /**
+         * \brief Check whether a solved space is a solution
+         *
+         * Search engines call this before reporting a solved space. The check
+         * may assign more variables but must leave the space stable. It
+         * returns \c Stopped when \a options.stop stops it, and may add its
+         * work to \a stat.
+         *
+         * The default function returns SolutionCheck::Accept.
+         *
+         * \ingroup TaskModelScript
+         */
+        GECODE_KERNEL_EXPORT virtual SolutionCheck check_solution(Search::Statistics& stat,
+                                                                  const Search::Options& options);
         /**
          * \brief Hub hook for meta search engines
          *

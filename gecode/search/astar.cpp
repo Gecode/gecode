@@ -146,6 +146,19 @@ namespace Gecode::Search::Seq {
 
     Space*
     AStar::publish(std::unique_ptr<Space> s) {
+        // The check may assign variables, so the comparison follows it
+        if (best.space && better(guidance.sense, best.bound, guidance.bound(*s)))
+            return nullptr;
+        switch (check_solution(*s, opt)) {
+        case SolutionCheck::Accept:
+            break;
+        case SolutionCheck::Reject:
+            fail++;
+            return nullptr;
+        case SolutionCheck::Stopped:
+            unchecked = std::move(s);
+            return nullptr;
+        }
         // Delete exhausted branchers before cloning the solution
         (void)s->choice();
         if (!best.replaced_by(*s, "AStar::next"))
@@ -161,10 +174,16 @@ namespace Gecode::Search::Seq {
         start();
         while (true) {
             // An exhausted search is complete, even when a limit has been reached
-            if (!expansion && queue.empty())
+            if (!unchecked && !expansion && queue.empty())
                 return nullptr;
-            if (stop_seq(opt))
+            // A stopped solution check stops search
+            if (stopped() || stop_seq(opt))
                 return nullptr;
+            if (unchecked) {
+                if (Space* s = publish(std::move(unchecked)))
+                    return s;
+                continue;
+            }
             if (!expansion) {
                 Entry e = queue.pop();
                 std::unique_ptr<Space> s(e.space);
@@ -234,6 +253,7 @@ namespace Gecode::Search::Seq {
         expansion.reset();
         queue.clear();
         best.reset();
+        unchecked.reset();
         order = 0;
         revision = 0;
         depth = 0;

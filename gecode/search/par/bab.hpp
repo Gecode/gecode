@@ -61,6 +61,7 @@ namespace Gecode::Search::Par {
         d = 0;
         mark = 0;
         idle = false;
+        unchecked = false;
         // Reset the statistics first, so that a failed root is counted
         Search::Worker::reset();
         if (s == nullptr) {
@@ -161,6 +162,48 @@ namespace Gecode::Search::Par {
         solutions.push(s);
         if (bs)
             e_search.signal();
+    }
+
+    /*
+     * Worker: checking solutions
+     */
+    template <class Tracer>
+    forceinline void
+    BAB<Tracer>::Worker::check_solved(unsigned long long int run) {
+        // better() may have constrained cur after a stopped check
+        SolutionCheck sc =
+            (cur->status(*this) == SS_FAILED) ? SolutionCheck::Reject : check_solution(*cur, engine().opt());
+        if (sc == SolutionCheck::Stopped) {
+            // Keep cur for the next call of next(), like a stopped worker
+            stopped_run = run;
+            m.release();
+            engine().stop(run);
+            return;
+        }
+        unchecked = false;
+        if (tracer) {
+            const auto nt =
+                (sc == SolutionCheck::Accept) ? SearchTracer::NodeType::SOLVED : SearchTracer::NodeType::FAILED;
+            SearchTracer::NodeInfo ni(nt, tracer.wid(), unchecked_nid, *cur);
+            tracer.node(unchecked_edge, ni);
+        }
+        if (sc == SolutionCheck::Accept) {
+            Space* s = cur->clone();
+            delete cur;
+            cur = nullptr;
+            path.next();
+            m.release();
+            engine().solution(s);
+            return;
+        }
+        // A stolen alternative leaves the path empty and is not reported
+        if (path.entries() > 0)
+            path.top().choice()->alternative_failed(path.top().true_alternative());
+        fail++;
+        delete cur;
+        cur = nullptr;
+        path.next();
+        m.release();
     }
 
     /*
@@ -324,10 +367,13 @@ namespace Gecode::Search::Par {
                         }
                     } else if (cur != nullptr) {
                         start();
-                        if (stop(engine().opt())) {
+                        // Retry a stopped check only in a later call of next()
+                        if (stop(engine().opt()) || (unchecked && (stopped_run == run))) {
                             // Report stop
                             m.release();
                             engine().stop(run);
+                        } else if (unchecked) {
+                            check_solved(run);
                         } else {
                             node++;
                             SearchTracer::EdgeInfo ei;
@@ -357,18 +403,13 @@ namespace Gecode::Search::Par {
                                 m.release();
                                 break;
                             case SS_SOLVED: {
-                                if (tracer) {
-                                    SearchTracer::NodeInfo ni(SearchTracer::NodeType::SOLVED, tracer.wid(), nid, *cur);
-                                    tracer.node(ei, ni);
-                                }
+                                // The solution check decides the node type for the tracer
+                                unchecked_edge = ei;
+                                unchecked_nid = nid;
                                 // Deletes all pending branchers
                                 (void)cur->choice();
-                                Space* s = cur->clone();
-                                delete cur;
-                                cur = nullptr;
-                                path.next();
-                                m.release();
-                                engine().solution(s);
+                                unchecked = true;
+                                check_solved(run);
                             } break;
                             case SS_BRANCH: {
                                 Space* c;

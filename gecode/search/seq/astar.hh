@@ -63,9 +63,11 @@ namespace Gecode::Search::Seq {
         bool counted;
         /// Best solution so far
         Incumbent best;
+        /// Solved node whose solution check was stopped
+        std::unique_ptr<Space> unchecked;
         /// Add node \a s at depth \a d if it can improve the incumbent
         void enqueue(std::unique_ptr<Space> s, unsigned long int d);
-        /// Make \a s the incumbent and return a copy, if it improves
+        /// Make \a s the incumbent and return a copy, if it improves and passes its solution check
         Space* publish(std::unique_ptr<Space> s);
         /// Start search from root \a s
         void initialize(Space* s, bool clone);

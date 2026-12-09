@@ -199,6 +199,19 @@ namespace Gecode::Search::Seq {
 
     Space*
     CABS::publish(std::unique_ptr<Space> s) {
+        // The check may assign variables, so the comparison follows it
+        if (best.space && better(guidance.sense, best.bound, guidance.bound(*s)))
+            return nullptr;
+        switch (check_solution(*s, opt)) {
+        case SolutionCheck::Accept:
+            break;
+        case SolutionCheck::Reject:
+            fail++;
+            return nullptr;
+        case SolutionCheck::Stopped:
+            unchecked = std::move(s);
+            return nullptr;
+        }
         // Delete exhausted branchers before cloning the solution
         (void)s->choice();
         if (!best.replaced_by(*s, "CABS::next"))
@@ -243,12 +256,18 @@ namespace Gecode::Search::Seq {
             return nullptr;
         while (true) {
             // An exhausted search is complete, even when a limit has been reached
-            if (!expansion && layer.empty() && candidates.empty() && !candidates.improving(best)) {
+            if (!unchecked && !expansion && layer.empty() && candidates.empty() && !candidates.improving(best)) {
                 _exhausted = true;
                 return nullptr;
             }
-            if (stop_seq(opt))
+            // A stopped solution check stops search
+            if (stopped() || stop_seq(opt))
                 return nullptr;
+            if (unchecked) {
+                if (Space* s = publish(std::move(unchecked)))
+                    return s;
+                continue;
+            }
             if (!expansion) {
                 if (layer.empty() && !advance()) {
                     _exhausted = !_limited;
@@ -332,6 +351,7 @@ namespace Gecode::Search::Seq {
         candidates.clear();
         root.reset();
         best.reset();
+        unchecked.reset();
         order = 0;
         revision = 0;
         depth = 0;

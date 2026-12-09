@@ -35,7 +35,7 @@ namespace Gecode::Search::Seq {
     template <class Tracer>
     forceinline
     DFS<Tracer>::DFS(Space* s, const Options& o)
-        : tracer(o.tracer), opt(o), path(opt.nogoods_limit), d(0) {
+        : tracer(o.tracer), opt(o), path(opt.nogoods_limit), d(0), unchecked(false), unchecked_nid(0) {
         if (tracer) {
             tracer.engine(SearchTracer::EngineType::DFS, 1U);
             tracer.worker();
@@ -57,6 +57,7 @@ namespace Gecode::Search::Seq {
         delete cur;
         path.reset();
         d = 0;
+        unchecked = false;
         // Reset the statistics first, so that a failed root is counted
         Worker::reset();
         if (s == nullptr) {
@@ -92,6 +93,31 @@ namespace Gecode::Search::Seq {
          */
         start();
         while (true) {
+            // Check a solved space, again if its last check was stopped
+            if (unchecked) {
+                SolutionCheck sc = check_solution(*cur, opt);
+                if (sc == SolutionCheck::Stopped)
+                    return nullptr;
+                unchecked = false;
+                if (tracer) {
+                    const auto nt =
+                        (sc == SolutionCheck::Accept) ? SearchTracer::NodeType::SOLVED : SearchTracer::NodeType::FAILED;
+                    SearchTracer::NodeInfo ni(nt, tracer.wid(), unchecked_nid, *cur);
+                    tracer.node(unchecked_edge, ni);
+                }
+                if (sc == SolutionCheck::Accept) {
+                    Space* s = cur;
+                    cur = nullptr;
+                    path.next();
+                    return s;
+                }
+                if (path.entries() > 0)
+                    path.top().choice()->alternative_failed(path.top().true_alternative());
+                fail++;
+                delete cur;
+                cur = nullptr;
+                path.next();
+            }
             // An exhausted search is complete, even when a limit has been reached
             if ((cur == nullptr) && path.empty())
                 return nullptr;
@@ -126,16 +152,13 @@ namespace Gecode::Search::Seq {
                 path.next();
                 break;
             case SS_SOLVED: {
-                if (tracer) {
-                    SearchTracer::NodeInfo ni(SearchTracer::NodeType::SOLVED, tracer.wid(), nid, *cur);
-                    tracer.node(ei, ni);
-                }
+                // The solution check decides the node type for the tracer
+                unchecked_edge = ei;
+                unchecked_nid = nid;
                 // Deletes all pending branchers
                 (void)cur->choice();
-                Space* s = cur;
-                cur = nullptr;
-                path.next();
-                return s;
+                unchecked = true;
+                break;
             }
             case SS_BRANCH: {
                 Space* c;

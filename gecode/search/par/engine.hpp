@@ -95,7 +95,8 @@ namespace Gecode::Search::Par {
     template <class Tracer>
     forceinline
     Engine<Tracer>::Worker::Worker(Space* s, Engine& e)
-        : tracer(e.opt().tracer), _engine(e), path(s == nullptr ? 0 : e.opt().nogoods_limit), d(0), idle(false) {
+        : tracer(e.opt().tracer), _engine(e), path(s == nullptr ? 0 : e.opt().nogoods_limit), d(0), idle(false),
+          unchecked(false), unchecked_nid(0), stopped_run(0) {
         tracer.worker();
         if (s != nullptr) {
             if (s->status(*this) == SS_FAILED) {

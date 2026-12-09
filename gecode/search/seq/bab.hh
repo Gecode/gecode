@@ -62,6 +62,12 @@ namespace Gecode::Search::Seq {
         int mark;
         /// Best solution found so far
         Space* best;
+        /// Whether cur is solved and awaits its solution check
+        bool unchecked;
+        /// Tracer edge of cur while it awaits its solution check
+        SearchTracer::EdgeInfo unchecked_edge;
+        /// Tracer node id of cur while it awaits its solution check
+        unsigned int unchecked_nid;
 
     public:
         /// Initialize with space \a s and search options \a o

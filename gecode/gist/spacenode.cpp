@@ -148,6 +148,8 @@ namespace Gecode::Gist {
         SpaceNode* p = get_parent(na);
         int parent_idx = get_parent();
         int idx = get_index(na);
+        // A rebuilt space has lost the changes of its solution check
+        bool rebuilt = (copy == nullptr);
 
         if (get_status() == UNDETERMINED && cur_best != nullptr && na.best(idx) == nullptr && p != nullptr &&
             cur_best->s != na.best(parent_idx)) {
@@ -197,7 +199,11 @@ namespace Gecode::Gist {
         }
 
         // always return a fixpoint
-        static_cast<Space*>(Support::clear_pointer_tag_bits(copy))->status();
+        Space* s = static_cast<Space*>(Support::clear_pointer_tag_bits(copy));
+        if ((s->status() == SS_SOLVED) && rebuilt && (get_status() == SOLVED)) {
+            Search::Statistics check_stats;
+            (void)s->check_solution(check_stats, Search::Options());
+        }
         if (Support::marked(copy) && p != nullptr && is_open() && p->copy != nullptr &&
             p->get_no_of_open_children(na) == 1 && !p->is_root()) {
             // last alternative optimization
@@ -278,7 +284,15 @@ namespace Gecode::Gist {
             stats.undetermined--;
             acquire_space(na, cur_best, c_d, a_d);
             QVector<QString> labels;
-            switch (static_cast<Space*>(Support::clear_pointer_tag_bits(copy))->status(stats)) {
+            Space* space = static_cast<Space*>(Support::clear_pointer_tag_bits(copy));
+            SpaceStatus status = space->status(stats);
+            if (status == SS_SOLVED) {
+                // A solved space that is not a solution counts as failed
+                Search::Statistics check_stats;
+                if (space->check_solution(check_stats, Search::Options()) == SolutionCheck::Reject)
+                    status = SS_FAILED;
+            }
+            switch (status) {
             case SS_FAILED: {
                 purge(na);
                 kids = 0;
