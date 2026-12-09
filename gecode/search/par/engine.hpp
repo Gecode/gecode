@@ -376,7 +376,7 @@ namespace Gecode::Search::Par {
 
     template <class Tracer>
     forceinline void
-    Engine<Tracer>::stop(unsigned long long int r) {
+    Engine<Tracer>::stop(unsigned long long int r, const Statistics& stat) {
         m_search.acquire();
         // A worker can decide to stop during one call of next() and report it
         // during a later one, for example after a portfolio cleared its stop.
@@ -385,6 +385,8 @@ namespace Gecode::Search::Par {
             return;
         }
         bool bs = signal();
+        if (!has_stopped.load(std::memory_order_relaxed))
+            stop_stat = stat;
         has_stopped.store(true, std::memory_order_release);
         if (bs)
             e_search.signal();
@@ -522,7 +524,7 @@ namespace Gecode::Search::Par {
             return s;
         }
         // An unchanged exhausted caller budget must not release other workers.
-        if (has_stopped.load(std::memory_order_acquire) && _opt.stop && _opt.stop->stop(statistics(), _opt)) {
+        if (has_stopped.load(std::memory_order_acquire) && _opt.stop && _opt.stop->stop(stop_stat, _opt)) {
             end = EndReason::Limit;
             m_search.release();
             return nullptr;

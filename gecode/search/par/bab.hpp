@@ -314,7 +314,7 @@ namespace Gecode::Search::Par {
                     if (engine().scheduler_paused()) {
                         start();
                         if (stop(engine().opt())) {
-                            engine().stop(run);
+                            engine().stop(run, *this);
                             break;
                         }
                     }
@@ -332,7 +332,7 @@ namespace Gecode::Search::Par {
                         if (stop(engine().opt())) {
                             // Report stop
                             m.release();
-                            engine().stop(run);
+                            engine().stop(run, *this);
                         } else {
                             if (!preparing)
                                 node++;
@@ -381,7 +381,7 @@ namespace Gecode::Search::Par {
                             case SS_BRANCH: {
                                 if (!prepare(*cur, engine().opt())) {
                                     m.release();
-                                    engine().stop(run);
+                                    engine().stop(run, *this);
                                     break;
                                 }
                                 tracer.invalidate();
@@ -450,6 +450,8 @@ namespace Gecode::Search::Par {
             delete best;
             best = nullptr;
             n_busy = workers();
+            // The statistics restart, so an earlier stop does not end the next call
+            this->has_stopped.store(false, std::memory_order_release);
             this->end = EndReason::NotEnded;
         }
         for (unsigned int i = 1U; i < workers(); i++)

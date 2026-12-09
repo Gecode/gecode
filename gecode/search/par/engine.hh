@@ -263,6 +263,8 @@ namespace Gecode::Search::Par {
         std::atomic<unsigned int> n_busy;
         /// Whether a worker had been stopped
         std::atomic<bool> has_stopped;
+        /// Statistics of the first worker that stopped (valid while has_stopped)
+        Statistics stop_stat;
         /// Why the last call to next() returned no solution
         EndReason end;
         /// Number of calls to next() that have started search
@@ -277,8 +279,8 @@ namespace Gecode::Search::Par {
         void busy();
         /// Return the current call of next()
         unsigned long long int run() const;
-        /// Report that a worker was stopped during call \a r of next()
-        void stop(unsigned long long int r);
+        /// Report that a worker with statistics \a stat stopped during call \a r
+        void stop(unsigned long long int r, const Statistics& stat);
         /// Whether logical search work remains
         bool work_remains();
         //@}

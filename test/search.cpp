@@ -1086,6 +1086,61 @@ namespace Test::Search {
         }
     } completion_worker_control;
 
+    /// Unsatisfiable pigeonhole space with a large search tree
+    class PigeonholeSpace : public Space {
+        IntVarArray x;
+
+    public:
+        PigeonholeSpace() : x(*this, 12, 0, 10) {
+            for (int i = 0; i < x.size(); i++)
+                for (int j = i + 1; j < x.size(); j++)
+                    rel(*this, x[i], IRT_NQ, x[j]);
+            branch(*this, x, INT_VAR_NONE(), INT_VAL_MIN());
+        }
+        PigeonholeSpace(PigeonholeSpace& s) : Space(s) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new PigeonholeSpace(*this);
+        }
+    };
+
+    /**
+     * \brief Parallel search resumes after its node limit is raised
+     *
+     * The new limit lies above the node count of the stopping worker but
+     * below the node count summed over both workers.
+     */
+    class ParRaisedLimit : public Base {
+    public:
+        ParRaisedLimit() : Base("Search::Par::RaisedLimit") {}
+        bool
+        run() override {
+#ifdef GECODE_HAS_THREADS
+            const unsigned long long int limit = 1000;
+            for (unsigned int attempt = 0; attempt < 50; attempt++) {
+                Gecode::Search::NodeStop stop(limit);
+                Gecode::Search::Options o;
+                o.threads = 2;
+                o.stop = &stop;
+                Gecode::DFS<PigeonholeSpace> e(new PigeonholeSpace, o);
+                if (std::unique_ptr<PigeonholeSpace>(e.next()) || (e.end_reason() != EndReason::Limit))
+                    return false;
+                const unsigned long long int nodes = e.statistics().node;
+                // Retry until the second worker has searched as well
+                if (nodes < limit + limit / 2)
+                    continue;
+                stop.limit(limit + limit / 4);
+                if (std::unique_ptr<PigeonholeSpace>(e.next()) || (e.end_reason() != EndReason::Limit))
+                    return false;
+                return e.statistics().node > nodes;
+            }
+#endif
+            return true;
+        }
+    } par_raised_limit;
+
     /**
      * \brief Tracer checking node ids and edges
      *
