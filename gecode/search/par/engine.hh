@@ -69,6 +69,14 @@ namespace Gecode::Search::Par {
             unsigned int d;
             /// Whether the worker is idle
             bool idle;
+            /// Whether cur is solved and awaits its solution check
+            bool unchecked;
+            /// Tracer edge of cur while it awaits its solution check
+            SearchTracer::EdgeInfo unchecked_edge;
+            /// Tracer node id of cur while it awaits its solution check
+            unsigned int unchecked_nid;
+            /// Run (call of next()) in which the solution check of cur was stopped
+            unsigned long long int stopped_run;
 
         public:
             /// Initialize for space \a s with engine \a e

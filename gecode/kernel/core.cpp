@@ -913,6 +913,11 @@ namespace Gecode {
         throw SpaceNoComparison("Space::compare");
     }
 
+    SolutionCheck
+    Space::check_solution(Search::Statistics&, const Search::Options&) {
+        return SolutionCheck::Accept;
+    }
+
     void
     Space::hub(HubContext& hc) {
         switch (hc.engine()) {

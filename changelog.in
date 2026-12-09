@@ -178,6 +178,15 @@ Remove Qt 5 support. Gist and Qt-backed FlatZinc features now require Qt 6.
 [ENTRY]
 Module: kernel
 What:   new
+Rank:   minor
+[DESCRIPTION]
+Add Space::check_solution(), which search engines call on solved leaves so a
+model can complete or reject a leaf, or stop the check when a stop limit is
+reached.
+
+[ENTRY]
+Module: kernel
+What:   new
 Rank:   major
 [DESCRIPTION]
 Replace the random number generator by splittable value-type engines with

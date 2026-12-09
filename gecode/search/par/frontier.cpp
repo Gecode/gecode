@@ -185,6 +185,8 @@ namespace Gecode::Search::Par {
         unsigned int n_children = 0, submitted = 0;
         std::unique_ptr<Space> solved;
         std::int64_t solved_bound = 0;
+        // Solved node whose solution check was stopped
+        std::unique_ptr<Space> unchecked;
         while (true) {
             try {
                 bool notify = false;
@@ -200,6 +202,16 @@ namespace Gecode::Search::Par {
                         n_children = submitted = 0;
                         if (solved)
                             publish(solved.release(), solved_bound);
+                        if (unchecked) {
+                            // Check the node again in a later call of next()
+                            std::unique_ptr<Task> t = std::make_unique<Task>();
+                            t->expansion.select(std::move(unchecked));
+                            t->revision = revision;
+                            t->counted = true;
+                            push(t.release());
+                            _stopped = true;
+                            running = false;
+                        }
                     }
                     if (running && (opt.stop != nullptr) && opt.stop->stop(stat, opt)) {
                         _stopped = true;
@@ -293,12 +305,19 @@ namespace Gecode::Search::Par {
                         std::int64_t b = guidance.bound(*step.space);
                         if (step.status == SS_SOLVED) {
                             // Comparison decides solutions that tie with the incumbent bound
-                            if (!cutoff || !better(guidance.sense, *cutoff, b)) {
+                            if (cutoff && better(guidance.sense, *cutoff, b))
+                                continue;
+                            SolutionCheck sc = local.check_solution(*step.space, opt);
+                            if (sc == SolutionCheck::Accept) {
+                                // The check may have assigned variables
+                                solved_bound = guidance.bound(*step.space);
                                 solved = std::move(step.space);
-                                solved_bound = b;
                                 break;
                             }
-                            continue;
+                            if (sc == SolutionCheck::Stopped) {
+                                unchecked = std::move(step.space);
+                                break;
+                            }
                         }
                         if ((step.status == SS_BRANCH) && (!cutoff || better(guidance.sense, b, *cutoff))) {
                             std::int64_t r = guidance.rank ? guidance.rank(*step.space) : 0;
@@ -320,6 +339,7 @@ namespace Gecode::Search::Par {
                 n_children = 0;
                 submitted = 0;
                 solved.reset();
+                unchecked.reset();
                 if (task != nullptr) {
                     delete task;
                     task = nullptr;

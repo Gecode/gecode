@@ -99,6 +99,7 @@ namespace Gecode::Search::Seq {
         cur = s;
         d = 0U;
         exhausted = true;
+        unchecked = false;
         if (tracer)
             tracer.ei()->invalidate();
     }
@@ -116,6 +117,7 @@ namespace Gecode::Search::Seq {
         cur = s;
         d = d0;
         exhausted = true;
+        unchecked = false;
         if (tracer)
             tracer.ei()->invalidate();
         Worker::reset(0);
@@ -149,6 +151,25 @@ namespace Gecode::Search::Seq {
     Probe<Tracer>::next(const Options& opt) {
         start();
         while (true) {
+            // Check a solved space, again if its last check was stopped
+            if (unchecked) {
+                SolutionCheck sc = check_solution(*cur, opt);
+                if (sc == SolutionCheck::Stopped)
+                    return nullptr;
+                unchecked = false;
+                if (tracer) {
+                    const auto nt =
+                        (sc == SolutionCheck::Accept) ? SearchTracer::NodeType::SOLVED : SearchTracer::NodeType::FAILED;
+                    SearchTracer::NodeInfo ni(nt, tracer.wid(), unchecked_nid, *cur);
+                    tracer.node(*tracer.ei(), ni);
+                }
+                Space* s = cur;
+                cur = nullptr;
+                if (sc == SolutionCheck::Accept)
+                    return s;
+                fail++;
+                delete s;
+            }
             if (cur == nullptr) {
             backtrack:
                 if (ds.empty())
@@ -206,13 +227,13 @@ namespace Gecode::Search::Seq {
                     delete s;
                     goto backtrack;
                 } else {
-                    if (tracer) {
-                        SearchTracer::NodeInfo ni(SearchTracer::NodeType::SOLVED, tracer.wid(), tracer.nid(), *s);
-                        tracer.node(*tracer.ei(), ni);
-                    }
+                    // The solution check decides the node type for the tracer
+                    unchecked_nid = tracer.nid();
                     // Deletes all pending branchings
                     (void)s->choice();
-                    return s;
+                    cur = s;
+                    unchecked = true;
+                    continue;
                 }
             } else {
                 node++;

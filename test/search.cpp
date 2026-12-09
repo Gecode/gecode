@@ -3736,6 +3736,174 @@ namespace Test::Search {
 
     LDSIncomplete lds_incomplete;
 
+    /// Space whose solution check rejects leaves where x[0] = x[1] and assigns y = x[1] on the others
+    class SolutionCheckSpace : public IntMinimizeSpace {
+    public:
+        /// Whether the last check was stopped (if nonnull, every leaf is stopped once)
+        bool* stopped;
+        IntVarArray x;
+        /// Not branched on
+        IntVar y;
+        IntVar c;
+        SolutionCheckSpace(bool* i) : stopped(i), x(*this, 2, 0, 2), y(*this, 0, 2), c(*this, 0, 4) {
+            rel(*this, x[0] + x[1] + y == c);
+            branch(*this, x, INT_VAR_NONE(), INT_VAL_MIN());
+        }
+        SolutionCheckSpace(SolutionCheckSpace& s) : IntMinimizeSpace(s), stopped(s.stopped) {
+            x.update(*this, s.x);
+            y.update(*this, s.y);
+            c.update(*this, s.c);
+        }
+        Space*
+        copy() override {
+            return new SolutionCheckSpace(*this);
+        }
+        IntVar
+        cost() const override {
+            return c;
+        }
+        SolutionCheck
+        check_solution(Gecode::Search::Statistics&, const Gecode::Search::Options&) override {
+            if (stopped != nullptr) {
+                *stopped = !*stopped;
+                if (*stopped)
+                    return SolutionCheck::Stopped;
+            }
+            if (x[0].val() == x[1].val())
+                return SolutionCheck::Reject;
+            // The cost bound fails (1,2)
+            rel(*this, y, IRT_EQ, x[1].val());
+            return (status() == SS_FAILED) ? SolutionCheck::Reject : SolutionCheck::Accept;
+        }
+        /// Return the assignment of x as a single number, -1 if y is unassigned
+        int
+        value() const {
+            return y.assigned() ? (3 * x[0].val()) + x[1].val() : -1;
+        }
+    };
+
+    /// Return options with \a threads whose guidance bounds the cost of a SolutionCheckSpace
+    static Gecode::Search::Options
+    solution_check_options(double threads) {
+        Gecode::Search::Options o;
+        o.threads = threads;
+        o.d_l = 10;
+#ifdef GECODE_HAS_EXPERIMENTAL
+        static const Gecode::Search::HeuristicGuidance g(Gecode::Sense::Minimize, [](const Space& s) -> std::int64_t {
+            return static_cast<const SolutionCheckSpace&>(s).c.min();
+        });
+        o.guidance = &g;
+#endif
+        return o;
+    }
+
+    /// Return the values of the solutions of engine \a e in order
+    template <class Engine>
+    static std::vector<int>
+    solution_values(Engine& e) {
+        std::vector<int> v;
+        while (SolutionCheckSpace* s = e.next()) {
+            v.push_back(s->value());
+            delete s;
+        }
+        return v;
+    }
+
+    /// Search engines skip solved leaves that the solution check rejects
+    class SolutionCheckReject : public Base {
+        /// Return the solution values of engine \a Engine with \a threads
+        template <template <class> class Engine>
+        static std::vector<int>
+        values(double threads) {
+            SolutionCheckSpace root(nullptr);
+            Engine<SolutionCheckSpace> e(&root, solution_check_options(threads));
+            return solution_values(e);
+        }
+        /// Return \a v sorted
+        static std::vector<int>
+        sorted(std::vector<int> v) {
+            std::ranges::sort(v);
+            return v;
+        }
+        /// Whether engine \a Engine with \a threads reports only accepted solutions and ends with (1,0)
+        template <template <class> class Engine>
+        static bool
+        best_accepted(double threads) {
+            std::vector<int> v = values<Engine>(threads);
+            return !v.empty() && (v.back() == 3) &&
+                   std::ranges::all_of(v, [](int x) { return (x >= 0) && ((x / 3) != (x % 3)) && (x != 5); });
+        }
+
+    public:
+        SolutionCheckReject() : Base("Search::SolutionCheck::Reject") {}
+        bool
+        run() override {
+            const std::vector<int> accepted{1, 2, 3, 6, 7};
+            // BAB rejects the better (0,0), then finds (0,1) with cost 2 and (1,0) with cost 1
+            if ((sorted(values<Gecode::DFS>(1.0)) != accepted) || (sorted(values<Gecode::LDS>(1.0)) != accepted) ||
+                (values<Gecode::BAB>(1.0) != std::vector<int>{1, 3}))
+                return false;
+#ifdef GECODE_HAS_THREADS
+            if ((sorted(values<Gecode::DFS>(2.0)) != accepted) || !best_accepted<Gecode::BAB>(2.0))
+                return false;
+#endif
+#ifdef GECODE_HAS_EXPERIMENTAL
+            for (double threads : {1.0, 2.0})
+                if (!best_accepted<Gecode::AStar>(threads) || !best_accepted<Gecode::CABS>(threads))
+                    return false;
+#endif
+            return true;
+        }
+    };
+
+    SolutionCheckReject solution_check_reject;
+
+    /// A stopped solution check stops search, which resumes at the same leaf
+    class SolutionCheckStopped : public Base {
+        /// Test engine \a Engine whose search checks \a leaves solved leaves
+        template <template <class> class Engine>
+        static bool
+        test(unsigned int leaves) {
+            Gecode::Search::Options o = solution_check_options(1.0);
+            SolutionCheckSpace plain(nullptr);
+            Engine<SolutionCheckSpace> reference(&plain, o);
+            std::vector<int> expected = solution_values(reference);
+            bool stopped = false;
+            SolutionCheckSpace root(&stopped);
+            Engine<SolutionCheckSpace> e(&root, o);
+            std::vector<int> found;
+            unsigned int stops = 0;
+            while (true) {
+                if (SolutionCheckSpace* s = e.next()) {
+                    found.push_back(s->value());
+                    delete s;
+                } else if (e.end_reason() == EndReason::Limit) {
+                    stops++;
+                } else {
+                    break;
+                }
+            }
+            return (found == expected) && (stops == leaves) && (e.end_reason() == EndReason::Exhausted) &&
+                   (e.statistics().node == reference.statistics().node) &&
+                   (e.statistics().fail == reference.statistics().fail);
+        }
+
+    public:
+        SolutionCheckStopped() : Base("Search::SolutionCheck::Stopped") {}
+        bool
+        run() override {
+            if (!test<Gecode::DFS>(9) || !test<Gecode::LDS>(9) || !test<Gecode::BAB>(3))
+                return false;
+#ifdef GECODE_HAS_EXPERIMENTAL
+            if (!test<Gecode::AStar>(3) || !test<Gecode::CABS>(4))
+                return false;
+#endif
+            return true;
+        }
+    };
+
+    SolutionCheckStopped solution_check_stopped;
+
     /// Space without solutions recording the default decisions after incomplete episodes
     class IncompleteEpisodes : public NoSolution {
     public:

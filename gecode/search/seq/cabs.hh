@@ -69,13 +69,15 @@ namespace Gecode::Search::Seq {
         bool counted;
         /// Best solution so far
         Incumbent best;
+        /// Solved node whose solution check was stopped
+        std::unique_ptr<Space> unchecked;
         /// Whether search stopped at the width or frontier limit
         bool _limited;
         /// Whether search has exhausted its search space
         bool _exhausted;
         /// Offer node \a s at depth \a d to the next layer, false if no room
         bool admit(std::unique_ptr<Space> s, unsigned long int d);
-        /// Make \a s the incumbent and return a copy, if it improves
+        /// Make \a s the incumbent and return a copy, if it improves and passes its solution check
         Space* publish(std::unique_ptr<Space> s);
         /// Move to the next layer or pass, false if done
         bool advance();

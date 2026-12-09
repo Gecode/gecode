@@ -72,6 +72,11 @@ namespace Gecode::Search::Par {
             using Engine<Tracer>::Worker::cur;
             using Engine<Tracer>::Worker::d;
             using Engine<Tracer>::Worker::idle;
+            using Engine<Tracer>::Worker::unchecked;
+            using Engine<Tracer>::Worker::stopped_run;
+            using Engine<Tracer>::Worker::unchecked_edge;
+            using Engine<Tracer>::Worker::unchecked_nid;
+            using Engine<Tracer>::Worker::check_solution;
             using Engine<Tracer>::Worker::node;
             using Engine<Tracer>::Worker::fail;
             using Engine<Tracer>::Worker::start;
@@ -93,6 +98,8 @@ namespace Gecode::Search::Par {
             void run() override;
             /// Accept better solution \a b
             void better(Space* b);
+            /// Check the solved cur during call \a run of next() and release m
+            void check_solved(unsigned long long int run);
             /// Try to find some work
             bool find();
             /// Reset engine to restart at space \a s

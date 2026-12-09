@@ -61,6 +61,8 @@ namespace Gecode::Search {
         bool stopped() const;
         /// Return why next() returned no solution: Limit if stopped, otherwise Exhausted
         EndReason end_reason() const;
+        /// Check solved space \a s with options \a o, a stopped check stops the engine
+        SolutionCheck check_solution(Space& s, const Options& o);
         /// Reset statistics with root depth \a d
         void reset(unsigned long int d = 0);
         /// Record stack depth \a d
@@ -105,6 +107,14 @@ namespace Gecode::Search {
     forceinline EndReason
     Worker::end_reason() const {
         return _stopped ? EndReason::Limit : EndReason::Exhausted;
+    }
+
+    forceinline SolutionCheck
+    Worker::check_solution(Space& s, const Options& o) {
+        SolutionCheck sc = s.check_solution(*this, o);
+        if (sc == SolutionCheck::Stopped)
+            _stopped = true;
+        return sc;
     }
 
     forceinline void

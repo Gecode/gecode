@@ -126,7 +126,7 @@ namespace Gecode {
 
     forceinline
     SearchTracer::EdgeInfo::EdgeInfo()
-        : _wid(UINT_MAX) {}
+        : _wid(UINT_MAX), _nid(0), _a(0) {}
 
     forceinline SearchTracer::EdgeInfo::
     operator bool() const {

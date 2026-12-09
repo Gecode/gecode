@@ -54,6 +54,12 @@ namespace Gecode::Search::Seq {
         Space* cur;
         /// Distance until next clone
         unsigned int d;
+        /// Whether cur is solved and awaits its solution check
+        bool unchecked;
+        /// Tracer edge of cur while it awaits its solution check
+        SearchTracer::EdgeInfo unchecked_edge;
+        /// Tracer node id of cur while it awaits its solution check
+        unsigned int unchecked_nid;
 
     public:
         /// Initialize for space \a s with options \a o
