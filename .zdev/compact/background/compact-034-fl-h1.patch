@@ -1,0 +1,22 @@
+diff --git 1/private/tmp/compact034-raw-src/gecode/int/var-imp.hpp 2/private/tmp/compact034-fl-src/gecode/int/var-imp.hpp
+index c5a8bbbc6e..d2932e1ff7 100644
+--- 1/private/tmp/compact034-raw-src/gecode/int/var-imp.hpp
++++ 2/private/tmp/compact034-fl-src/gecode/int/var-imp.hpp
+@@ -51,6 +51,8 @@ namespace Gecode { namespace Int {
+   GECODE_INT_EXPORT void compact033_clone(const void*,unsigned int,unsigned int,int,int);
+   GECODE_INT_EXPORT void compact033_allocated(const void*,unsigned int,unsigned int,const void*,const void*);
+   GECODE_INT_EXPORT void compact033_begin(const void*);
++  GECODE_INT_EXPORT void compact034_fl_allocated(unsigned int,const void*);
++  GECODE_INT_EXPORT void compact034_fl_freed(unsigned int,const void*);
+   class Compact028Guard {
+   private:
+     unsigned int family, old_count, old_size, old_capacity;
+@@ -160,6 +162,8 @@ namespace Gecode { namespace Int {
+     /// Return capacity grown from \a current for at least \a required ranges
+     GECODE_INT_EXPORT static unsigned int
+     next_capacity(unsigned int current, unsigned int required);
++    static RangePair* allocate_buffer(Space& home, unsigned int capacity);
++    static void free_buffer(Space& home, RangePair* p, unsigned int capacity);
+     /// Replace a pair buffer, copying exactly its initialized prefix
+     static RangePair*
+     resize_buffer(Space& home, RangePair* p, unsigned int capacity,
