@@ -3240,6 +3240,25 @@ namespace Test::Model { namespace {
                          "a last-conflict branching drops a repeated variable");
         }
 
+        /// Every root of an artifact reads the handle that the caller updates.
+        static bool
+        shared_handle() {
+            IntSolutionValues sv(4);
+            Gecode::Model model;
+            const auto x = IntSelectorFamily::build(model);
+            branch(model, x, INT_VAR_NONE(), INT_VAL_SOLUTION(sv, INT_VAL_MIN()));
+            const CompiledModel compiled = model.compile();
+            const std::vector<int> first = solve(compiled).solution().values(x);
+            std::optional<ModelSolution> last;
+            for (const ModelSolution& solution : solutions(compiled))
+                last = solution;
+            if (!last || last->values(x) == first)
+                return check(false, "the model has two solutions");
+            sv.update(last->space().var(x));
+            return check(solve(compiled).solution().values(x) == last->values(x),
+                         "a later root follows the updated values");
+        }
+
         /// Symmetry breaking accepts solution-guided selection, as natively.
         static bool
         symmetries() {
@@ -3383,7 +3402,7 @@ namespace Test::Model { namespace {
         bool
         run() override {
             if (!int_selectors() || !bool_selectors() || !declared_merit() || !positions() ||
-                !last_conflict_optimizes() || !symmetries() || !rejects())
+                !last_conflict_optimizes() || !shared_handle() || !symmetries() || !rejects())
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             if (!set_selectors() || !set_rejects())

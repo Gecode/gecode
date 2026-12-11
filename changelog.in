@@ -151,6 +151,15 @@ the passes implication-chain, cse, auto-table, distinct-clique and
 lifted-cumulative. Each pass can also be enabled by name at any level.
 
 [ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add solve(), solve_best() and solutions(), which search a compiled model
+without the driver and return ModelSolution values that read variables by
+handle and stay valid after the search.
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major

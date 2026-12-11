@@ -1917,6 +1917,65 @@ namespace Gecode {
     }
 #endif
 
+    int
+    ModelSolution::value(IntRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    bool
+    ModelSolution::value(BoolRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value") != 0;
+    }
+
+    std::vector<int>
+    ModelSolution::values(const Model::IntRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    std::vector<unsigned char>
+    ModelSolution::values(const Model::BoolRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    int
+    ModelSolution::objective_value() const {
+        return scalar_objective(*_space, "ModelSolution::objective_value");
+    }
+
+    std::vector<int>
+    ModelSolution::lex_objective_values() const {
+        return lex_objective(*_space, "ModelSolution::lex_objective_values");
+    }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    ModelSolution::value(FloatRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    std::vector<FloatVal>
+    ModelSolution::values(const Model::FloatRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    FloatVal
+    ModelSolution::float_objective_value() const {
+        return float_objective(*_space, "ModelSolution::float_objective_value");
+    }
+#endif
+
+#ifdef GECODE_HAS_SET_VARS
+    IntSet
+    ModelSolution::value(SetRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    std::vector<IntSet>
+    ModelSolution::values(const Model::SetRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+#endif
+
 } // namespace Gecode
 
 // STATISTICS: model-any
