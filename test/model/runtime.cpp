@@ -35,6 +35,7 @@
 
 #include <gecode/model.hh>
 #include <gecode/model/records/automaton.hh>
+#include <gecode/model/driver.hh>
 #include <gecode/model/records/arithmetic.hh>
 #include <gecode/model/records/distance.hh>
 #include <gecode/model/records/element.hh>
@@ -1206,6 +1207,98 @@ namespace Test::Model { namespace {
         return {statistics.node, statistics.fail};
     }
 
+    /// A ModelScript that exposes the restart relaxation it selects
+    class RelaxationView : public ModelScript {
+    public:
+        RelaxationView(const Gecode::Options& options, const CompiledModel& compiled)
+            : ModelScript(options, compiled) {}
+        using ModelSpace::restart_relaxation;
+    };
+
+    class RestartRelaxSelection : public Test::Base {
+        /// Whether a restart spoke relaxing \a artifact, which selects only
+        /// \a variable, leaves it unassigned and the episode complete.
+        static bool
+        remains_unfixed(const CompiledModel& artifact, IntRef variable) {
+            Gecode::Options options("ModelRestartRelaxDuplicates");
+            options.relax(0.000000001);
+            options.seed(7);
+            ModelScript incumbent(options, artifact);
+            rel(incumbent, incumbent.var(variable), IRT_EQ, 1);
+            if (incumbent.status() == SS_FAILED)
+                return false;
+            ModelScript current(options, artifact);
+            const Search::Statistics episode;
+            SpokeContext context = Search::MetaContextAccess::spoke(MetaEngine::Restart, MetaEvent::Limit, 1, 0, 1,
+                                                                    &incumbent, episode, NoGoods::eng);
+            current.spoke(context);
+            return context.coverage() == SpokeCoverage::Full && current.status() != SS_FAILED &&
+                   !current.var(variable).assigned();
+        }
+
+    public:
+        RestartRelaxSelection() : Test::Base("Model::Runtime::RestartRelax") {}
+        bool
+        run() override {
+            Gecode::Model first;
+            auto first_vars = first.int_vars(2, 0, 4);
+            branch(first, first_vars, INT_VAR_NONE(), INT_VAL_MAX());
+            minimize(first, first_vars[0] + first_vars[1]);
+            Gecode::Model second;
+            auto second_vars = second.int_vars(2, 0, 4);
+            // Read after the expected exception, which the analyzer does not model
+            // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores)
+            const auto initial_revision = Inspector::revision(first);
+            try {
+                restart_relax(first, {second_vars[0]});
+                return false;
+            } catch (const ModelInvalidHandle&) {
+                // Expected
+            }
+            try {
+                restart_relax(first, {});
+                return false;
+            } catch (const ModelInvalidArgument&) {
+                // Expected
+            }
+            if (Inspector::revision(first) != initial_revision)
+                return false;
+            restart_relax(first, {first_vars[0], first_vars[1]});
+
+            Gecode::Model copied(first);
+            const CompiledModel compiled = copied.compile(ModelCompileLevel::Full);
+            if (compiled.root()->var(first_vars[0]).size() != 5)
+                return false;
+
+            Gecode::Model selected_only;
+            IntRef unused = selected_only.int_var(0, 1);
+            restart_relax(selected_only, {unused});
+            auto selected_compiled = selected_only.compile(ModelCompileLevel::Full);
+            if (selected_compiled.root()->var(unused).size() != 2)
+                return false;
+
+            Gecode::Model repeated_selection;
+            IntRef repeated_var = repeated_selection.int_var(0, 1);
+            restart_relax(repeated_selection, {repeated_var, repeated_var});
+            auto repeated_compiled = repeated_selection.compile(ModelCompileLevel::Direct);
+            Gecode::Options relaxation_options("ModelDriverRestartRelaxSelection");
+            if (!check(RelaxationView(relaxation_options, repeated_compiled).restart_relaxation().size() == 1,
+                       "a repeated selection relaxes one variable") ||
+                !remains_unfixed(repeated_compiled, repeated_var))
+                return false;
+            Gecode::Model aliased_selection;
+            IntRef aliased = aliased_selection.int_var(0, 1);
+            IntRef equivalent = aliased_selection.int_var(0, 1);
+            rel(aliased_selection, aliased == equivalent);
+            restart_relax(aliased_selection, {aliased, equivalent});
+            auto aliased_compiled = aliased_selection.compile(ModelCompileLevel::Full);
+            return aliased_compiled.report().aliases != 0 &&
+                   check(RelaxationView(relaxation_options, aliased_compiled).restart_relaxation().size() == 1,
+                         "an aliased selection relaxes one variable") &&
+                   remains_unfixed(aliased_compiled, aliased);
+        }
+    } restart_relax_selection;
+
     /// A space that keeps only the variables that its output, its objective
     /// and restart relaxation read
     class OutputRetentionSpace : public ModelSpace {
@@ -1695,6 +1788,15 @@ namespace Test::Model { namespace {
                         return space;
                     }))
                     return false;
+
+                Gecode::Options options("ModelFloatCompareAgreement");
+                options.step(0.5);
+                if (!agrees(sense, 0.5, [&](FloatNum lo, FloatNum hi) {
+                        auto space = std::make_unique<ModelScript>(options, compiled);
+                        dom(*space, space->var(value), lo, hi);
+                        return space;
+                    }))
+                    return false;
             }
             return true;
         }
@@ -1772,7 +1874,82 @@ namespace Test::Model { namespace {
     } float_cut_excludes_incumbent;
 
     /// A relative step scales the float cut with the incumbent objective
+    class FloatRelStep : public Test::Base {
+        /// A model optimizing a float in [-20,20] with \a step
+        static CompiledModel
+        model(Sense sense, FloatNum step, FloatRef& value) {
+            Gecode::Model result;
+            value = result.float_var(-20.0, 20.0);
+            if (sense == Sense::Minimize)
+                minimize(result, value, step);
+            else
+                maximize(result, value, step);
+            return std::move(result).compile();
+        }
+        /// Whether \a candidate survives the cut of \a incumbent with the driver options \a options
+        static bool
+        admits(const CompiledModel& compiled, FloatRef value, const Gecode::Options& options, FloatNum incumbent,
+               FloatNum candidate) {
+            ModelScript best(options, compiled);
+            rel(best, best.var(value), FRT_EQ, incumbent);
+            ModelScript s(options, compiled);
+            rel(s, s.var(value), FRT_EQ, candidate);
+            if (best.status() == SS_FAILED || s.status() == SS_FAILED)
+                return false;
+            s.constrain(best);
+            return s.status() != SS_FAILED;
+        }
+        /// Whether the options \a options are rejected for \a compiled
+        static bool
+        rejects(const CompiledModel& compiled, const Gecode::Options& options) {
+            try {
+                ModelScript s(options, compiled);
+            } catch (const ModelInvalidArgument&) {
+                return true;
+            }
+            return false;
+        }
 
+    public:
+        FloatRelStep() : Test::Base("Model::Runtime::Objective::FloatRelStep") {}
+        bool
+        run() override {
+            FloatRef min_value;
+            FloatRef max_value;
+            const CompiledModel minimizing = model(Sense::Minimize, 0.0, min_value);
+            const CompiledModel maximizing = model(Sense::Maximize, 0.0, max_value);
+            Gecode::Options options("ModelFloatRelStep");
+            options.rel_step(0.1);
+            // Improvements must exceed 0.1*|v| = 1 for the incumbent v = 10 or -10.
+            if (admits(minimizing, min_value, options, 10.0, 9.0) ||
+                !admits(minimizing, min_value, options, 10.0, 8.99) ||
+                admits(maximizing, max_value, options, -10.0, -9.0) ||
+                !admits(maximizing, max_value, options, -10.0, -8.99))
+                return false;
+            // The larger of the steps applies.
+            options.step(2.0);
+            if (admits(minimizing, min_value, options, 10.0, 8.5) ||
+                !admits(minimizing, min_value, options, 10.0, 7.99))
+                return false;
+            // Without a relative step the cut stays exact.
+            options.step(0.0);
+            options.rel_step(0.0);
+            if (!admits(minimizing, min_value, options, 10.0, 9.5))
+                return false;
+            for (double invalid : {-0.1, 1.0, std::numeric_limits<double>::quiet_NaN()}) {
+                options.rel_step(invalid);
+                if (!rejects(minimizing, options))
+                    return false;
+            }
+            options.rel_step(0.0);
+            for (double invalid : {-0.5, std::numeric_limits<double>::quiet_NaN()}) {
+                options.step(invalid);
+                if (!rejects(minimizing, options))
+                    return false;
+            }
+            return true;
+        }
+    } float_rel_step;
 #endif
 
     class LexObjective : public Test::Base {

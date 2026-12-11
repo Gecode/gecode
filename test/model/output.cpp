@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/driver.hh>
 #include <gecode/minimodel.hh>
 #include <gecode/driver.hh>
 
@@ -715,7 +716,24 @@ namespace Test::Model { namespace {
                 // Expected
             }
 
-            return true;
+            Gecode::Options options("ModelPartialOutput");
+            ModelScript first(options, compiled);
+            ModelScript second(options, compiled);
+            if (first.status() == SS_FAILED)
+                return false;
+            rel(second, second.var(x[1]), IRT_EQ, 1);
+            rel(second, second.var(x[3]), IRT_EQ, 2);
+            rel(second, second.var(b[1]), IRT_EQ, 1);
+            if (second.status() != SS_SOLVED)
+                return false;
+            std::ostringstream first_print, second_print, compared;
+            first.print(first_print);
+            second.print(second_print);
+            first.compare(second, compared);
+            return first_print.str() == partial.str() &&
+                   second_print.str() == "scalar=       1 array=2, 1, 3, 2 bool=true "
+                                         "bools=true || true grid=2 | 1 / 3 | 2 callback=1/1" &&
+                   compared.str() == "first:\n" + first_print.str() + "\nsecond:\n" + second_print.str();
         }
     } partial_output;
 #ifdef GECODE_HAS_FLOAT_VARS
