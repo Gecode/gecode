@@ -34,10 +34,7 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
-#include <gecode/int/branch.hh>
+#include <gecode/model/driver.hh>
 
 #include <map>
 #include <string>
@@ -81,6 +78,7 @@ namespace {
 } // namespace
 
 /**
+ * \file
  * \brief %Example: The balanced academic curriculum problem
  *
  * This is problem 030 from http://www.csplib.org/.
@@ -92,31 +90,54 @@ namespace {
  * \ingroup Example
  *
  */
-class BACP : public IntMinimizeScript {
-protected:
-    /// The curriculum to be scheduled
-    const Curriculum curr;
-
-    /// Academic load for each period
-    IntVarArray l;
-    /// Maximum academic load
-    IntVar u;
-    /// Number of courses assigned to a period
-    IntVarArray q;
-
-    /// Period to which a course is assigned
-    IntVarArray x;
-
-public:
-    /// Branching variants
+namespace {
     enum {
-        BRANCHING_NAIVE,    ///< Simple fail-first branching
-        BRANCHING_LOAD,     ///< Place based on minimum-load
-        BRANCHING_LOAD_REV, ///< Place based on maximum-load
+        BRANCHING_NAIVE,
+        BRANCHING_LOAD,
+        BRANCHING_LOAD_REV,
     };
 
-    /// Actual model
-    BACP(const SizeOptions& opt) : IntMinimizeScript(opt), curr(curriculum[opt.size()]) {
+    IntBranchVal
+    load(Model::IntRefArray load_variables) {
+        return [load_variables](const Space& home, IntVar x, int) {
+            const ModelSpace& current = down_cast<const ModelSpace&>(home);
+            IntVarValues values(x);
+            int val = -1;
+            int best = Int::Limits::max + 1;
+            while (values()) {
+                if (current.var(load_variables[values.val()]).min() < best) {
+                    val = values.val();
+                    best = current.var(load_variables[val]).min();
+                }
+                ++values;
+            }
+            assert(val != -1);
+            return val;
+        };
+    }
+
+    IntBranchVal
+    load_rev(Model::IntRefArray load_variables) {
+        return [load_variables](const Space& home, IntVar x, int) {
+            const ModelSpace& current = down_cast<const ModelSpace&>(home);
+            IntVarValues values(x);
+            int val = -1;
+            int best = Int::Limits::min - 1;
+            while (values()) {
+                if (current.var(load_variables[values.val()]).min() > best) {
+                    val = values.val();
+                    best = current.var(load_variables[val]).min();
+                }
+                ++values;
+            }
+            assert(val != -1);
+            return val;
+        };
+    }
+
+    Model
+    bacp_model(const ModelSizeOptions& opt) {
+        const Curriculum& curr = curriculum[opt.size()];
         std::map<std::string, int> course_map; // Map names to course numbers
         int max_credit = 0;
         int number_of_courses = 0;
@@ -131,126 +152,80 @@ public:
         int c = curr.c;
         int d = curr.d;
 
-        l = IntVarArray(*this, p, a, b);
-        u = IntVar(*this, 0, max_credit);
-        q = IntVarArray(*this, p, c, d);
-        x = IntVarArray(*this, number_of_courses, 0, p - 1);
+        Model model;
+        auto l = model.int_vars(p, a, b);
+        auto u = model.int_var(0, max_credit);
+        auto q = model.int_auxs(p, c, d);
+        auto x = model.int_vars(number_of_courses, 0, p - 1);
 
         for (int j = 0; j < p; j++) {
-            BoolVarArgs xij(*this, number_of_courses, 0, 1);
+            auto xij = model.bool_auxs(number_of_courses);
             IntArgs t(number_of_courses);
             for (int i = 0; i < number_of_courses; i++) {
-                rel(*this, (x[i] == j) == xij[i]);
+                rel(model, x[i] == j, eqv(xij[i]));
                 t[i] = curr.courses[i].credit;
             }
             // sum over all t*(xi==j) is load of period i
-            linear(*this, t, xij, IRT_EQ, l[j]);
+            linear(model, t, xij, IRT_EQ, l[j]);
             // sum over all (xi==j) is number of courses in period i
-            linear(*this, xij, IRT_EQ, q[j]);
+            linear(model, xij, IRT_EQ, q[j]);
         }
 
         // Precedence
         for (const char** prereq = curr.prereqs; *prereq != nullptr; prereq += 2)
-            rel(*this, x[course_map[*prereq]] < x[course_map[*(prereq + 1)]]);
+            rel(model, x[course_map[*prereq]] < x[course_map[*(prereq + 1)]]);
 
         // Optimization criterion: minimize u
-        max(*this, l, u);
+        max(model, l, u);
 
         // Redundant constraints
-        linear(*this, l, IRT_EQ, max_credit);
-        linear(*this, q, IRT_EQ, number_of_courses);
+        IntArgs ones(p);
+        for (int i = 0; i < p; i++)
+            ones[i] = 1;
+        linear(model, ones, l, IRT_EQ, max_credit);
+        linear(model, ones, q, IRT_EQ, number_of_courses);
 
         switch (opt.branching()) {
         case BRANCHING_NAIVE:
-            branch(*this, x, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
+            branch(model, x, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
             break;
         case BRANCHING_LOAD:
-            branch(*this, x, INT_VAR_SIZE_MIN(), INT_VAL(&load));
+            branch(model, x, INT_VAR_SIZE_MIN(), INT_VAL(load(l)));
             break;
         case BRANCHING_LOAD_REV:
-            branch(*this, x, INT_VAR_SIZE_MIN(), INT_VAL(&load_rev));
+            branch(model, x, INT_VAR_SIZE_MIN(), INT_VAL(load_rev(l)));
             break;
         }
+        minimize(model, u);
+        output_callback(model, "bacp", {Model::IntExprArgs(x) << u},
+                        [x, u, number_of_courses, &curr](ModelOutputContext& context) {
+                            std::vector<std::list<int>> period(curr.p);
+                            for (int i = number_of_courses; i--;)
+                                period[context.value(x[i])].push_back(i);
+                            std::ostream& os = context.stream();
+                            os << "Solution with load " << context.value(u) << ":" << '\n';
+                            for (int i = 0; i < curr.p; i++) {
+                                os << "\tPeriod " << i + 1 << ": ";
+                                for (int& v : period[i])
+                                    os << curr.courses[v].name << " ";
+                                os << '\n';
+                            }
+                            os << '\n';
+                        });
+        return model;
     }
-    /// Value selection function for load branching
-    static int
-    load(const Space& home, IntVar x, int) {
-        const BACP& b = down_cast<const BACP&>(home);
-        IntVarValues values(x);
-        int val = -1;
-        int best = Int::Limits::max + 1;
-        while (values()) {
-            if (b.l[values.val()].min() < best) {
-                val = values.val();
-                best = b.l[val].min();
-            }
-            ++values;
-        }
-        assert(val != -1);
-        return val;
-    }
-    /// Value selection function for reverse load branching
-    static int
-    load_rev(const Space& home, IntVar x, int) {
-        const BACP& b = down_cast<const BACP&>(home);
-        IntVarValues values(x);
-        int val = -1;
-        int best = Int::Limits::min - 1;
-        while (values()) {
-            if (b.l[values.val()].min() > best) {
-                val = values.val();
-                best = b.l[val].min();
-            }
-            ++values;
-        }
-        assert(val != -1);
-        return val;
-    }
-    /// Constructor for copying \a bacp
-    BACP(BACP& bacp) : IntMinimizeScript(bacp), curr(bacp.curr) {
-        l.update(*this, bacp.l);
-        u.update(*this, bacp.u);
-        x.update(*this, bacp.x);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new BACP(*this);
-    }
-    /// Return solution cost
-    IntVar
-    cost() const override {
-        return u;
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        std::vector<std::list<int>> period(curr.p);
-        for (int i = x.size(); i--;)
-            period[x[i].val()].push_back(i);
-
-        os << "Solution with load " << u.val() << ":" << '\n';
-        for (int i = 0; i < curr.p; i++) {
-            os << "\tPeriod " << i + 1 << ": ";
-            for (int& v : period[i]) {
-                os << curr.courses[v].name << " ";
-            }
-            os << '\n';
-        }
-        os << '\n';
-    }
-};
+} // namespace
 
 /** \brief Main-function
  *  \relates BACP
  */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("BACP");
-    opt.branching(BACP::BRANCHING_NAIVE);
-    opt.branching(BACP::BRANCHING_NAIVE, "naive");
-    opt.branching(BACP::BRANCHING_LOAD, "load");
-    opt.branching(BACP::BRANCHING_LOAD_REV, "load-reverse");
+    ModelSizeOptions opt("BACP");
+    opt.branching(BRANCHING_NAIVE);
+    opt.branching(BRANCHING_NAIVE, "naive");
+    opt.branching(BRANCHING_LOAD, "load");
+    opt.branching(BRANCHING_LOAD_REV, "load-reverse");
     opt.size(2);
     opt.solutions(0);
     opt.iterations(20);
@@ -259,7 +234,8 @@ main(int argc, char* argv[]) {
         std::cerr << "Error: size must be between 0 and " << n_examples - 1 << '\n';
         return 1;
     }
-    IntMinimizeScript::run<BACP, BAB, SizeOptions>(opt);
+    Model model = bacp_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

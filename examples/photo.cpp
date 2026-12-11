@@ -30,9 +30,7 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
@@ -67,6 +65,7 @@ public:
 };
 
 /**
+ * \file
  * \brief %Example: Placing people on a photo
  *
  * A group of people wants to take a group photo. Each person can give
@@ -77,112 +76,86 @@ public:
  * \ingroup Example
  *
  */
-class Photo : public IntMinimizeScript {
-protected:
-    /// Photo specification
-    const PhotoSpec spec;
-    /// Person's position on photo
-    IntVarArray pos;
-    /// Number of violated preferences
-    IntVar violations;
-    /// Random number generator for LNS
-    Rnd rnd;
-    /// Relaxation probability
-    double p;
-
-public:
+namespace {
     /// Branching to use for model
     enum {
         BRANCH_NONE,    ///< Choose variables from left to right
         BRANCH_DEGREE,  ///< Choose variable with largest degree
         BRANCH_AFC_SIZE ///< Choose variable with largest afc over size
     };
-    /// Actual model
-    Photo(const SizeOptions& opt)
-        : IntMinimizeScript(opt), spec(opt.size()), pos(*this, spec.people(), 0, spec.people() - 1),
-          violations(*this, 0, spec.preferences()), rnd(opt.rnd()), p(opt.relax()) {
+    Model
+    photo_model(const ModelSizeOptions& opt) {
+        const PhotoSpec spec(opt.size());
+        Model model;
+        auto pos = model.int_vars(spec.people(), 0, spec.people() - 1);
+        IntRef violations = model.int_var(0, spec.preferences());
+
         // Map preferences to violation
-        BoolVarArgs viol(spec.preferences());
+        Model::BoolExprArgs viol(spec.preferences());
         for (int i = 0; i < spec.preferences(); i++) {
             int pa = spec.preference(i, 0);
             int pb = spec.preference(i, 1);
-            viol[i] = expr(*this, abs(pos[pa] - pos[pb]) > 1);
+            viol[i] = expr(model, abs(pos[pa] - pos[pb]) > 1);
         }
-        rel(*this, violations == sum(viol));
+        rel(model, violations == sum(viol));
 
-        distinct(*this, pos, opt.ipl());
+        distinct(model, pos, opt.ipl());
 
         // Break some symmetries
-        rel(*this, pos[0] < pos[1]);
+        rel(model, pos[0] < pos[1]);
 
         switch (opt.branching()) {
         case BRANCH_NONE:
-            branch(*this, pos, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(model, pos, INT_VAR_NONE(), INT_VAL_MIN());
             break;
         case BRANCH_DEGREE:
-            branch(*this, pos, tiebreak(INT_VAR_DEGREE_MAX(), INT_VAR_SIZE_MIN()), INT_VAL_MIN());
+            branch(model, pos, tiebreak(INT_VAR_DEGREE_MAX(), INT_VAR_SIZE_MIN()), INT_VAL_MIN());
             break;
         case BRANCH_AFC_SIZE:
-            branch(*this, pos, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+            branch(model, pos, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
             break;
         }
+
+        minimize(model, violations);
+        restart_relax(model, pos);
+        ModelOutputFormat format;
+        format.separator = ", ";
+        output_text(model, "\tpos[] = {");
+        output(model, pos, format);
+        output_text(model, "}\n\tviolations: ");
+        output(model, violations);
+        output_text(model, "\n");
+        return model;
     }
-    /// Relax the last solution for large neighbourhood search
-    void
-    spoke(SpokeContext& sc) override {
-        if ((sc.engine() == MetaEngine::Restart) && (sc.last() != nullptr) && (p > 0.0)) {
-            const Photo& l = down_cast<const Photo&>(*sc.last());
-            relax(*this, pos, l.pos, rnd.split(sc), p);
-            sc.coverage(SpokeCoverage::Partial);
-        }
-    }
-    /// Constructor for cloning \a s
-    Photo(Photo& s) : IntMinimizeScript(s), spec(s.spec), rnd(s.rnd), p(s.p) {
-        pos.update(*this, s.pos);
-        violations.update(*this, s.violations);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Photo(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tpos[] = " << pos << '\n' << "\tviolations: " << violations << '\n';
-    }
-    /// Return solution cost
-    IntVar
-    cost() const override {
-        return violations;
-    }
-};
+
+} // namespace
 
 /** \brief Main-function
  *  \relates Photo
  */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Photo");
+    ModelSizeOptions opt("Photo");
     opt.solutions(0);
     opt.size(1);
     opt.iterations(10);
     opt.ipl(IPL_BND);
     opt.relax(0.7);
     opt.time(10 * 1000);
-    opt.branching(Photo::BRANCH_DEGREE);
-    opt.branching(Photo::BRANCH_NONE, "none");
-    opt.branching(Photo::BRANCH_DEGREE, "degree");
-    opt.branching(Photo::BRANCH_AFC_SIZE, "afc");
+    opt.branching(BRANCH_DEGREE);
+    opt.branching(BRANCH_NONE, "none");
+    opt.branching(BRANCH_DEGREE, "degree");
+    opt.branching(BRANCH_AFC_SIZE, "afc");
     opt.parse(argc, argv);
     if (opt.size() >= n_pi) {
         std::cerr << "Error: size must be between 0 and " << n_pi - 1 << '\n';
         return 1;
     }
-    IntMinimizeScript::run<Photo, BAB, SizeOptions>(opt);
+    Model model = photo_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
-#include "examples/photo-instances.hpp"
+#include "photo-instances.hpp"
 
 // STATISTICS: example-any

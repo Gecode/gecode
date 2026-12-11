@@ -6,8 +6,7 @@
  *     Christian Schulte, 2001
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,107 +26,85 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
+enum { MODEL_SINGLE, MODEL_CARRY };
+
+/// Print a branching alternative with the name of its letter.
+static void
+print_letter(const Space&, const Brancher&, unsigned int a, IntVar, int i, const int& n, std::ostream& o) {
+    static const char name[8] = {'s', 'e', 'n', 'd', 'm', 'o', 'r', 'y'};
+    o << name[i] << ((a == 0) ? " = " : " != ") << n;
+}
+
 /**
+ * \file
  * \brief %Example: SEND+MORE=MONEY puzzle
  *
  * Well-known cryptoarithmetic puzzle.
  * Henry Dudeney, Strand Magazine, July 1924.
  *
  * \ingroup Example
- *
  */
-class Money : public Script {
-protected:
-    /// Number of letters
-    static const int nl = 8;
-    /// Array of letters
-    IntVarArray le;
-
-public:
-    /// Model variants
-    enum {
-        MODEL_SINGLE, ///< Use single linear equation
-        MODEL_CARRY   ///< Use carries
-    };
-    /// Actual model
-    Money(const Options& opt) : Script(opt), le(*this, nl, 0, 9) {
-        IntVar s(le[0]), e(le[1]), n(le[2]), d(le[3]), m(le[4]), o(le[5]), r(le[6]), y(le[7]);
-
-        if (opt.trace()) {
-            trace(*this, le, opt.trace());
-            trace(*this, opt.trace());
-        }
-
-        rel(*this, s, IRT_NQ, 0);
-        rel(*this, m, IRT_NQ, 0);
-
-        distinct(*this, le, opt.ipl());
-
-        switch (opt.model()) {
-        case MODEL_SINGLE:
-            rel(*this,
-                1000 * s + 100 * e + 10 * n + d + 1000 * m + 100 * o + 10 * r + e ==
-                    10000 * m + 1000 * o + 100 * n + 10 * e + y,
-                opt.ipl());
-            break;
-        case MODEL_CARRY: {
-            IntVar c0(*this, 0, 1), c1(*this, 0, 1), c2(*this, 0, 1), c3(*this, 0, 1);
-            rel(*this, d + e == y + 10 * c0, opt.ipl());
-            rel(*this, c0 + n + r == e + 10 * c1, opt.ipl());
-            rel(*this, c1 + e + o == n + 10 * c2, opt.ipl());
-            rel(*this, c2 + s + m == o + 10 * c3, opt.ipl());
-            rel(*this, c3 == m, opt.ipl());
-        } break;
-        default:
-            GECODE_NEVER;
-        }
-
-        branch(*this, le, INT_VAR_SIZE_MIN(), INT_VAL_MIN(), nullptr,
-               [](const Space&, const Brancher&, unsigned int a, IntVar, int i, const int& n, std::ostream& o) {
-                   static char name[8] = {'s', 'e', 'n', 'd', 'm', 'o', 'r', 'y'};
-                   o << name[i] << ((a == 0) ? " = " : " != ") << n;
-               });
+static Model
+money_model(const ModelOptions& opt) {
+    Model model;
+    auto letters = model.int_vars(8, 0, 9);
+    if (opt.trace() != 0) {
+        trace(model, letters, opt.trace());
+        trace(model, opt.trace());
     }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t" << le << '\n';
+    rel(model, letters[0] != 0);
+    rel(model, letters[4] != 0);
+    distinct(model, letters, opt.ipl());
+
+    switch (opt.model()) {
+    case MODEL_SINGLE:
+        linear(model, IntArgs({1000, 91, -90, 1, -9000, -900, 10, -1}), letters, IRT_EQ, 0, opt.ipl());
+        break;
+    case MODEL_CARRY: {
+        auto carry = model.int_vars(4, 0, 1);
+        linear(model, IntArgs({1, 1, -1, -10}), {letters[3], letters[1], letters[7], carry[0]}, IRT_EQ, 0, opt.ipl());
+        linear(model, IntArgs({1, 1, 1, -1, -10}), {carry[0], letters[2], letters[6], letters[1], carry[1]}, IRT_EQ, 0,
+               opt.ipl());
+        linear(model, IntArgs({1, 1, 1, -1, -10}), {carry[1], letters[1], letters[5], letters[2], carry[2]}, IRT_EQ, 0,
+               opt.ipl());
+        linear(model, IntArgs({1, 1, 1, -1, -10}), {carry[2], letters[0], letters[4], letters[5], carry[3]}, IRT_EQ, 0,
+               opt.ipl());
+        rel(model, carry[3] == letters[4], opt.ipl());
+        break;
+    }
+    default:
+        GECODE_NEVER;
     }
 
-    /// Constructor for cloning \a s
-    Money(Money& s) : Script(s) {
-        le.update(*this, s.le);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Money(*this);
-    }
-};
+    branch(model, letters, INT_VAR_SIZE_MIN(), INT_VAL_MIN(), nullptr, print_letter);
 
-/** \brief Main-function
- *  \relates Money
- */
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output_text(model, "\t{");
+    output(model, letters, format);
+    output_text(model, "}\n");
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    Options opt("SEND+MORE=MONEY");
-    opt.model(Money::MODEL_SINGLE);
-    opt.model(Money::MODEL_SINGLE, "single", "use single linear equation");
-    opt.model(Money::MODEL_CARRY, "carry", "use carry");
+    ModelOptions opt("SEND+MORE=MONEY");
+    opt.model(MODEL_SINGLE);
+    opt.model(MODEL_SINGLE, "single", "use single linear equation");
+    opt.model(MODEL_CARRY, "carry", "use carry");
     opt.solutions(0);
     opt.iterations(20000);
     opt.parse_strict(argc, argv);
-    Script::run<Money, DFS, Options>(opt);
-    return 0;
+    Model model = money_model(opt);
+    run_model(opt, std::move(model));
 }
 
 // STATISTICS: example-any

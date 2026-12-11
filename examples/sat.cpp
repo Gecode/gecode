@@ -3,17 +3,12 @@
  *     Raphael Reischuk <reischuk@cs.uni-sb.de>
  *     Guido Tack <tack@gecode.dev>
  *
- *  Contributing authors:
- *     Mikael Zayenz Lagerkvist <lagerkvist@gecode.dev>
- *
  *  Copyright:
  *     Raphael Reischuk, 2008
  *     Guido Tack, 2008
- *     Mikael Zayenz Lagerkvist, 2026
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -33,13 +28,11 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
+#include <gecode/model/driver.hh>
 
-#include <string>
+#include <vector>
 
 using namespace Gecode;
 
@@ -65,6 +58,7 @@ repeat clauses {
 } // namespace
 
 /**
+ * \file
  * \brief %Example: CNF SAT solver
  *
  * SAT finds assignments of Boolean variables such
@@ -98,54 +92,33 @@ repeat clauses {
  *
  * \ingroup Example
  */
-class Sat : public Script {
-private:
-    /// The Boolean variables
-    BoolVarArray x;
-
-public:
-    /// The actual problem
-    Sat(const InstanceOptions& opt) : Script(opt) {
-        Instance::Data d = opt.data();
-        x = BoolVarArray(*this, static_cast<int>(d.integer("vars")), 0, 1);
-        for (int c = 0; c < d.size("clause"); c++) {
-            IntArgs literals = d.ints("clause", {c});
-            BoolVarArgs positives, negatives;
-            for (int l : literals)
-                if (l > 0)
-                    positives << x[l - 1];
-                else
-                    negatives << x[-l - 1];
-            clause(*this, BOT_OR, positives, negatives, 1);
-        }
-        branch(*this, x, BOOL_VAR_AFC_MAX(), BOOL_VAL_MIN());
+static Model
+sat_model(const Instance::Data& d) {
+    Model model;
+    auto x = model.bool_vars(static_cast<int>(d.integer("vars")), 0, 1);
+    for (int c = 0; c < d.size("clause"); c++) {
+        std::vector<BoolRef> positives, negatives;
+        for (int l : d.ints("clause", {c}))
+            if (l > 0)
+                positives.push_back(x[l - 1]);
+            else
+                negatives.push_back(x[-l - 1]);
+        clause(model, BOT_OR, positives, negatives, 1);
     }
 
-    /// Constructor for cloning
-    Sat(Sat& s) : Script(s) {
-        x.update(*this, s.x);
-    }
+    branch(model, x, BOOL_VAR_AFC_MAX(), BOOL_VAL_MIN());
+    ModelOutputFormat format;
+    format.separator = ", ";
+    format.boolalpha = false;
+    output_text(model, "solution:\n{");
+    output(model, x, format);
+    output_text(model, "}\n");
+    return model;
+}
 
-    /// Perform copying during cloning
-    Space*
-    copy() override {
-        return new Sat(*this);
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "solution:\n" << x << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates SAT
- */
 int
 main(int argc, char* argv[]) {
-
-    InstanceOptions opt("SAT", instance_spec);
+    ModelDriverOptions<InstanceOptions> opt("SAT", instance_spec);
     opt.parse(argc, argv);
     if (argc > 2) {
         std::cerr << "Error: unexpected arguments after the DIMACS file" << '\n';
@@ -159,16 +132,15 @@ main(int argc, char* argv[]) {
             std::cerr << "Error: cannot read file '" << opt.instance() << "'" << '\n';
         return 1;
     }
+    Instance::Data d;
     try {
-        // Read here to report errors before solving starts
-        (void)opt.data();
+        d = opt.data();
     } catch (const Instance::Error& e) {
         std::cerr << e.what() << '\n';
         return 1;
     }
 
-    // Run SAT solver
-    Script::run<Sat, DFS, InstanceOptions>(opt);
+    run_model(opt, sat_model(d));
     return 0;
 }
 

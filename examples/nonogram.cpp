@@ -30,11 +30,9 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
-#include <string>
+#include <vector>
 
 using namespace Gecode;
 
@@ -112,7 +110,29 @@ check sum(col) + count(col) - 1 <= height "the clues of a column do not fit into
 
 } // namespace
 
+enum {
+    BRANCH_NONE,
+    BRANCH_AFC,
+};
+
+static DFA
+line(const int* spec, int& spos) {
+    REG r0(0), r1(1);
+    REG border = *r0;
+    REG between = +r0;
+    int hints = spec[spos++];
+    REG r = border;
+    if (hints > 0) {
+        r += r1(spec[spos], spec[spos]);
+        spos++;
+        for (int i = hints - 1; i--; spos++)
+            r += between + r1(spec[spos], spec[spos]);
+    }
+    return r + border;
+}
+
 /**
+ * \file
  * \brief %Example: %Nonogram
  *
  * This example solves nonograms. A nonogram is composed of a matrix of
@@ -130,163 +150,91 @@ check sum(col) + count(col) - 1 <= height "the clues of a column do not fit into
  * as a case study.
  *
  * \ingroup Example
- *
  */
-class Nonogram : public Script {
-protected:
-    /// Specification read from a file
-    IntSharedArray file;
-    /// Specification to be used
-    const int* spec;
-    /// Fields of board
-    BoolVarArray b;
+static Model
+nonogram_model(const InstanceOptions& opt, const int* spec) {
+    const int width = spec[0];
+    const int height = spec[1];
+    Model model;
+    auto x = model.bool_vars(width * height);
+    auto grid = model.matrix(x, width, height);
 
-    /// Return width of board
-    int
-    width() const {
-        return spec[0];
+    int spos = 2;
+    for (int w = 0; w < width; w++) {
+        extensional(model, grid.column(w), line(spec, spos));
     }
-    /// Return height of board
-    int
-    height() const {
-        return spec[1];
+    for (int h = 0; h < height; h++) {
+        extensional(model, grid.row(h), line(spec, spos));
     }
 
-    /// Returns next regular expression for line starting from spos
-    DFA
-    line(int& spos) {
-        REG r0(0), r1(1);
-        REG border = *r0;
-        REG between = +r0;
-        int hints = spec[spos++];
-        REG r = border;
-        if (hints > 0) {
-            r += r1(spec[spos], spec[spos]);
-            spos++;
-            for (int i = hints - 1; i--; spos++)
-                r += between + r1(spec[spos], spec[spos]);
+    switch (opt.branching()) {
+    case BRANCH_NONE: {
+        int cols = 0;
+        int rows = 0;
+        spos = 2;
+        for (int w = 0; w < width; w++) {
+            int hint = spec[spos++];
+            cols += hint;
+            spos += hint;
         }
-        return r + border;
-    }
-
-public:
-    // Branching variants
-    enum {
-        BRANCH_NONE, ///< Branch on rows/columns in order
-        BRANCH_AFC,  ///< Use AFC for branching
-    };
-
-    /// Construction of the model.
-    Nonogram(const InstanceOptions& opt)
-        : Script(opt), spec(specification(opt, file)), b(*this, width() * height(), 0, 1) {
-        Matrix<BoolVarArray> m(b, width(), height());
-
-        {
-            int spos = 2;
-            // Post constraints for columns
-            for (int w = 0; w < width(); w++)
-                extensional(*this, m.col(w), line(spos));
-            // Post constraints for rows
-            for (int h = 0; h < height(); h++)
-                extensional(*this, m.row(h), line(spos));
+        for (int h = 0; h < height; h++) {
+            int hint = spec[spos++];
+            rows += hint;
+            spos += hint;
         }
 
-        switch (opt.branching()) {
-        case BRANCH_NONE: {
-            /*
-             * The following branches either by columns or rows, depending on
-             * whether there are more hints relative to the height or width
-             * for columns or rows.
-             *
-             * This idea is due to Pascal Van Hentenryck and has been suggested
-             * to us by Hakan Kjellerstrand.
-             */
-
-            // Number of hints for columns
-            int cols = 0;
-            // Number of hints for rows
-            int rows = 0;
-            int spos = 2;
-            for (int w = 0; w < width(); w++) {
-                int hint = spec[spos++];
-                cols += hint;
-                spos += hint;
+        if (rows * width > cols * height) {
+            for (int w = 0; w < width; w++) {
+                branch(model, grid.column(w), BOOL_VAR_NONE(), BOOL_VAL_MAX());
             }
-            for (int h = 0; h < height(); h++) {
-                int hint = spec[spos++];
-                rows += hint;
-                spos += hint;
+        } else {
+            for (int h = 0; h < height; h++) {
+                branch(model, grid.row(h), BOOL_VAR_NONE(), BOOL_VAL_MAX());
             }
-
-            if (rows * width() > cols * height()) {
-                for (int w = 0; w < width(); w++)
-                    branch(*this, m.col(w), BOOL_VAR_NONE(), BOOL_VAL_MAX());
-            } else {
-                for (int h = 0; h < height(); h++)
-                    branch(*this, m.row(h), BOOL_VAR_NONE(), BOOL_VAL_MAX());
-            }
-        } break;
-        case BRANCH_AFC:
-            /*
-             * The following just uses the AFC for branching. This is
-             * equivalent to SIZE/AFC in this case since the variables are
-             * binary.
-             */
-            branch(*this, b, BOOL_VAR_AFC_MAX(opt.decay()), BOOL_VAL_MAX());
-            break;
         }
+    } break;
+    case BRANCH_AFC:
+        branch(model, x, BOOL_VAR_AFC_MAX(opt.decay()), BOOL_VAL_MAX());
+        break;
     }
 
-    /// Constructor for cloning \a s
-    Nonogram(Nonogram& s) : Script(s), file(s.file), spec(s.spec) {
-        b.update(*this, s.b);
-    }
-
-    /// Copy space during cloning
-    Space*
-    copy() override {
-        return new Nonogram(*this);
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        Matrix<BoolVarArray> m(b, width(), height());
-        for (int h = 0; h < height(); ++h) {
-            os << '\t';
-            for (int w = 0; w < width(); ++w)
-                os << ((m(w, h).val() == 1) ? '#' : ' ');
-            os << '\n';
+    output_callback(model, "nonogram", {{}, x}, [x, width, height](ModelOutputContext& context) {
+        for (int h = 0; h < height; h++) {
+            context.stream() << '\t';
+            for (int w = 0; w < width; w++)
+                context.stream() << (context.value(x[h * width + w]) ? '#' : ' ');
+            context.stream() << '\n';
         }
-        os << '\n';
-    }
-};
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-/** \brief Main-function
- *  \relates Nonogram
- */
 int
 main(int argc, char* argv[]) {
-    InstanceOptions opt("Nonogram", instance_spec);
+    ModelDriverOptions<InstanceOptions> opt("Nonogram", instance_spec);
     opt.instance("8");
-    opt.branching(Nonogram::BRANCH_AFC);
-    opt.branching(Nonogram::BRANCH_NONE, "none", "Branch on rows/columns in order");
-    opt.branching(Nonogram::BRANCH_AFC, "afc", "Use AFC for branching");
+    opt.branching(BRANCH_AFC);
+    opt.branching(BRANCH_NONE, "none", "Branch on rows/columns in order");
+    opt.branching(BRANCH_AFC, "afc", "Use AFC for branching");
     opt.parse(argc, argv);
+    IntSharedArray file;
+    const int* spec = nullptr;
     try {
-        IntSharedArray file;
-        if (specification(opt, file) == nullptr) {
-            std::cerr << "Error: instance must be a number between 0 and " << n_examples - 1 << " or a file" << '\n';
-            return 1;
-        }
+        spec = specification(opt, file);
     } catch (const Instance::Error& e) {
         std::cerr << e.what() << '\n';
         return 1;
     }
-    Script::run<Nonogram, DFS, InstanceOptions>(opt);
+    if (spec == nullptr) {
+        std::cerr << "Error: instance must be a number between 0 and " << n_examples - 1 << " or a file" << '\n';
+        return 1;
+    }
+
+    run_model(opt, nonogram_model(opt, spec));
     return 0;
 }
 
-#include "examples/nonogram-instances.hpp"
+#include "nonogram-instances.hpp"
 
 // STATISTICS: example-any

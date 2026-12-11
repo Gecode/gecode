@@ -30,148 +30,75 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
 /**
+ * \file
  * \brief %Example: Orthogonal latin squares
  *
  * \ingroup Example
  */
-class OrthoLatinSquare : public Script {
-protected:
-    /// Size of squares
-    const int n;
-    /// Fields of first square
-    IntVarArray x1;
-    /// Fields of second square
-    IntVarArray x2;
+static Model
+ortho_latin_model(const ModelSizeOptions& opt) {
+    const int n = opt.size();
+    const int nn = n * n;
+    Model model;
+    auto x1 = model.int_vars(nn, 1, n);
+    auto x2 = model.int_vars(nn, 1, n);
+    auto m1 = model.matrix(x1, n, n);
+    auto m2 = model.matrix(x2, n, n);
+    auto z = model.int_auxs(nn, 0, nn - 1);
 
-public:
-    /// Access field at position \a i and \a j in first square
-    IntVar&
-    y1(int i, int j) {
-        return x1[i * n + j];
-    }
-    /// Access field at position \a i and \a j in first square
-    const IntVar&
-    y1(int i, int j) const {
-        return x1[i * n + j];
-    }
-    /// Access field at position \a i and \a j in second square
-    IntVar&
-    y2(int i, int j) {
-        return x2[i * n + j];
-    }
-    /// Access field at position \a i and \a j in second square
-    const IntVar&
-    y2(int i, int j) const {
-        return x2[i * n + j];
-    }
-
-    /// Actual model
-    OrthoLatinSquare(const SizeOptions& opt)
-        : Script(opt), n(opt.size()), x1(*this, n * n, 1, n), x2(*this, n * n, 1, n) {
-        const int nn = n * n;
-        IntVarArgs z(*this, nn, 0, n * n - 1);
-
-        distinct(*this, z, opt.ipl());
-        // Connect
-        {
-            IntArgs mod(n * n);
-            IntArgs div(n * n);
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < n; j++) {
-                    mod[i * n + j] = j + 1;
-                    div[i * n + j] = i + 1;
-                }
-            for (int i = nn; i--;) {
-                element(*this, div, z[i], x2[i]);
-                element(*this, mod, z[i], x1[i]);
-            }
+    distinct(model, z, opt.ipl());
+    IntArgs mod(nn);
+    IntArgs div(nn);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) {
+            mod[i * n + j] = j + 1;
+            div[i * n + j] = i + 1;
         }
-
-        // Rows
-        for (int i = n; i--;) {
-            IntVarArgs ry(n);
-            for (int j = n; j--;)
-                ry[j] = y1(i, j);
-            distinct(*this, ry, opt.ipl());
-            for (int j = n; j--;)
-                ry[j] = y2(i, j);
-            distinct(*this, ry, opt.ipl());
-        }
-        for (int j = n; j--;) {
-            IntVarArgs cy(n);
-            for (int i = n; i--;)
-                cy[i] = y1(i, j);
-            distinct(*this, cy, opt.ipl());
-            for (int i = n; i--;)
-                cy[i] = y2(i, j);
-            distinct(*this, cy, opt.ipl());
-        }
-
-        for (int i = 1; i < n; i++) {
-            IntVarArgs ry1(n);
-            IntVarArgs ry2(n);
-            for (int j = n; j--;) {
-                ry1[j] = y1(i - 1, j);
-                ry2[j] = y2(i, j);
-            }
-            rel(*this, ry1, IRT_GQ, ry2);
-        }
-
-        branch(*this, z, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
+    for (int i = nn; i--;) {
+        element(model, div, z[i], x2[i]);
+        element(model, mod, z[i], x1[i]);
     }
 
-    /// Constructor for cloning \a s
-    OrthoLatinSquare(OrthoLatinSquare& s) : Script(s), n(s.n) {
-        x1.update(*this, s.x1);
-        x2.update(*this, s.x2);
+    for (int i = 0; i < n; i++) {
+        distinct(model, m1.row(i), opt.ipl());
+        distinct(model, m2.row(i), opt.ipl());
+    }
+    for (int j = 0; j < n; j++) {
+        distinct(model, m1.column(j), opt.ipl());
+        distinct(model, m2.column(j), opt.ipl());
     }
 
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new OrthoLatinSquare(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int i = 0; i < n; i++) {
-            os << "\t";
-            for (int j = 0; j < n; j++) {
-                os.width(2);
-                os << y1(i, j) << "  ";
-            }
-            os << '\n';
-        }
-        os << '\n';
-        for (int i = 0; i < n; i++) {
-            os << "\t";
-            for (int j = 0; j < n; j++) {
-                os.width(2);
-                os << y2(i, j) << "  ";
-            }
-            os << '\n';
-        }
-        os << '\n';
-    }
-};
+    for (int i = 1; i < n; i++)
+        rel(model, m2.row(i), IRT_LQ, m1.row(i - 1));
 
-/**
- * \brief Main function
- * \relates OrthoLatinSquare
- */
+    branch(model, z, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
+
+    ModelOutputFormat format;
+    format.separator = "  ";
+    format.row_separator = "  \n\t";
+    format.width = 2;
+    for (auto matrix : {m1, m2}) {
+        output_text(model, "\t");
+        output(model, matrix, format);
+        output_text(model, "  \n\n");
+    }
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("OrthoLatinSquare");
+    ModelSizeOptions opt("OrthoLatinSquare");
     opt.size(7);
     opt.ipl(IPL_DOM);
     opt.parse(argc, argv);
-    Script::run<OrthoLatinSquare, DFS, SizeOptions>(opt);
+
+    Model model = ortho_latin_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

@@ -139,8 +139,13 @@ Notes on specific options:
   those components are enabled. FlatZinc requires Model, so a lean build
   without Model disables both explicitly:
   `-DGECODE_ENABLE_MODEL=OFF -DGECODE_ENABLE_FLATZINC=OFF`.
-- **Model quickstarts**: `share/doc/gecode/examples/model` holds the installed
-  Model quickstarts as a standalone project.
+- **Examples**: the examples are Model programs, so a build with
+  `GECODE_ENABLE_MODEL=OFF` builds no examples. The `examples` target builds
+  every example the configuration supports; each example also has its own
+  target, such as `queens`. Installing Gecode with Model copies the example
+  sources and a standalone `CMakeLists.txt` to `share/doc/gecode/examples`.
+  Its `model/` subdirectory holds the Model quickstarts, a separate standalone
+  project.
 - **Deprecated aliases**: `ENABLE_THREADS`, `ENABLE_GIST`, `BUILD_EXAMPLES`,
   and `ENABLE_CPPROFILER` still work with a warning; use the `GECODE_*` names
   above.

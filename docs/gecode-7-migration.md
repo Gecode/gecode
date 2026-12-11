@@ -176,9 +176,11 @@ changes:
   PBS throws `Search::SpokeNoBrancher` instead of returning an unassigned
   solution.
 
-See `examples/crossword.cpp` (posting no-goods and continuing),
-`examples/photo.cpp` (LNS with `SpokeCoverage::Partial`), and
-`examples/qcp.cpp` (per-asset PBS branching).
+`examples/qcp.cpp` shows a typical override: a PBS `spoke()` that calls the
+`ModelScript` default and then posts a different branching for each asset.
+The examples were rewritten in place as Model programs, so
+`examples/crossword.cpp` and `examples/photo.cpp` no longer override these
+hooks.
 
 ## `Cutoff::copy()`
 

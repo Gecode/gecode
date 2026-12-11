@@ -30,12 +30,11 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 using namespace Gecode;
 
@@ -163,49 +162,51 @@ check nodes[0].ready == 0 "the depot (node 0) must open at time 0"
         }
     };
 
-} // namespace
-
-/**
- * \brief %Example: Travelling salesperson with time windows
- *
- * Starting and ending at the depot, visit every customer once such that
- * service at each customer starts within its time window (waiting is
- * allowed). Minimize the total travel time. The instances are from
- * <a href="https://lopez-ibanez.eu/tsptw-instances">López-Ibáñez and
- * Blum's collection</a>. The instance is either the number of a built-in
- * instance or a file from that collection.
- *
- * The tour is built from the depot one customer at a time. With the
- * experimental heuristic search engines, the minimal total travel time
- * is the bound. CABS also uses dominance: a partial tour dominates
- * another if it has visited the same customers, ends at the same
- * customer, and is neither later nor more expensive.
- *
- * \ingroup Example
- */
-class TSPTW : public IntMinimizeScript {
-protected:
-    /// The instance
-    const Problem p;
-    /// Customer at each position of the tour
-    IntVarArray x;
-    /// Position of each customer
-    IntVarArray pos;
-    /// Travel time to each position, and back to the depot
-    IntVarArray c;
-    /// Start of service at each position
-    IntVarArray t;
-    /// Total travel time
-    IntVar total;
-
-public:
     /// Search engines
     enum { SEARCH_BAB, SEARCH_ASTAR, SEARCH_CABS };
-    /// The actual problem
-    TSPTW(const InstanceOptions& opt)
-        : IntMinimizeScript(opt), p(opt), x(*this, p.n - 1, 1, p.n - 1), pos(*this, p.n - 1, 0, p.n - 2),
-          c(*this, p.n, 0, Int::Limits::max), t(*this, p.n - 1, 0, p.w[1]), total(*this, 0, Int::Limits::max) {
-        int n = p.n;
+
+    /// Retained tour variables, for output and search guidance
+    struct Tour {
+        /// Customer at each position of the tour
+        Model::IntRefArray customers;
+        /// Travel time to each position, and back to the depot
+        Model::IntRefArray travel;
+        /// Start of service at each position
+        Model::IntRefArray service;
+        /// Total travel time
+        IntRef total;
+    };
+
+    /**
+     * \file
+     * \brief %Example: Travelling salesperson with time windows
+     *
+     * Starting and ending at the depot, visit every customer once such that
+     * service at each customer starts within its time window (waiting is
+     * allowed). Minimize the total travel time. The instances are from
+     * <a href="https://lopez-ibanez.eu/tsptw-instances">López-Ibáñez and
+     * Blum's collection</a>. The instance is either the number of a built-in
+     * instance or a file from that collection.
+     *
+     * The tour is built from the depot one customer at a time. With the
+     * experimental heuristic search engines, the minimal total travel time
+     * is the bound. CABS also uses dominance: a partial tour dominates
+     * another if it has visited the same customers, ends at the same
+     * customer, and is neither later nor more expensive.
+     *
+     * \ingroup Example
+     */
+    Model
+    tsptw_model(const InstanceOptions& opt, const Problem& p, Tour& tour) {
+        const int n = p.n;
+        Model model;
+        auto x = model.int_vars(n - 1, 1, n - 1);
+        auto pos = model.int_auxs(n - 1, 0, n - 2);
+        auto c = model.int_vars(n, 0, Int::Limits::max);
+        auto t = model.int_vars(n - 1, 0, p.w[1]);
+        auto total = model.int_var(0, Int::Limits::max);
+        tour = {x, c, t, total};
+
         IntArgs d(n * n), from(n), to(n), ready(n), due(n);
         for (int i = 0; i < n * n; i++)
             d[i] = p.d[i];
@@ -215,7 +216,7 @@ public:
             ready[i] = p.w[2 * i];
             due[i] = p.w[2 * i + 1];
         }
-        channel(*this, x, 1, pos, 0, opt.ipl());
+        channel(model, x, 1, pos, 0, opt.ipl());
         // Shortest travel times between customers (not via the depot), as
         // the travel times need not be metric
         IntArgs s(d);
@@ -227,9 +228,9 @@ public:
         for (int j = 1; j < n; j++)
             for (int k = 1; k < n; k++)
                 if ((j != k) && (ready[k] + s[k * n + j] > due[j]))
-                    rel(*this, pos[j - 1] < pos[k - 1]);
-        element(*this, from, x[0], c[0]);
-        rel(*this, t[0] == max(element(ready, x[0]), c[0]));
+                    rel(model, pos[j - 1] < pos[k - 1]);
+        element(model, from, x[0], 0, c[0]);
+        rel(model, t[0] == max(element(ready, x[0]), c[0]));
         // Travel time between consecutive customers
         TupleSet legs(3);
         for (int j = 1; j < n; j++)
@@ -238,148 +239,149 @@ public:
                     legs.add({j, k, d[j * n + k]});
         legs.finalize();
         for (int i = 1; i < n - 1; i++) {
-            extensional(*this, IntVarArgs({x[i - 1], x[i], c[i]}), legs);
-            rel(*this, t[i] == max(element(ready, x[i]), t[i - 1] + c[i]));
+            extensional(model, {x[i - 1], x[i], c[i]}, legs);
+            rel(model, t[i] == max(element(ready, x[i]), t[i - 1] + c[i]));
         }
         for (int i = 0; i < n - 1; i++)
-            rel(*this, t[i] <= element(due, x[i]));
-        element(*this, to, x[n - 2], c[n - 1]);
-        rel(*this, t[n - 2] + c[n - 1] <= due[0]);
-        linear(*this, c, IRT_EQ, total);
+            rel(model, t[i] <= element(due, x[i]));
+        element(model, to, x[n - 2], 0, c[n - 1]);
+        rel(model, t[n - 2] + c[n - 1] <= due[0]);
+        linear(model, c, IRT_EQ, total);
         // Assign the next customer on every alternative: CABS prefix dominance
         // does not account for value exclusions on the unassigned suffix.
-        branch(*this, x, INT_VAR_NONE(), INT_VALUES_MIN());
+        branch(model, x, INT_VAR_NONE(), INT_VALUES_MIN());
+        minimize(model, total);
+
+        output_callback(model, "tsptw", {Model::IntExprArgs(x) << total}, [x, total](ModelOutputContext& context) {
+            context.stream() << "\tTour: 0";
+            for (IntRef customer : x)
+                context.stream() << " -> " << context.var(customer);
+            context.stream() << " -> 0" << '\n' << "\tTravel time: " << context.var(total) << '\n';
+        });
+        return model;
     }
-    /// Return cost
-    IntVar
-    cost() const override {
-        return total;
-    }
-    /// Return the number of positions assigned from the start
+
+#ifdef GECODE_HAS_EXPERIMENTAL
+    /// Return the number of positions of \a tour assigned from the start in \a home
     int
-    prefix() const {
+    prefix(const ModelSpace& home, const Tour& tour) {
         int k = 0;
-        while ((k < x.size()) && x[k].assigned())
+        while (std::cmp_less(k, tour.customers.size()) && home.var(tour.customers[k]).assigned())
             k++;
         return k;
     }
-    /// Store the customers in the first \a k positions in \a v
+
+    /// Store the customers in the first \a k positions of \a tour in \a home in \a v
     void
-    visited(int k, Support::BitSet<Region>& v) const {
+    visited(const ModelSpace& home, const Tour& tour, int k, Support::BitSet<Region>& v) {
         for (int i = 0; i < k; i++)
-            v.set(static_cast<unsigned int>(x[i].val()));
+            v.set(static_cast<unsigned int>(home.var(tour.customers[i]).val()));
     }
-    /// Whether the first \a k positions of this and \a s visit the same customers
+
+    /// Whether the first \a k positions of \a a and \a b visit the same customers
     bool
-    same_visited(const TSPTW& s, int k) const {
+    same_visited(const ModelSpace& a, const ModelSpace& b, const Tour& tour, int k) {
         Region r;
-        Support::BitSet<Region> v(r, static_cast<unsigned int>(p.n));
-        visited(k, v);
+        Support::BitSet<Region> v(r, static_cast<unsigned int>(tour.customers.size() + 1));
+        visited(a, tour, k, v);
         // Both prefixes visit k different customers, so inclusion is equality
         for (int i = 0; i < k; i++)
-            if (!v.get(static_cast<unsigned int>(s.x[i].val())))
+            if (!v.get(static_cast<unsigned int>(b.var(tour.customers[i]).val())))
                 return false;
         return true;
     }
-    /// Return the travel time of the first \a k (assigned) positions
+
+    /// Return the travel time of the first \a k (assigned) positions of \a tour in \a home
     int
-    prefix_cost(int k) const {
+    prefix_cost(const ModelSpace& home, const Tour& tour, int k) {
         int s = 0;
         for (int i = 0; i < k; i++)
-            s += c[i].val();
+            s += home.var(tour.travel[i]).val();
         return s;
     }
-    /// Whether this partial tour dominates \a s
+
+    /// Whether the partial tour of \a a dominates the one of \a b
     bool
-    dominates(const TSPTW& s) const {
-        int k = prefix();
-        if ((k == 0) || (k != s.prefix()) || (x[k - 1].val() != s.x[k - 1].val()))
+    dominates(const ModelSpace& a, const ModelSpace& b, const Tour& tour) {
+        int k = prefix(a, tour);
+        if ((k == 0) || (k != prefix(b, tour)) ||
+            (a.var(tour.customers[k - 1]).val() != b.var(tour.customers[k - 1]).val()))
             return false;
-        return (t[k - 1].val() <= s.t[k - 1].val()) && (prefix_cost(k) <= s.prefix_cost(k)) && same_visited(s, k);
+        return (a.var(tour.service[k - 1]).val() <= b.var(tour.service[k - 1]).val()) &&
+               (prefix_cost(a, tour, k) <= prefix_cost(b, tour, k)) && same_visited(a, b, tour, k);
     }
-    /// Return a key for dominance
+
+    /// Return a key for dominance of the partial tour in \a home
     std::size_t
-    key() const {
-        int k = prefix();
+    dominance_key(const ModelSpace& home, const Tour& tour) {
+        int k = prefix(home, tour);
         Region r;
-        unsigned int n = static_cast<unsigned int>(p.n);
+        unsigned int n = static_cast<unsigned int>(tour.customers.size() + 1);
         Support::BitSet<Region> v(r, n);
-        visited(k, v);
+        visited(home, tour, k, v);
         // The customers in increasing order, so that equal sets hash equally
         std::size_t h = 0;
         for (unsigned int i = v.next(0); i < n; i = v.next(i + 1))
             cmb_hash(h, i);
-        cmb_hash(h, k > 0 ? x[k - 1].val() : 0);
+        cmb_hash(h, k > 0 ? home.var(tour.customers[k - 1]).val() : 0);
         return h;
     }
-    /// Constructor for cloning \a s
-    TSPTW(TSPTW& s) : IntMinimizeScript(s), p(s.p) {
-        x.update(*this, s.x);
-        pos.update(*this, s.pos);
-        c.update(*this, s.c);
-        t.update(*this, s.t);
-        total.update(*this, s.total);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new TSPTW(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tTour: 0";
-        for (auto xi : x)
-            os << " -> " << xi;
-        os << " -> 0" << '\n' << "\tTravel time: " << total << '\n';
-    }
-};
+#endif
 
-/** \brief Main-function
- *  \relates TSPTW
- */
+    /// Run \a model with the search engine that \a opt selects
+    void
+    run_search(ModelDriverOptions<InstanceOptions>& opt, Model model, [[maybe_unused]] const Tour& tour) {
+        switch (opt.search()) {
+        case SEARCH_BAB:
+            run_model(opt, std::move(model));
+            break;
+#ifdef GECODE_HAS_EXPERIMENTAL
+        case SEARCH_ASTAR:
+        case SEARCH_CABS: {
+            Search::HeuristicGuidance g(Sense::Minimize, [&tour](const Space& s) -> std::int64_t {
+                return down_cast<const ModelSpace&>(s).var(tour.total).min();
+            });
+            g.dominates = [&tour](const Space& a, const Space& b) {
+                return dominates(down_cast<const ModelSpace&>(a), down_cast<const ModelSpace&>(b), tour);
+            };
+            g.dominance_key = [&tour](const Space& s) { return dominance_key(down_cast<const ModelSpace&>(s), tour); };
+            opt.guidance(&g);
+            if (opt.search() == SEARCH_ASTAR)
+                ModelScript::run<ModelScript, AStar>(opt, std::move(model));
+            else
+                ModelScript::run<ModelScript, CABS>(opt, std::move(model));
+            // The guidance lives only in this block
+            opt.guidance(nullptr);
+        } break;
+#endif
+        }
+    }
+
+} // namespace
+
 int
 main(int argc, char* argv[]) {
-    InstanceOptions opt("TSPTW", instance_spec);
+    ModelDriverOptions<InstanceOptions> opt("TSPTW", instance_spec);
     opt.instance("0");
     opt.solutions(0);
-    opt.search(TSPTW::SEARCH_BAB);
-    opt.search(TSPTW::SEARCH_BAB, "bab", "branch and bound");
+    opt.search(SEARCH_BAB);
+    opt.search(SEARCH_BAB, "bab", "branch and bound");
 #ifdef GECODE_HAS_EXPERIMENTAL
-    opt.search(TSPTW::SEARCH_ASTAR, "astar", "A*");
-    opt.search(TSPTW::SEARCH_CABS, "cabs", "complete anytime beam search");
+    opt.search(SEARCH_ASTAR, "astar", "A*");
+    opt.search(SEARCH_CABS, "cabs", "complete anytime beam search");
 #endif
     opt.parse(argc, argv);
     try {
-        Problem p(opt);
+        const Problem p(opt);
         if (!p.valid()) {
             std::cerr << "Error: instance must be a number between 0 and " << n_instances - 1 << " or a file" << '\n';
             return 1;
         }
+        Tour tour;
+        run_search(opt, tsptw_model(opt, p, tour), tour);
     } catch (const Instance::Error& e) {
         std::cerr << e.what() << '\n';
         return 1;
-    }
-    switch (opt.search()) {
-    case TSPTW::SEARCH_BAB:
-        IntMinimizeScript::run<TSPTW, BAB, InstanceOptions>(opt);
-        break;
-#ifdef GECODE_HAS_EXPERIMENTAL
-    case TSPTW::SEARCH_ASTAR:
-    case TSPTW::SEARCH_CABS: {
-        Search::HeuristicGuidance g(
-            Sense::Minimize, [](const Space& s) -> std::int64_t { return down_cast<const TSPTW&>(s).cost().min(); });
-        g.dominates = [](const Space& a, const Space& b) {
-            return down_cast<const TSPTW&>(a).dominates(down_cast<const TSPTW&>(b));
-        };
-        g.dominance_key = [](const Space& s) { return down_cast<const TSPTW&>(s).key(); };
-        opt.guidance(&g);
-        if (opt.search() == TSPTW::SEARCH_ASTAR)
-            IntMinimizeScript::run<TSPTW, AStar, InstanceOptions>(opt);
-        else
-            IntMinimizeScript::run<TSPTW, CABS, InstanceOptions>(opt);
-    } break;
-#endif
     }
     return 0;
 }
