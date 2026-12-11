@@ -1,0 +1,123 @@
+diff --git 1/private/tmp/compact034-raw-src/gecode/int/var-imp/int.hpp 2/private/tmp/compact034-fl-src/gecode/int/var-imp/int.hpp
+index 1a1003ed86..1d2dc008fc 100644
+--- 1/private/tmp/compact034-raw-src/gecode/int/var-imp/int.hpp
++++ 2/private/tmp/compact034-fl-src/gecode/int/var-imp/int.hpp
+@@ -64,6 +64,39 @@ namespace Gecode { namespace Int {
+   IntVarImp::RangePair::RangePair(int mn, int mx)
+     : min(mn), max(mx) {}
+ 
++  forceinline IntVarImp::RangePair*
++  IntVarImp::allocate_buffer(Space& home, unsigned int capacity) {
++    static_assert(sizeof(RangePair) == 8, "free-list size assumptions");
++    static_assert(alignof(RangePair) <= GECODE_MEMORY_ALIGNMENT,
++                  "free-list alignment assumption");
++    if (capacity == 2) {
++      RangePair* p=static_cast<RangePair*>(home.fl_alloc<2*sizeof(RangePair)>());
++      compact034_fl_allocated(capacity,p); return p;
++    }
++    if (capacity == 3) {
++      RangePair* p=static_cast<RangePair*>(home.fl_alloc<3*sizeof(RangePair)>());
++      compact034_fl_allocated(capacity,p); return p;
++    }
++    return home.alloc<RangePair>(capacity);
++  }
++
++  forceinline void
++  IntVarImp::free_buffer(Space& home, RangePair* p, unsigned int capacity) {
++    if (p == nullptr)
++      return;
++    if (capacity == 2) {
++      compact034_fl_freed(capacity,p);
++      FreeList* f = reinterpret_cast<FreeList*>(p);
++      home.fl_dispose<2*sizeof(RangePair)>(f,f);
++    } else if (capacity == 3) {
++      compact034_fl_freed(capacity,p);
++      FreeList* f = reinterpret_cast<FreeList*>(p);
++      home.fl_dispose<3*sizeof(RangePair)>(f,f);
++    } else {
++      home.free<RangePair>(p,capacity);
++    }
++  }
++
+   forceinline IntVarImp::RangePair*
+   IntVarImp::resize_buffer(Space& home, RangePair* p,
+                            unsigned int capacity,
+@@ -73,13 +106,13 @@ namespace Gecode { namespace Int {
+ #ifdef GECODE_HAS_FAULT_INJECTION
+     Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+-    RangePair* np = home.alloc<RangePair>(new_capacity);
++    RangePair* np = allocate_buffer(home,new_capacity);
+     compact033_allocated(nullptr,capacity,new_capacity,p,np);
+     compact028_copy(static_cast<unsigned long long>(initialized)*sizeof(RangePair));
+     for (unsigned int i=0; i<initialized; i++)
+       np[i] = p[i];
+     if (p != nullptr)
+-      home.free<RangePair>(p,capacity);
++      free_buffer(home,p,capacity);
+     return np;
+   }
+ 
+@@ -463,7 +496,7 @@ namespace Gecode { namespace Int {
+ #ifdef GECODE_HAS_FAULT_INJECTION
+         Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+-        result = home.alloc<RangePair>(capacity);
++        result = allocate_buffer(home,capacity);
+         compact033_allocated(nullptr,0,capacity,nullptr,result);
+         for (unsigned int j=0; j<n; j++)
+           result[j] = old[j];
+@@ -479,7 +512,7 @@ namespace Gecode { namespace Int {
+ #ifdef GECODE_HAS_FAULT_INJECTION
+           Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+-          result = home.alloc<RangePair>(capacity);
++          result = allocate_buffer(home,capacity);
+           compact033_allocated(nullptr,0,capacity,nullptr,result);
+           for (unsigned int j=0; j<n; j++)
+             result[j] = local[j];
+@@ -511,7 +544,7 @@ namespace Gecode { namespace Int {
+       }
+       if (n == 0) {
+         if (result != nullptr)
+-          home.free<RangePair>(result,capacity);
++          free_buffer(home,result,capacity);
+         return fail(home);
+       }
+       if (!detached && (n == _range_count))
+@@ -525,7 +558,7 @@ namespace Gecode { namespace Int {
+                                    out[0].min,out[n-1].max,s);
+       if (me == ME_INT_NONE) {
+         if (result != nullptr)
+-          home.free<RangePair>(result,capacity);
++          free_buffer(home,result,capacity);
+         return me;
+       }
+       if (result != nullptr)
+@@ -668,7 +701,7 @@ namespace Gecode { namespace Int {
+ #ifdef GECODE_HAS_FAULT_INJECTION
+         Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+-        result = home.alloc<RangePair>(result_capacity);
++        result = allocate_buffer(home,result_capacity);
+         compact033_allocated(nullptr,0,result_capacity,nullptr,result);
+         for (unsigned int j=0; j<n; j++) result[j] = _pairs[j];
+       } else if (required > result_capacity) {
+@@ -761,7 +794,7 @@ namespace Gecode { namespace Int {
+       const RangePair p = have_single ? single
+         : (detached ? result[0] : _pairs[0]);
+       if (detached)
+-        home.free<RangePair>(result,result_capacity);
++        free_buffer(home,result,result_capacity);
+       return set_interval(home,p.min,p.max);
+     }
+     if (detached)
+@@ -815,7 +848,7 @@ namespace Gecode { namespace Int {
+ #ifdef GECODE_HAS_FAULT_INJECTION
+         Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+-        result = home.alloc<RangePair>(result_capacity);
++        result = allocate_buffer(home,result_capacity);
+         compact033_allocated(nullptr,0,result_capacity,nullptr,result);
+         for (unsigned int j=0; j<n; j++) result[j] = _pairs[j];
+       } else if (required > result_capacity) {

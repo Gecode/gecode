@@ -1,0 +1,276 @@
+--- a/gecode/int/var-imp.hpp
++++ b/gecode/int/var-imp.hpp
+@@ -39,6 +39,25 @@
+
+ namespace Gecode { namespace Int {
+
++  // Disposable compact-028 instrumentation; never part of production.
++  GECODE_INT_EXPORT void compact028_call(unsigned int family, bool depends,
++                                         unsigned int ranges);
++  GECODE_INT_EXPORT void compact028_move(unsigned long long bytes);
++  GECODE_INT_EXPORT void compact028_copy(unsigned long long bytes);
++  GECODE_INT_EXPORT void compact028_alloc(unsigned int reason,
++                                          unsigned long long bytes);
++  GECODE_INT_EXPORT void compact028_clone(const void* identity);
++  class Compact028Guard {
++  private:
++    unsigned int family, old_count, old_size;
++    const unsigned int *count, *size;
++  public:
++    Compact028Guard(unsigned int f, const unsigned int* c,
++                    const unsigned int* s)
++      : family(f), old_count(*c), old_size(*s), count(c), size(s) {}
++    GECODE_INT_EXPORT ~Compact028Guard(void);
++  };
++
+   class IntVarImp;
+   class BoolVarImp;
+
+--- a/gecode/int/var-imp/int.hpp
++++ b/gecode/int/var-imp/int.hpp
+@@ -74,6 +74,7 @@
+     Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+ #endif
+     RangePair* np = home.alloc<RangePair>(new_capacity);
++    compact028_copy(static_cast<unsigned long long>(initialized)*sizeof(RangePair));
+     for (unsigned int i=0; i<initialized; i++)
+       np[i] = p[i];
+     if (p != nullptr)
+@@ -249,6 +250,8 @@
+
+   forceinline ModEvent
+   IntVarImp::gq(Space& home, int n) {
++    Compact028Guard trace(0,&_range_count,&_size);
++    compact028_call(0,false,_range_count);
+     if (n <= min()) return ME_INT_NONE;
+     if (n > max())  return fail(home);
+     ModEvent me = gq_full(home,n);
+@@ -270,6 +273,8 @@
+
+   forceinline ModEvent
+   IntVarImp::lq(Space& home, int n) {
++    Compact028Guard trace(1,&_range_count,&_size);
++    compact028_call(1,false,_range_count);
+     if (n >= max()) return ME_INT_NONE;
+     if (n < min())  return fail(home);
+     ModEvent me = lq_full(home,n);
+@@ -291,6 +296,8 @@
+
+   forceinline ModEvent
+   IntVarImp::eq(Space& home, int n) {
++    Compact028Guard trace(2,&_range_count,&_size);
++    compact028_call(2,false,_range_count);
+     if ((n < min()) || (n > max()))
+       return fail(home);
+     if ((_size == 1) && (dom.min == n))
+@@ -313,6 +320,8 @@
+
+   forceinline ModEvent
+   IntVarImp::nq(Space& home, int n) {
++    Compact028Guard trace(3,&_range_count,&_size);
++    compact028_call(3,false,_range_count);
+     if ((n < min()) || (n > max()))
+       return ME_INT_NONE;
+     return nq_full(home,n);
+@@ -889,6 +898,7 @@
+           frontier_n = 0;
+           const unsigned int untouched = old_count-read;
+           if (untouched > 0) {
++            compact028_copy(static_cast<unsigned long long>(untouched)*sizeof(RangePair));
+             std::memcpy(result+n,_pairs+read,
+                         untouched*sizeof(RangePair));
+             n += untouched;
+@@ -898,9 +908,11 @@
+           const unsigned int untouched = old_count-read;
+           ensure_output_capacity(home,std::max(old_count,n),
+                                  n+frontier_n+untouched);
+-          if ((untouched > 0) && (n+frontier_n != read))
++          if ((untouched > 0) && (n+frontier_n != read)) {
++            compact028_move(static_cast<unsigned long long>(untouched)*sizeof(RangePair));
+             std::memmove(_pairs+n+frontier_n,_pairs+read,
+                          untouched*sizeof(RangePair));
++          }
+           for (unsigned int j=0; j<frontier_n; j++)
+             _pairs[n+j] = frontier[j];
+           n += frontier_n+untouched;
+@@ -930,18 +942,24 @@
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::narrow_r(Space& home, I& i, bool depends) {
++    Compact028Guard trace(4,&_range_count,&_size);
++    compact028_call(4,depends,_range_count);
+     return narrow_ranges(home,i,depends);
+   }
+
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::inter_r(Space& home, I& i, bool depends) {
++    Compact028Guard trace(5,&_range_count,&_size);
++    compact028_call(5,depends,_range_count);
+     return inter_ranges(home,i,depends);
+   }
+
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::minus_r(Space& home, I& i, bool depends) {
++    Compact028Guard trace(6,&_range_count,&_size);
++    compact028_call(6,depends,_range_count);
+     if (depends)
+       return minus_ranges(home,i,true);
+     if (!i())
+@@ -990,6 +1008,8 @@
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::narrow_v(Space& home, I& i, bool depends) {
++    Compact028Guard trace(7,&_range_count,&_size);
++    compact028_call(7,depends,_range_count);
+     Iter::Values::ToRanges<I> r(i);
+     return inter_ranges(home,r,depends);
+   }
+@@ -997,6 +1017,8 @@
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::inter_v(Space& home, I& i, bool depends) {
++    Compact028Guard trace(8,&_range_count,&_size);
++    compact028_call(8,depends,_range_count);
+     Iter::Values::ToRanges<I> r(i);
+     return inter_ranges(home,r,depends);
+   }
+@@ -1004,6 +1026,8 @@
+   template<class I>
+   forceinline ModEvent
+   IntVarImp::minus_v(Space& home, I& i, bool depends) {
++    Compact028Guard trace(9,&_range_count,&_size);
++    compact028_call(9,depends,_range_count);
+     if (depends) {
+       Iter::Values::ToRanges<I> r(i);
+       return minus_ranges(home,r,true);
+--- a/gecode/int/var-imp/int.cpp
++++ b/gecode/int/var-imp/int.cpp
+@@ -36,8 +36,47 @@
+  */
+
+ #include <gecode/int.hh>
++#include <cstdio>
++#include <unordered_set>
+
++namespace {
++  struct Compact028Counters {
++    unsigned long long calls[10][2][3]{};
++    unsigned long long moved=0, copied=0, allocations[5]{}, allocation_bytes[5]{};
++    unsigned long long outcomes[10][5]{}, discarded[10]{}, surviving[10]{}, first_clone_growth[10]{};
++    std::unordered_set<const void*> exact_clones;
++    ~Compact028Counters(void) {
++      std::fprintf(stderr,"COMPACT028 {\"calls\":[");
++      bool first=true;
++      for (unsigned int f=0; f<10; f++) for (unsigned int d=0; d<2; d++)
++        for (unsigned int s=0; s<3; s++) if (calls[f][d][s]) {
++          std::fprintf(stderr,"%s{\"family\":%u,\"depends\":%u,\"shape\":%u,\"count\":%llu}",first?"":",",f,d,s,calls[f][d][s]); first=false;
++        }
++      std::fprintf(stderr,"],\"moved_bytes\":%llu,\"copied_bytes\":%llu,\"allocations\":[",moved,copied);
++      for (unsigned int r=0;r<5;r++) std::fprintf(stderr,"%s{\"reason\":%u,\"count\":%llu,\"bytes\":%llu}",r?",":"",r,allocations[r],allocation_bytes[r]);
++      std::fprintf(stderr,"],\"outcomes\":["); first=true;
++      for(unsigned int f=0;f<10;f++) for(unsigned int o=0;o<5;o++) if(outcomes[f][o]) { std::fprintf(stderr,"%s{\"family\":%u,\"outcome\":%u,\"count\":%llu}",first?"":",",f,o,outcomes[f][o]); first=false; }
++      std::fprintf(stderr,"],\"discarded_ranges\":["); for(unsigned int f=0;f<10;f++) std::fprintf(stderr,"%s%llu",f?",":"",discarded[f]);
++      std::fprintf(stderr,"],\"surviving_ranges\":["); for(unsigned int f=0;f<10;f++) std::fprintf(stderr,"%s%llu",f?",":"",surviving[f]);
++      std::fprintf(stderr,"],\"first_clone_growth\":["); for(unsigned int f=0;f<10;f++) std::fprintf(stderr,"%s%llu",f?",":"",first_clone_growth[f]); std::fprintf(stderr,"]}\n");
++    }
++  } compact028;
++}
++
+ namespace Gecode { namespace Int {
++  void compact028_call(unsigned int f,bool d,unsigned int r) { compact028.calls[f][d][r==1?0:r==2?1:2]++; }
++  void compact028_move(unsigned long long b) { compact028.moved += b; }
++  void compact028_copy(unsigned long long b) { compact028.copied += b; }
++  void compact028_alloc(unsigned int r,unsigned long long b) { compact028.allocations[r]++; compact028.allocation_bytes[r]+=b; }
++  void compact028_clone(const void* p) { compact028.exact_clones.insert(p); }
++  Compact028Guard::~Compact028Guard(void) {
++    const unsigned int nc=*count, ns=*size;
++    const unsigned int outcome=(ns==old_size)?0:(nc==1&&old_count>1)?2:(nc>old_count)?3:(nc<old_count)?4:1;
++    compact028.outcomes[family][outcome]++;
++    if(old_count>nc) compact028.discarded[family]+=old_count-nc;
++    compact028.surviving[family]+=nc;
++    if((nc>old_count) && compact028.exact_clones.erase(count)) compact028.first_clone_growth[family]++;
++  }
+
+   unsigned int
+   IntVarImp::next_capacity(unsigned int current, unsigned int required) {
+@@ -52,6 +91,7 @@
+     if (n <= _capacity)
+       return;
+     const unsigned int nc = next_capacity(_capacity,n);
++    compact028_alloc(0,static_cast<unsigned long long>(nc)*sizeof(RangePair));
+     if (_pairs == nullptr) {
+       RangePair* np = resize_buffer(home,nullptr,0,0,nc);
+       np[0] = dom;
+@@ -69,6 +109,7 @@
+     if (n <= _capacity)
+       return;
+     const unsigned int nc = next_capacity(_capacity,n);
++    compact028_alloc(1,static_cast<unsigned long long>(nc)*sizeof(RangePair));
+     _pairs = resize_buffer(home,_pairs,_capacity,initialized,nc);
+     _capacity = nc;
+   }
+@@ -81,6 +122,7 @@
+       return;
+     const unsigned int nc =
+       std::max(2U,_range_count + ((_range_count+1U) >> 1));
++    compact028_alloc(2,static_cast<unsigned long long>(nc)*sizeof(RangePair));
+     RangePair* np;
+     try {
+       np = resize_buffer(home,nullptr,0,0,nc);
+@@ -385,6 +427,7 @@
+       _range_count -= first;
+       _size -= removed;
+       if (first > 0) {
++        compact028_move(static_cast<unsigned long long>(_range_count)*sizeof(RangePair));
+         std::memmove(_pairs,_pairs+first,_range_count*sizeof(RangePair));
+         if (_range_count <= (_capacity-1U)/4U)
+           contract_capacity(home,old_count);
+@@ -430,6 +473,7 @@
+         me = assigned() ? ME_INT_VAL : ME_INT_BND;
+       } else {
+         // A bounds split always creates exactly two ranges.
++        compact028_alloc(3,2*sizeof(RangePair));
+         _pairs = resize_buffer(home,nullptr,0,0,2);
+         _capacity = 2;
+         _pairs[0] = RangePair(dom.min,m-1);
+@@ -465,9 +509,11 @@
+       } else {
+         const unsigned int following =
+           _range_count - static_cast<unsigned int>(idx) - 1;
+-        if (following > 0)
++        if (following > 0) {
++          compact028_move(static_cast<unsigned long long>(following)*sizeof(RangePair));
+           std::memmove(_pairs+idx,_pairs+idx+1,
+                        following*sizeof(RangePair));
++        }
+         _range_count--;
+         if (idx == 0)
+           dom.min = _pairs[0].min;
+@@ -487,9 +533,11 @@
+         ensure_capacity(home,_range_count+1);
+       const unsigned int following =
+         _range_count - static_cast<unsigned int>(idx) - 1;
+-      if (following > 0)
++      if (following > 0) {
++        compact028_move(static_cast<unsigned long long>(following)*sizeof(RangePair));
+         std::memmove(_pairs+idx+2,_pairs+idx+1,
+                      following*sizeof(RangePair));
++      }
+       _pairs[idx].max = m-1;
+       _pairs[idx+1] = RangePair(m+1,cur.max);
+       _range_count++;
+@@ -511,9 +559,12 @@
+       _range_count(x._range_count), _capacity(0), _size(x._size) {
+     if (x._pairs != nullptr) {
+       _capacity = _range_count;
++      compact028_alloc(4,static_cast<unsigned long long>(_capacity)*sizeof(RangePair));
++      compact028_copy(static_cast<unsigned long long>(_capacity)*sizeof(RangePair));
+       _pairs = resize_buffer(home,nullptr,0,0,_capacity);
+       for (unsigned int i=0; i<_range_count; i++)
+         _pairs[i] = x._pairs[i];
++      compact028_clone(&_range_count);
+     }
+     assert(consistent());
+   }
