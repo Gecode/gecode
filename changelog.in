@@ -825,6 +825,16 @@ Module: flatzinc
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Print float solution values with the shortest text that reads back as the
+same double. Output used 15 significant digits, which lost precision and
+could print values that do not parse, such as 1e+20.0, or overflow, such
+as 1.79769313486232e+308.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Give FlatZinc::BranchPlugin a virtual destructor.
 
 [ENTRY]
