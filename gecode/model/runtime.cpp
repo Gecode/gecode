@@ -87,6 +87,14 @@ namespace Gecode {
             IntVar value;
             /// The lexicographic components
             IntVarArray components;
+#ifdef GECODE_HAS_FLOAT_VARS
+            /// The float objective
+            FloatVar float_value;
+            /// The float BAB step
+            FloatNum float_step = 0.0;
+            /// The float BAB step relative to the incumbent objective
+            FloatNum float_rel_step = 0.0;
+#endif
 
             /// Update from \a s of a space whose objective has \a kind.
             void
@@ -99,6 +107,11 @@ namespace Gecode {
                     components.update(home, s.components);
                     return;
                 case ObjectiveKind::Float:
+#ifdef GECODE_HAS_FLOAT_VARS
+                    float_value.update(home, s.float_value);
+                    float_step = s.float_step;
+                    float_rel_step = s.float_rel_step;
+#endif
                     return;
                 default:
                     GECODE_NEVER;
@@ -116,6 +129,10 @@ namespace Gecode {
             TieBreak<SetVarBranch> set_variables;
             SetValBranch set_values;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            TieBreak<FloatVarBranch> float_variables;
+            FloatValBranch float_values;
+#endif
         };
 
         /// The completion groups of a root in registration order
@@ -130,6 +147,9 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
             SetVarArray sets;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatVarArray floats;
+#endif
 
             /// Update from \a s during cloning.
             void
@@ -139,6 +159,9 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
                 sets.update(home, s.sets);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                floats.update(home, s.floats);
+#endif
             }
             /// Whether every variable is assigned
             bool
@@ -146,6 +169,9 @@ namespace Gecode {
                 bool result = ints.assigned() && bools.assigned();
 #ifdef GECODE_HAS_SET_VARS
                 result = result && sets.assigned();
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                result = result && floats.assigned();
 #endif
                 return result;
             }
@@ -159,6 +185,10 @@ namespace Gecode {
 #ifdef GECODE_HAS_SET_VARS
                 if (sets.size() > 0)
                     Gecode::branch(home, SetVarArgs(sets), group.set_variables, group.set_values);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (floats.size() > 0)
+                    Gecode::branch(home, FloatVarArgs(floats), group.float_variables, group.float_values);
 #endif
             }
         };
@@ -210,6 +240,10 @@ namespace Gecode {
         objective_dependencies(const ModelDetail::CustomObjective& objective) noexcept {
             return {{objective.integers.data(), objective.integers.size()},
                     {objective.booleans.data(), objective.booleans.size()}
+#ifdef GECODE_HAS_FLOAT_VARS
+                    ,
+                    {objective.floats.data(), objective.floats.size()}
+#endif
 #ifdef GECODE_HAS_SET_VARS
                     ,
                     {objective.sets.data(), objective.sets.size()}
@@ -271,6 +305,10 @@ namespace Gecode {
                     if (ModelDetail::is_assignment(store.bool_branches[operation.index].value_selection))
                         throw ModelInvalidArgument("CompiledModel::root(plan): Boolean assignment is unsupported");
                     break;
+#ifdef GECODE_HAS_FLOAT_VARS
+                case ModelDetail::OperationKind::FloatBranch:
+                    throw ModelInvalidArgument("CompiledModel::root(plan): float branching is unsupported");
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 case ModelDetail::OperationKind::SetBranch:
                     throw ModelInvalidArgument("CompiledModel::root(plan): set branching is unsupported");
@@ -306,6 +344,13 @@ namespace Gecode {
         identity(const Model::BoolExpr& x, const char* where) {
             return ModelDetail::BoolIdentity::require(x, where);
         }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+        FloatRef
+        identity(const Model::FloatExpr& x, const char* where) {
+            return Access::make<FloatRef>(ModelDetail::FloatIdentity::require(x, where));
+        }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
         SetRef
@@ -343,6 +388,13 @@ namespace Gecode {
         return declared_dependencies<BoolRef>(*this, "bool_vars");
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVarArgs
+    ModelDependencyView::float_vars() const {
+        return declared_dependencies<FloatRef>(*this, "float_vars");
+    }
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     SetVarArgs
     ModelDependencyView::set_vars() const {
@@ -359,6 +411,13 @@ namespace Gecode {
     ModelDependencyView::bool_var(std::size_t position) const {
         return dependency<BoolRef>(*this, "bool_var", position);
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVar
+    ModelDependencyView::float_var(std::size_t position) const {
+        return dependency<FloatRef>(*this, "float_var", position);
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     SetVar
@@ -406,6 +465,24 @@ namespace Gecode {
     ModelDependencyView::var(const Model::BoolExprArgs& x) const {
         return declared_collection<BoolRef>(*this, x);
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVar
+    ModelDependencyView::var(FloatRef x) const {
+        return dependency<FloatRef>(*this, "var", x);
+    }
+
+    FloatVar
+    ModelDependencyView::var(Model::FloatExpr x) const {
+        return var(Access::make<FloatRef>(
+            ModelDetail::FloatIdentity::require(std::move(x), qualified_function(*this, "var").c_str())));
+    }
+
+    FloatVarArgs
+    ModelDependencyView::var(const Model::FloatExprArgs& x) const {
+        return declared_collection<FloatRef>(*this, x);
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     SetVar
@@ -596,6 +673,18 @@ namespace Gecode {
         return interval_variables<BoolVarArray, BoolVar>(home, r.bool_domains, noun);
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    forceinline FloatVarArray
+    ModelDetail::FloatFamily::variables(Space& home, const Records& r) {
+        FloatVarArray variables(home, model_space_variable_count(count(r), noun));
+        for (int i = 0; i < variables.size(); i++) {
+            const FloatDomain& domain = r.floats->domains[static_cast<std::size_t>(i)];
+            variables[i] = FloatVar(home, domain.min, domain.max);
+        }
+        return variables;
+    }
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     forceinline SetVarArray
     ModelDetail::SetFamily::variables(Space& home, const Records& r) {
@@ -649,6 +738,12 @@ namespace Gecode {
         build_open_lists(*this, s, *_runtime, ints, _open_int_lists, _open_bool_lists);
         if (ModelDetail::has_objective_variables(s.objective.kind))
             _objective = alloc<ModelDetail::ObjectiveState>(1);
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (s.objective.kind == ModelDetail::ObjectiveKind::Float) {
+            _objective->float_value = family_variables<ModelDetail::FloatFamily>(*this)[s.objective.float_variable];
+            _objective->float_step = s.objective.float_step;
+        }
+#endif
 
         if (s.objective.kind == ModelDetail::ObjectiveKind::Integer)
             _objective->value = materialize_objective(*this, s.objective.records->front(), s.int_domains, ints);
@@ -927,6 +1022,59 @@ namespace Gecode {
         return !Access::store(compiled);
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    namespace {
+        void
+        require_float_step(FloatNum step) {
+            if (!std::isfinite(step) || step < 0.0)
+                throw ModelInvalidArgument("run_model: float optimization step must be finite and nonnegative");
+        }
+
+        void
+        require_float_rel_step(FloatNum rel_step) {
+            // A relative step of 1 or more could let a better incumbent loosen the cut.
+            if (!(rel_step >= 0.0 && rel_step < 1.0))
+                throw ModelInvalidArgument("run_model: float optimization rel-step must be at least 0 and below 1");
+        }
+
+        /// Required improvement over \a v, rounded down so rounding never tightens the cut
+        FloatNum
+        float_improvement(FloatNum step, FloatNum rel_step, FloatNum v) {
+            return std::max(step, (FloatVal(rel_step) * std::abs(v)).min());
+        }
+    } // namespace
+
+    void
+    ModelSpace::check_float_step(const CompiledModel& compiled, FloatNum step) {
+        const ModelDetail::CompiledStore* s = Access::store(compiled).get();
+        if (s && s->objective.kind == ModelDetail::ObjectiveKind::Float)
+            require_float_step(step);
+    }
+
+    void
+    ModelSpace::check_float_rel_step(const CompiledModel& compiled, FloatNum rel_step) {
+        const ModelDetail::CompiledStore* s = Access::store(compiled).get();
+        if (s && s->objective.kind == ModelDetail::ObjectiveKind::Float)
+            require_float_rel_step(rel_step);
+    }
+
+    void
+    ModelSpace::float_step(FloatNum step) {
+        if (_runtime->objective_kind != ModelDetail::ObjectiveKind::Float)
+            return;
+        require_float_step(step);
+        _objective->float_step = step;
+    }
+
+    void
+    ModelSpace::float_rel_step(FloatNum rel_step) {
+        if (_runtime->objective_kind != ModelDetail::ObjectiveKind::Float)
+            return;
+        require_float_rel_step(rel_step);
+        _objective->float_rel_step = rel_step;
+    }
+#endif
+
     bool
     ModelSpace::declares_objective() const {
         return _runtime->objective_kind != ModelDetail::ObjectiveKind::None;
@@ -967,6 +1115,36 @@ namespace Gecode {
             return;
         }
         case ModelDetail::ObjectiveKind::Float: {
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatVar& incumbent = best->_objective->float_value;
+            if (!incumbent.assigned())
+                throw ModelInvalidState("ModelSpace::constrain: incumbent float objective is not assigned");
+            // Cut on the endpoint v that compare ranks: a candidate must improve
+            // on v by more than d = max(step, rel_step*|v|). Rounding d down,
+            // rounding v - d toward v, and stepping one float further gives a
+            // limit that never excludes such a candidate and excludes v. A bound
+            // update leaves an assigned objective alone unless it fails, so an
+            // assigned objective whose ranked endpoint is beyond the limit fails
+            // here.
+            const FloatVar& value = _objective->float_value;
+            const FloatNum v = minimizing ? incumbent.max() : incumbent.min();
+            const FloatNum d = float_improvement(_objective->float_step, _objective->float_rel_step, v);
+            if (minimizing) {
+                const FloatNum n = (FloatVal(v) - d).max();
+                const FloatNum limit = std::nextafter(n, Float::Limits::min);
+                if (n <= Float::Limits::min || (value.assigned() && value.max() > limit))
+                    fail();
+                else
+                    rel(*this, value, FRT_LQ, limit);
+            } else {
+                const FloatNum n = (FloatVal(v) + d).min();
+                const FloatNum limit = std::nextafter(n, Float::Limits::max);
+                if (n >= Float::Limits::max || (value.assigned() && value.min() < limit))
+                    fail();
+                else
+                    rel(*this, value, FRT_GQ, limit);
+            }
+#endif
             return;
         }
         case ModelDetail::ObjectiveKind::Lexicographic: {
@@ -1001,6 +1179,7 @@ namespace Gecode {
             throw ModelInvalidArgument(
                 "ModelSpace::compare: objective declaration, family, direction, or dimension mismatch");
         const Sense sense = _runtime->objective_sense;
+        const bool minimizing = sense == Sense::Minimize;
         switch (_runtime->objective_kind) {
         case ModelDetail::ObjectiveKind::None:
         case ModelDetail::ObjectiveKind::Pending:
@@ -1014,7 +1193,20 @@ namespace Gecode {
             return objective.compare(candidate, incumbent);
         }
         case ModelDetail::ObjectiveKind::Float: {
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatVar& mine = _objective->float_value;
+            const FloatVar& theirs = other->_objective->float_value;
+            if (!mine.assigned() || !theirs.assigned())
+                throw ModelInvalidState("ModelSpace::compare: float objective is not assigned");
+            if (_objective->float_step != other->_objective->float_step ||
+                _objective->float_rel_step != other->_objective->float_rel_step)
+                throw ModelInvalidArgument("ModelSpace::compare: float objectives use different steps");
+            // Rank the bound that constrain cuts on.
+            return minimizing ? compare_float(mine.max(), theirs.max(), sense)
+                              : compare_float(mine.min(), theirs.min(), sense);
+#else
             break;
+#endif
         }
         case ModelDetail::ObjectiveKind::Lexicographic: {
             const IntVarArray& mine = _objective->components;
@@ -1147,6 +1339,19 @@ namespace Gecode {
             add_completion_group(home, std::move(group), group_variables);
         }
 #endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+        void
+        add_completion(ModelSpace& home, const FloatVarArgs& floats, const TieBreak<FloatVarBranch>& variables,
+                       const FloatValBranch& values) {
+            CompletionGroup group;
+            group.float_variables = variables;
+            group.float_values = values;
+            CompletionVariables group_variables;
+            group_variables.floats = FloatVarArray(home, floats);
+            add_completion_group(home, std::move(group), group_variables);
+        }
+#endif
     } // namespace ModelDetail
 
     namespace {
@@ -1177,6 +1382,16 @@ namespace Gecode {
             return values;
         }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the float objective of \a space, or throw for \a function.
+        FloatVal
+        float_objective(const ModelSpace& space, const char* function) {
+            if (Access::runtime(space)->objective_kind != ModelDetail::ObjectiveKind::Float ||
+                !Access::objective(space)->float_value.assigned())
+                throw ModelInvalidState(std::string(function) + ": objective is not assigned");
+            return Access::objective(space)->float_value.val();
+        }
+#endif
     } // namespace
 
     int
@@ -1652,6 +1867,33 @@ namespace Gecode {
     ModelSpace::bool_values(const ModelVariableGroup& group) const {
         return read_group_values<BoolRef>(*this, group);
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVar
+    ModelSpace::var(FloatRef x) const {
+        return retained_var(*this, x, "ModelSpace::var");
+    }
+
+    FloatVarArgs
+    ModelSpace::var(const Model::FloatRefArgs& x) const {
+        return retained_vars(*this, x);
+    }
+
+    std::vector<FloatVal>
+    ModelSpace::values(const Model::FloatRefArgs& x) const {
+        return read_values(*this, x, "ModelSpace::values");
+    }
+
+    std::vector<FloatVal>
+    ModelSpace::float_values(const ModelVariableGroup& group) const {
+        return read_group_values<FloatRef>(*this, group);
+    }
+
+    FloatVal
+    ModelSpace::float_objective_value() const {
+        return float_objective(*this, "ModelSpace::float_objective_value");
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     SetVar

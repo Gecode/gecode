@@ -173,6 +173,10 @@ namespace Test::Model::Semantic {
             for (int i = 0; i < shape.sets.count; i++)
                 variables.sets.push_back(model.set_var(IntSet::empty, IntSet(shape.sets.min, shape.sets.max)));
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (int i = 0; i < shape.floats.count; i++)
+                variables.floats.push_back(model.float_var(shape.floats.min, shape.floats.max));
+#endif
             return variables;
         }
 
@@ -210,6 +214,10 @@ namespace Test::Model::Semantic {
 #ifdef GECODE_HAS_SET_VARS
             for (SetRef x : variables.sets)
                 resolved.sets << root.var(x);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (FloatRef x : variables.floats)
+                resolved.floats << root.var(x);
 #endif
             return resolved;
         }
@@ -274,7 +282,12 @@ namespace Test::Model::Semantic {
         /// Restrict the shape floats of \a home to the boxes, or the \a points, starting at \a box
         void
         restrict_floats([[maybe_unused]] Space& home, [[maybe_unused]] const NativeVariables& variables,
-                        [[maybe_unused]] const std::vector<double>& box, [[maybe_unused]] bool points) {}
+                        [[maybe_unused]] const std::vector<double>& box, [[maybe_unused]] bool points) {
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (std::size_t i = 0; i < box.size(); i++)
+                dom(home, variables.floats[static_cast<int>(i)], box[i], points ? box[i] : next_float(box[i]));
+#endif
+        }
 
         void
         sort_distinct(std::vector<Assignment>& solutions) {
@@ -330,6 +343,9 @@ namespace Test::Model::Semantic {
 #ifdef GECODE_HAS_SET_VARS
             SetVarArray _sets;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatVarArray _floats;
+#endif
             Shape _shape;
 
         public:
@@ -338,6 +354,9 @@ namespace Test::Model::Semantic {
                   _bools(*this, shape.bools + (is_reified(shape) ? 1 : 0), 0, 1),
 #ifdef GECODE_HAS_SET_VARS
                   _sets(*this, shape.sets.count, IntSet::empty, shape.sets.min, shape.sets.max),
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                  _floats(*this, shape.floats.count, shape.floats.min, shape.floats.max),
 #endif
                   _shape(shape) {
                 post(*this, variables(), posting);
@@ -352,6 +371,9 @@ namespace Test::Model::Semantic {
                 _bools.update(*this, source._bools);
 #ifdef GECODE_HAS_SET_VARS
                 _sets.update(*this, source._sets);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                _floats.update(*this, source._floats);
 #endif
             }
             Space*
@@ -368,6 +390,9 @@ namespace Test::Model::Semantic {
                     v.control = _bools[_shape.bools];
 #ifdef GECODE_HAS_SET_VARS
                 v.sets = SetVarArgs(_sets);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                v.floats = FloatVarArgs(_floats);
 #endif
                 return v;
             }
@@ -621,6 +646,14 @@ namespace Test::Model::Semantic {
                a.control == b.control;
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    Assignment::box(int i) const {
+        const double v = floats[static_cast<std::size_t>(i)];
+        return float_points ? FloatVal(v) : FloatVal(v, next_float(v));
+    }
+#endif
+
     Gecode::Model::Reify
     ModelVariables::reify(ReifyMode mode) const {
         switch (mode) {
@@ -676,6 +709,16 @@ namespace Test::Model::Semantic {
     }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    Gecode::Model::FloatExprArgs
+    ModelVariables::float_args(int first, int n) const {
+        Gecode::Model::FloatExprArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = floats[static_cast<std::size_t>(first) + i];
+        return args;
+    }
+#endif
+
     Reify
     NativeVariables::reify(ReifyMode mode) const {
         return Reify(control, mode);
@@ -703,6 +746,16 @@ namespace Test::Model::Semantic {
         SetVarArgs args(n);
         for (int i = 0; i < n; i++)
             args[i] = sets[first + i];
+        return args;
+    }
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVarArgs
+    NativeVariables::float_args(int first, int n) const {
+        FloatVarArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = floats[first + i];
         return args;
     }
 #endif
@@ -956,6 +1009,23 @@ namespace Test::Model::Semantic {
           _predicate([predicate = std::move(predicate)](const Assignment& a) {
               return predicate(a) ? Truth::True : Truth::False;
           }) {}
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    PredicateTest::PredicateTest(const std::string& name, std::string signature, Shape shape, ModelPost post,
+                                 BoxPredicate predicate, std::vector<IntPropLevel> levels)
+        : Test(name, std::move(signature), shape, std::move(post), std::move(levels)),
+          _predicate([predicate = std::move(predicate)](const Assignment& a) {
+              switch (predicate(a)) {
+              case ::Test::Float::MT_FALSE:
+                  return Truth::False;
+              case ::Test::Float::MT_TRUE:
+                  return Truth::True;
+              case ::Test::Float::MT_MAYBE:
+                  return Truth::Undecided;
+              }
+              throw std::logic_error("unknown float truth value");
+          }) {}
+#endif
 
     Reference
     PredicateTest::expected_solutions(const Posting& posting) const {

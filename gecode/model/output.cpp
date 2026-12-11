@@ -38,6 +38,7 @@ namespace Gecode {
 
     using ModelDetail::Access;
     using ModelDetail::assigned_dependency;
+    using ModelDetail::dependency;
     using ModelDetail::dependency_spans;
     using ModelDetail::family_variables;
     using ModelDetail::retained_index;
@@ -75,6 +76,9 @@ namespace Gecode {
         const auto& record = _store->output->callback_records[segment.first];
         const std::size_t first = record.int_first;
         const std::size_t count = static_cast<std::size_t>(record.int_count) + record.bool_count
+#ifdef GECODE_HAS_FLOAT_VARS
+                                  + record.float_count
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                   + record.set_count
 #endif
@@ -104,6 +108,18 @@ namespace Gecode {
         return assigned_dependency<BoolRef>(*this, "bool_value", position).val() != 0;
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    ModelOutputContext::float_value(std::size_t position) const {
+        return assigned_dependency<FloatRef>(*this, "float_value", position).val();
+    }
+
+    FloatNum
+    ModelOutputContext::float_med(std::size_t position) const {
+        return dependency<FloatRef>(*this, "float_med", position).med();
+    }
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     IntSet
     ModelOutputContext::set_value(std::size_t position) const {
@@ -120,6 +136,13 @@ namespace Gecode {
     ModelOutputContext::value(BoolRef x) const {
         return assigned_dependency<BoolRef>(*this, "value", x).val() != 0;
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    ModelOutputContext::value(FloatRef x) const {
+        return assigned_dependency<FloatRef>(*this, "value", x).val();
+    }
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     IntSet
@@ -222,6 +245,22 @@ namespace Gecode {
                 else
                     stream << value.val();
             };
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto write_float = [&](std::uint32_t index, unsigned char width) {
+                FloatVar variable = output_variable<ModelDetail::FloatFamily>(solution, index);
+                std::ostringstream value;
+                // Keep the caller's precision and flags; the width applies below.
+                value.copyfmt(stream);
+                value.width(0);
+                if (variable.assigned())
+                    value << variable.val();
+                else
+                    value << variable;
+                if (width)
+                    stream << std::setw(width);
+                stream << value.str();
+            };
+#endif
 #ifdef GECODE_HAS_SET_VARS
             auto write_set = [&](std::uint32_t index) {
                 stream << output_variable<ModelDetail::SetFamily>(solution, index);
@@ -240,6 +279,11 @@ namespace Gecode {
                 case ModelOutputKind::BoolScalar:
                     write_bool(segment.first, format);
                     break;
+#ifdef GECODE_HAS_FLOAT_VARS
+                case ModelOutputKind::FloatScalar:
+                    write_float(segment.first, format.width);
+                    break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 case ModelOutputKind::SetScalar:
                     write_set(segment.first);
@@ -252,6 +296,9 @@ namespace Gecode {
 #endif
                 case ModelOutputKind::IntArray:
                 case ModelOutputKind::BoolArray:
+#ifdef GECODE_HAS_FLOAT_VARS
+                case ModelOutputKind::FloatArray:
+#endif
                 case ModelOutputKind::SetArray:
                 case ModelOutputKind::IntGrid: {
                     for (std::uint32_t row = 0; row < segment.rows; row++) {
@@ -269,6 +316,10 @@ namespace Gecode {
                             const std::uint32_t index = cell_index(segment, explicit_row, row, column);
                             if (segment.kind == ModelOutputKind::BoolArray)
                                 write_bool(index, format);
+#ifdef GECODE_HAS_FLOAT_VARS
+                            else if (segment.kind == ModelOutputKind::FloatArray)
+                                write_float(index, format.width);
+#endif
 #ifdef GECODE_HAS_SET_VARS
                             else if (segment.kind == ModelOutputKind::SetArray)
                                 write_set(index);
@@ -294,6 +345,10 @@ namespace Gecode {
                     const auto& ids = output.callback_dependencies;
                     ModelOutputContext context = Access::make<ModelOutputContext>(solution, stream,
                                                                                   dependency_spans(record, ids, ids
+#ifdef GECODE_HAS_FLOAT_VARS
+                                                                                                   ,
+                                                                                                   ids
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                                                                                    ,
                                                                                                    ids
@@ -344,6 +399,14 @@ namespace Gecode {
             case ModelOutputKind::BoolScalar:
                 mark_read<BoolFamily>(read, segment.first);
                 break;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ModelOutputKind::FloatScalar:
+                mark_read<FloatFamily>(read, segment.first);
+                break;
+            case ModelOutputKind::FloatArray:
+                mark_cell_reads<FloatFamily>(output, segment, read);
+                break;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case ModelOutputKind::SetScalar:
                 mark_read<SetFamily>(read, segment.first);
@@ -373,6 +436,10 @@ namespace Gecode {
                 const Pool<std::uint32_t>& ids = output.callback_dependencies;
                 mark_dependency_reads(*handles,
                                       dependency_spans(record, ids, ids
+#ifdef GECODE_HAS_FLOAT_VARS
+                                                       ,
+                                                       ids
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                                        ,
                                                        ids

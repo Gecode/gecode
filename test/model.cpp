@@ -113,6 +113,10 @@ namespace Test::Model {
         circuit(model, costs, retained, auxiliary, auxiliary[2]);
         circuit(model, costs, 1, std::vector<IntRef>{retained[0], retained[1]}, matrix.row(0), auxiliary[2]);
         post(model, "int-bool", {{auxiliary[0]}, {presences[0]}}, propagator);
+#ifdef GECODE_HAS_FLOAT_VARS
+        auto floating = model.float_aux(0.0, 1.0);
+        post(model, "int-bool-float", {{auxiliary[0]}, {presences[0]}, {floating}}, propagator);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         auto set = model.set_aux(0, 1);
         ModelDependencies set_dependencies;
@@ -120,6 +124,14 @@ namespace Test::Model {
         set_dependencies.booleans = {presences[0]};
         set_dependencies.sets = {set};
         branch(model, "int-bool-set", set_dependencies, std::move(brancher));
+#endif
+#if defined(GECODE_HAS_FLOAT_VARS) && defined(GECODE_HAS_SET_VARS)
+        post(model, "mixed-expressions",
+             {{retained[0], auxiliary[0]},
+              {model.bool_var(), presences[0]},
+              {model.float_var(0.0, 1.0), floating},
+              {model.set_var(0, 1), set}},
+             propagator);
 #endif
     }
     using IntExprArgs = Gecode::Model::IntExprArgs;
@@ -158,6 +170,17 @@ namespace Test::Model {
                       converts<SetAuxMatrix, Gecode::Model::SetExprArgs> &&
                       !converts<SetRef, Gecode::Model::SetExprArgs>,
                   "every set collection form must convert to SetExprArgs");
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(converts<std::vector<FloatRef>, Gecode::Model::FloatExprArgs> &&
+                      converts<std::vector<FloatAux>, Gecode::Model::FloatExprArgs> &&
+                      converts<std::vector<Gecode::Model::FloatExpr>, Gecode::Model::FloatExprArgs> &&
+                      converts<FloatRefArray, Gecode::Model::FloatExprArgs> &&
+                      converts<FloatAuxArray, Gecode::Model::FloatExprArgs> &&
+                      converts<FloatRefMatrix, Gecode::Model::FloatExprArgs> &&
+                      converts<FloatAuxMatrix, Gecode::Model::FloatExprArgs> &&
+                      !converts<FloatRef, Gecode::Model::FloatExprArgs>,
+                  "every float collection form must convert to FloatExprArgs");
 #endif
     using IntRefArgs = Gecode::Model::IntRefArgs;
     using BoolRefArgs = Gecode::Model::BoolRefArgs;
@@ -237,6 +260,28 @@ namespace Test::Model {
                       !HasSetValues<std::vector<Gecode::Model::SetExpr>>::value && !HasSetValues<SetAux>::value,
                   "set readback takes only retained references");
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    using FloatRefArgs = Gecode::Model::FloatRefArgs;
+    static_assert(converts<std::vector<FloatRef>, FloatRefArgs> &&
+                      converts<std::initializer_list<FloatRef>, FloatRefArgs> &&
+                      converts<FloatRefArray, FloatRefArgs> && converts<FloatRefMatrix, FloatRefArgs> &&
+                      !converts<FloatAuxArray, FloatRefArgs> && !converts<std::vector<FloatAux>, FloatRefArgs> &&
+                      !converts<std::vector<Gecode::Model::FloatExpr>, FloatRefArgs> &&
+                      !converts<Gecode::Model::FloatExprArgs, FloatRefArgs> && !converts<FloatRef, FloatRefArgs> &&
+                      !converts<IntRefArray, FloatRefArgs>,
+                  "only retained float selections convert to FloatRefArgs");
+    template <class T, class = void>
+    struct HasFloatValues : std::false_type {};
+    template <class T>
+    struct HasFloatValues<T, std::void_t<decltype(std::declval<const ModelSpace&>().values(std::declval<T>()))>>
+        : std::true_type {};
+    // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+    static_assert(HasFloatValues<std::vector<FloatRef>>::value && HasFloatValues<FloatRefArray>::value &&
+                      HasFloatValues<FloatRefMatrix>::value && !HasFloatValues<FloatAuxArray>::value &&
+                      !HasFloatValues<std::vector<FloatAux>>::value &&
+                      !HasFloatValues<std::vector<Gecode::Model::FloatExpr>>::value && !HasFloatValues<FloatAux>::value,
+                  "float readback takes only retained references");
+#endif
     /// Branch, assign and optimize over one integer collection form.
     template <class Variables>
     static void
@@ -273,6 +318,21 @@ namespace Test::Model {
         (void)Gecode::Model::SetExprArgs(selection);
         (void)space.values(selection);
         (void)space.values(Gecode::Model::SetRefArgs(selection));
+    }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Post, branch on and read one float matrix selection through
+    /// FloatExprArgs and FloatRefArgs.
+    static void
+    float_matrix_shapes(Gecode::Model& model, const ModelSpace& space, const FloatRefMatrix& selection) {
+        rel(model, selection, FRT_LQ);
+        linear(model, FloatValArgs::create(static_cast<int>(selection.size()), 1.0, 0), selection, FRT_LQ, 1.0);
+        (void)sum(selection);
+        max(model, selection, selection[0]);
+        branch(model, selection, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        (void)Gecode::Model::FloatExprArgs(selection);
+        (void)space.values(selection);
+        (void)space.values(Gecode::Model::FloatRefArgs(selection));
     }
 #endif
     /// Each call must resolve to exactly one shape; ambiguity fails to compile.
@@ -332,6 +392,28 @@ namespace Test::Model {
         (void)space.values(board.row(1));
         (void)space.values(std::vector<BoolRef>{b});
         (void)space.values({b, b});
+#ifdef GECODE_HAS_FLOAT_VARS
+        auto reals = model.float_vars(2, 0.0, 1.0);
+        auto real_helpers = model.float_auxs(2, 0.0, 1.0);
+        FloatRef f = reals[0];
+        FloatAux real_helper = real_helpers[0];
+        branch(model, reals, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        branch(model, real_helpers, FLOAT_VAR_SIZE_MIN(), FLOAT_VAL_SPLIT_MAX());
+        branch(model, std::vector<FloatRef>{f}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        branch(model, std::vector<FloatAux>{real_helper}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        branch(model, {f}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        branch(model, {f, real_helper}, tiebreak(FLOAT_VAR_SIZE_MIN(), FLOAT_VAR_DEGREE_MAX()), FLOAT_VAL_SPLIT_MIN());
+        minimize(model, f);
+        maximize(model, real_helper);
+        (void)space.values(reals);
+        (void)space.values(std::vector<FloatRef>{f});
+        (void)space.values({f, f});
+        auto real_grid = model.matrix(model.float_vars(4, 0.0, 1.0), 2, 2);
+        float_matrix_shapes(model, space, real_grid);
+        float_matrix_shapes(model, space, real_grid.row(0));
+        float_matrix_shapes(model, space, real_grid.column(1));
+        float_matrix_shapes(model, space, real_grid.slice(0, 1, 0, 2));
+#endif
 #ifdef GECODE_HAS_SET_VARS
         auto sets = model.set_vars(2, IntSet::empty, IntSet(0, 3));
         auto set_helpers = model.set_auxs(2, IntSet::empty, IntSet(0, 3));
@@ -786,6 +868,48 @@ namespace Test::Model {
     static_assert(!HasIntegerReadback<BoolAux>::value && !HasIntegerReadback<Gecode::Model::BoolExpr>::value &&
                       !HasIntegerOutput<BoolAux>::value && !HasIntegerOutput<Gecode::Model::BoolExpr>::value,
                   "Boolean auxiliaries and expressions cannot bypass readback");
+#ifdef GECODE_HAS_FLOAT_VARS
+    static_assert(std::is_convertible_v<FloatRef, Gecode::Model::FloatExpr> &&
+                      std::is_convertible_v<FloatAux, Gecode::Model::FloatExpr> &&
+                      !std::is_convertible_v<FloatAux, FloatRef> &&
+                      !std::is_convertible_v<Gecode::Model::FloatExpr, FloatRef>,
+                  "only retained float handles authorize readback");
+    static_assert(std::is_convertible_v<Gecode::Model::FloatAuxArray, std::vector<Gecode::Model::FloatExpr>>,
+                  "float arrays must convert to expressions");
+    static_assert(
+        std::is_same_v<decltype(std::declval<FloatRef>() + std::declval<FloatAux>()), Gecode::Model::FloatExpr> &&
+            // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+            std::is_same_v<decltype(std::declval<FloatRef>() <= FloatVal(1.0)), Gecode::Model::FloatRelation> &&
+            std::is_same_v<decltype(FloatVal(1.0) < std::declval<Gecode::Model::FloatExpr>()),
+                           Gecode::Model::FloatRelation>,
+        "float expressions and literal relations must compose");
+    // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+    static_assert(!HasIntegerReadback<FloatAux>::value && !HasIntegerReadback<Gecode::Model::FloatExpr>::value &&
+                      !HasIntegerOutput<FloatAux>::value && !HasIntegerOutput<Gecode::Model::FloatExpr>::value,
+                  "float auxiliaries and expressions cannot bypass readback");
+    // NOLINTNEXTLINE(misc-redundant-expression): the operands differ in template arguments only
+    static_assert(HasIntegerReadback<FloatRef>::value && HasIntegerOutput<FloatRef>::value,
+                  "retained float references must remain readable and outputtable");
+    [[maybe_unused]] static void
+    float_api_call_compatibility(Gecode::Model& model, FloatRef reference, FloatAux auxiliary, IntAux index,
+                                 BoolAux condition, const FloatValArgs& coefficients,
+                                 ModelPropagatorCallback callback) {
+        std::vector<FloatRef> references{reference};
+        std::vector<Gecode::Model::FloatExpr> mixed{reference, auxiliary};
+        linear(model, coefficients, references, FRT_EQ, FloatVal(0));
+        linear(model, coefficients, mixed, FRT_EQ, FloatVal(0));
+        element(model, mixed, index, 0, auxiliary);
+        member(model, mixed, auxiliary);
+        arg_sort(model, references, {index});
+        std::vector<BoolRef> controls{model.bool_var()};
+        ite(model, controls, {reference, auxiliary}, reference);
+        ite(model, std::vector<Gecode::Model::BoolExpr>{condition}, mixed, auxiliary);
+        branch(model, references, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+        ModelDependencies dependencies;
+        dependencies.floats = references;
+        post(model, "float-api", dependencies, std::move(callback));
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     static_assert(std::is_convertible_v<SetRef, Gecode::Model::SetExpr> &&
                       std::is_convertible_v<SetAux, Gecode::Model::SetExpr> && !std::is_convertible_v<SetAux, SetRef> &&
@@ -991,11 +1115,43 @@ namespace Test::Model {
             std::unique_ptr<ModelSpace> empty_set_root = empty_set_compiled.root();
             std::ostringstream empty_set_output;
             empty_set_compiled.render(empty_set_output, *empty_set_root);
-            return !(empty_set_root->status() == SS_FAILED || empty_set_compiled.set_var_count() != 0 ||
-                     !empty_set_output.str().empty());
-#else
-            return true;
+            if (empty_set_root->status() == SS_FAILED || empty_set_compiled.set_var_count() != 0 ||
+                !empty_set_output.str().empty())
+                return false;
 #endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model float_source;
+            auto floats = float_source.float_vars(2, 1.0, 1.0);
+            auto no_floats = float_source.float_vars(0, 0.0, 1.0);
+            Gecode::Model float_copy(float_source);
+            branch(float_copy, floats, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            branch(float_copy, no_floats, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            ModelOutputFormat float_format;
+            float_format.separator = '|';
+            output(float_copy, floats, float_format);
+            output(float_copy, no_floats, float_format);
+            CompiledModel float_compiled = float_copy.compile(ModelCompileLevel::Basic);
+            std::unique_ptr<ModelSpace> float_root = float_compiled.root();
+            if (float_root->status() == SS_FAILED || float_compiled.float_var_count() != 2)
+                return false;
+            std::ostringstream float_output;
+            float_compiled.render(float_output, *float_root);
+            if (!float_output.str().contains('|'))
+                return false;
+            Gecode::Model empty_float_model;
+            auto empty_floats = empty_float_model.float_vars(0, 0.0, 1.0);
+            output(empty_float_model, empty_floats);
+            CompiledModel empty_float_compiled = empty_float_model.compile(ModelCompileLevel::Basic);
+            std::unique_ptr<ModelSpace> empty_float_root = empty_float_compiled.root();
+            std::ostringstream empty_float_output;
+            empty_float_compiled.render(empty_float_output, *empty_float_root);
+            if (empty_float_root->status() == SS_FAILED || empty_float_compiled.float_var_count() != 0 ||
+                !empty_float_output.str().empty())
+                // NOLINTNEXTLINE(readability-simplify-boolean-expr): the checks above depend on the configuration
+                return false;
+#endif
+            return true;
         }
     } array_iterators;
 
@@ -1570,6 +1726,61 @@ namespace Test::Model {
             }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+            {
+                Gecode::Model floats;
+                FloatRef value = floats.float_var(0.0, 2.0);
+                auto posts = std::make_shared<unsigned int>(0);
+                ModelDependencies dependencies;
+                dependencies.floats = {value};
+                branch(floats, "float-brancher", dependencies,
+                       ModelBrancherCallback([value, posts](ModelBrancherContext& context) {
+                           ++*posts;
+                           (void)context.float_var(0);
+                           branch(context.home(), context.var(value), FLOAT_VAL_SPLIT_MIN());
+                       }));
+                CompiledModel float_compiled = floats.compile();
+                std::unique_ptr<ModelSpace> float_root = float_compiled.root();
+                std::unique_ptr<ModelSpace> float_clone(float_root->clone());
+                std::unique_ptr<ModelSpace> float_second = float_compiled.root();
+                if (*posts != 2 || float_root->status() != SS_BRANCH || float_clone->status() != SS_BRANCH ||
+                    float_second->status() != SS_BRANCH)
+                    return false;
+            }
+#endif
+
+#if defined(GECODE_HAS_FLOAT_VARS) && defined(GECODE_HAS_SET_VARS)
+            {
+                Gecode::Model mixed;
+                FloatRef floating = mixed.float_var(0.0, 1.0);
+                SetRef set = mixed.set_var(1, 2);
+                auto propagations = std::make_shared<unsigned int>(0);
+                post(mixed, "mixed-propagator", {{}, {}, {floating}, {set}},
+                     ModelPropagatorCallback([floating, set, propagations](ModelPropagatorContext& context) {
+                         ++*propagations;
+                         rel(context.home(), context.float_var(0), FRT_EQ, FloatVal(0.5));
+                         dom(context.home(), context.var(set), SRT_EQ, IntSet(2, 2));
+                         (void)context.var(floating);
+                         (void)context.set_var(0);
+                     }));
+                auto branches = std::make_shared<unsigned int>(0);
+                branch(mixed, "mixed-brancher", {{}, {}, {floating}, {set}},
+                       ModelBrancherCallback([floating, set, branches](ModelBrancherContext& context) {
+                           ++*branches;
+                           (void)context.float_var(0);
+                           (void)context.set_var(0);
+                           branch(context.home(), context.var(floating), FLOAT_VAL_SPLIT_MIN());
+                           branch(context.home(), context.var(set), SET_VAL_MIN_INC());
+                       }));
+                CompiledModel mixed_compiled = mixed.compile();
+                std::unique_ptr<ModelSpace> mixed_root = mixed_compiled.root();
+                std::unique_ptr<ModelSpace> mixed_clone(mixed_root->clone());
+                std::unique_ptr<ModelSpace> mixed_second = mixed_compiled.root();
+                if (*propagations != 2 || *branches != 2 || mixed_root->status() != SS_SOLVED ||
+                    mixed_clone->status() != SS_SOLVED || mixed_second->status() != SS_SOLVED)
+                    return false;
+            }
+#endif
             return true;
         }
     } custom_actors;
@@ -1640,6 +1851,25 @@ namespace Test::Model {
             }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+            {
+                Gecode::Model float_ancestor;
+                FloatRef floating = float_ancestor.float_var(0.0, 2.0);
+                Gecode::Model float_child(float_ancestor);
+                auto float_posts = std::make_shared<unsigned int>(0);
+                ModelDependencies dependencies;
+                dependencies.floats = {floating};
+                branch(float_child, "ancestral-float-brancher", dependencies,
+                       ModelBrancherCallback([floating, float_posts](ModelBrancherContext& context) {
+                           ++*float_posts;
+                           branch(context.home(), context.var(floating), FLOAT_VAL_SPLIT_MIN());
+                       }));
+                Gecode::Model float_grandchild(float_child);
+                std::unique_ptr<ModelSpace> float_root = float_grandchild.compile().root();
+                if (*float_posts != 1 || float_root->status() != SS_BRANCH)
+                    return false;
+            }
+#endif
             return true;
         }
     } custom_ancestry;
@@ -1695,6 +1925,25 @@ namespace Test::Model {
             }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model floats;
+            FloatRef float0 = floats.float_var(0.0, 1.0);
+            FloatRef float1 = floats.float_var(0.0, 1.0);
+            ModelDependencies float_dependencies;
+            float_dependencies.floats = {float0};
+            branch(floats, "undeclared-float-brancher", float_dependencies,
+                   ModelBrancherCallback([float1](ModelBrancherContext& context) {
+                       (void)context.float_var(0);
+                       (void)context.var(float1);
+                   }));
+            try {
+                (void)floats.compile().root();
+                return false;
+            } catch (const ModelInvalidHandle& error) {
+                if (std::string(error.what()) != "ModelBrancherContext::var: float handle was not declared")
+                    return false;
+            }
+#endif
             return true;
         }
     } custom_access_and_diagnostics;
@@ -1863,6 +2112,21 @@ namespace Test::Model {
                     return false;
             }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+            {
+                Gecode::Model model;
+                FloatAux declared = model.float_aux(0.0, 1.0);
+                FloatAux omitted = model.float_aux(0.0, 1.0);
+                ModelDependencies dependencies;
+                dependencies.floats = std::vector<FloatAux>{declared};
+                post(model, "undeclared-float-aux", dependencies,
+                     ModelPropagatorCallback(
+                         [omitted](ModelPropagatorContext& context) { (void)context.var(omitted); }));
+                if (!rejects_callback(model, "ModelPropagatorContext::var: "
+                                             "float handle was not declared"))
+                    return false;
+            }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             {
                 Gecode::Model model;
@@ -1877,6 +2141,56 @@ namespace Test::Model {
             }
 #endif
 
+#if defined(GECODE_HAS_FLOAT_VARS) && defined(GECODE_HAS_SET_VARS)
+            for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic}) {
+                Gecode::Model model;
+                IntAux integer = model.int_aux(0, 1);
+                BoolAux boolean = model.bool_aux(1, 1);
+                FloatAux floating = model.float_aux(0.5, 0.5);
+                SetAux set = model.set_aux(1, 1);
+                IntRef visible = model.int_var(0, 1);
+                rel(model, visible == integer);
+                auto propagations = std::make_shared<unsigned int>(0);
+                auto branches = std::make_shared<unsigned int>(0);
+                post(model, "aux-propagator",
+                     {{integer, integer}, {boolean, boolean}, {floating, floating}, {set, set}},
+                     ModelPropagatorCallback([=](ModelPropagatorContext& context) {
+                         ++*propagations;
+                         (void)context.int_var(0);
+                         (void)context.bool_var(0);
+                         (void)context.float_var(0);
+                         (void)context.set_var(0);
+                         (void)context.var(integer);
+                         (void)context.var(boolean);
+                         (void)context.var(floating);
+                         (void)context.var(set);
+                     }));
+                branch(model, "aux-brancher",
+                       {{integer, integer}, {boolean, boolean}, {floating, floating}, {set, set}},
+                       ModelBrancherCallback([=](ModelBrancherContext& context) {
+                           ++*branches;
+                           (void)context.var(boolean);
+                           (void)context.var(floating);
+                           (void)context.var(set);
+                           branch(context.home(), context.var(integer), INT_VAL_MIN());
+                       }));
+                CompiledModel compiled = model.compile(level);
+                std::unique_ptr<ModelSpace> root = compiled.root();
+                if (root->status() != SS_BRANCH)
+                    return false;
+                std::unique_ptr<ModelSpace> clone(root->clone());
+                std::unique_ptr<ModelSpace> again = compiled.root();
+                if (*propagations != 2 || *branches != 2 || clone->status() != SS_BRANCH ||
+                    again->status() != SS_BRANCH)
+                    return false;
+                DFS<ModelSpace> search(clone.get());
+                std::vector<int> values;
+                while (std::unique_ptr<ModelSpace> solution{search.next()})
+                    values.push_back(solution->var(visible).val());
+                if (values != std::vector<int>({0, 1}))
+                    return false;
+            }
+#endif
             return true;
         }
     } aux_posting_identities;
@@ -2226,6 +2540,10 @@ namespace Test::Model {
             BoolRef true_value = model.bool_var(1, 1);
             rel(model, std::vector<Gecode::Model::OptionalBoolExpr>{{false_value, retained}, {true_value, present}},
                 IRT_LQ);
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRef floating = model.float_var(2.0, 2.0);
+            member(model, std::vector<Gecode::Model::OptionalFloatExpr>{{floating, present}}, floating);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             SetRef set = model.set_var(IntSet(1, 1), IntSet(1, 1), 1, 1);
             member(model, std::vector<Gecode::Model::OptionalSetExpr>{{set, present}}, set);

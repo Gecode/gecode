@@ -92,6 +92,13 @@ namespace Gecode {
         return _store ? _store->operations.size() : 0;
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    std::size_t
+    CompiledModel::float_var_count() const noexcept {
+        return _store && _store->floats ? _store->floats->domains.size() : 0;
+    }
+#endif
+
     bool
     CompiledModel::has_objective() const noexcept {
         return _store && _store->objective.declared();
@@ -157,6 +164,9 @@ namespace Gecode {
     CompiledModel::variable_groups() const {
         std::vector<ModelVariableGroup> result;
         if (!_store || (!_store->variable_metadata && _store->int_branches.empty() && _store->bool_branches.empty()
+#ifdef GECODE_HAS_FLOAT_VARS
+                        && (!_store->floats || _store->floats->branches.empty())
+#endif
 #ifdef GECODE_HAS_SET_VARS
                         && (!_store->sets || _store->sets->branches.empty())
 #endif
@@ -176,6 +186,11 @@ namespace Gecode {
                                _store->int_branch_variables);
         lister.append_branches("branch-bool-", ModelVariableType::Boolean, _store->bool_branches,
                                _store->bool_branch_variables);
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (_store->floats)
+            lister.append_branches("branch-float-", ModelVariableType::Float, _store->floats->branches,
+                                   _store->floats->branch_variables);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         if (_store->sets)
             lister.append_branches("branch-set-", ModelVariableType::Set, _store->sets->branches,

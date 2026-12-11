@@ -375,6 +375,15 @@ namespace Test::Model { namespace {
                             "cardinality(Model): set", "invalid", false))
                 return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model float_model;
+            auto floating = float_model.float_var(0.0, 1.0);
+            if (!diagnostic([&] { mult(float_model, floating + floating, floating, floating); },
+                            "mult(Model,float): first operand", "identity", true) ||
+                !diagnostic([&] { mult(float_model, Gecode::FloatRef(), floating, floating); },
+                            "mult(Model,float): first operand", "invalid", false))
+                return false;
+#endif
             return Inspector::revision(child) == revision && child.operation_count() == operations &&
                    child.bool_var_count() == variables;
         }
@@ -931,6 +940,101 @@ namespace Test::Model { namespace {
             return true;
         }
     } native_shape_parity;
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    /*
+     * A Boolean equated with a float relation, or with its negation, posts
+     * the relation reified by the Boolean, as MiniModel does, on two floats
+     * in 0..3.
+     */
+
+    /// The variables that the float equivalences post on, natively.
+    class FloatEquivalenceSpace : public Space {
+    public:
+        FloatVarArray f;
+        BoolVar b;
+        FloatEquivalenceSpace() : f(*this, 2, 0, 3), b(*this, 0, 1) {}
+        FloatEquivalenceSpace(FloatEquivalenceSpace& other) : Space(other) {
+            f.update(*this, other.f);
+            b.update(*this, other.b);
+        }
+        Space*
+        copy() override {
+            return new FloatEquivalenceSpace(*this);
+        }
+    };
+
+    /// Values that a float equivalence case fixes, with -1 for none.
+    struct FloatEquivalenceFixing {
+        int first, second, boolean;
+    };
+
+    class FloatEquivalenceParity : public Test::Base {
+    public:
+        FloatEquivalenceParity() : Test::Base("Model::Compile::Legalize::Expression::FloatEquivalenceParity") {}
+        /// Fix \a f and \a b to the values of \a fixing.
+        template <class Home, class Floats, class Boolean>
+        static void
+        fix(Home& home, const Floats& f, const Boolean& b, const FloatEquivalenceFixing& fixing) {
+            if (fixing.first >= 0)
+                rel(home, f[0], FRT_EQ, fixing.first);
+            if (fixing.second >= 0)
+                rel(home, f[1], FRT_EQ, fixing.second);
+            if (fixing.boolean >= 0)
+                rel(home, b, IRT_EQ, fixing.boolean);
+        }
+        /**
+         * Compare the status, propagators and domains of b == (f[0] <= f[1]),
+         * or of b != (f[0] <= f[1]) if \a complemented, with MiniModel.
+         */
+        static bool
+        same_propagation(bool complemented, ModelCompileLevel level, const FloatEquivalenceFixing& fixing) {
+            FloatEquivalenceSpace native;
+            if (complemented)
+                rel(native, native.b != (native.f[0] <= native.f[1]));
+            else
+                rel(native, native.b == (native.f[0] <= native.f[1]));
+            Gecode::Model model;
+            const FloatRefArray f = model.float_vars(2, 0, 3);
+            const BoolRef b = model.bool_var(0, 1);
+            if (complemented)
+                rel(model, b != (f[0] <= f[1]));
+            else
+                rel(model, b == (f[0] <= f[1]));
+            const std::unique_ptr<ModelSpace> root = model.compile(level).root();
+            const FloatVarArgs model_floats({root->var(f[0]), root->var(f[1])});
+            fix(native, native.f, native.b, fixing);
+            fix(*root, model_floats, root->var(b), fixing);
+            const SpaceStatus status = native.status();
+            if (!check(root->status() == status, "the status matches MiniModel"))
+                return false;
+            if (status == SS_FAILED)
+                return true;
+            if (!check(PropagatorGroup::all.size(*root) == PropagatorGroup::all.size(native),
+                       "Model posts the propagators of MiniModel"))
+                return false;
+            for (int i = 0; i < 2; i++)
+                if (!check(model_floats[i].min() == native.f[i].min() && model_floats[i].max() == native.f[i].max(),
+                           "float domains match MiniModel"))
+                    return false;
+            return check(same_domain(root->var(b), native.b), "Boolean domains match MiniModel");
+        }
+        bool
+        run() override {
+            const FloatEquivalenceFixing fixings[] = {
+                {-1, -1, -1}, {1, 2, -1}, {2, 1, -1}, {1, 1, -1}, {1, -1, 0}, {-1, 2, 1},
+            };
+            for (bool complemented : {false, true})
+                for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                                ModelCompileLevel::Advanced, ModelCompileLevel::Full})
+                    for (const FloatEquivalenceFixing& fixing : fixings)
+                        if (!check(same_propagation(complemented, level, fixing),
+                                   complemented ? "complemented float relation" : "float relation"))
+                            return false;
+            return true;
+        }
+    } float_equivalence_parity;
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     /*
@@ -1816,6 +1920,27 @@ namespace Test::Model { namespace {
             }
             return check(count == 27, "every assignment of x has one solution");
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        static bool
+        floats(ModelCompileLevel level) {
+            using Expr = Gecode::Model::FloatExpr;
+            Gecode::Model model;
+            FloatRef f = model.float_var(1.5, 1.5);
+            FloatRef high = model.float_var(-10.0, 10.0);
+            FloatRef low = model.float_var(-10.0, 10.0);
+            BoolRef inside = model.bool_var();
+            BoolRef point = model.bool_var();
+            rel(model, max(std::vector<Expr>{f + FloatVal(1.0), FloatVal(2.0) * f, Expr(FloatVal(0.5))}) == high);
+            rel(model, min(std::vector<Expr>{f - FloatVal(1.0), sqr(f), Expr(FloatVal(1.0))}) == low);
+            rel(model, dom(f + FloatVal(1.0), 2.0, 3.0) == inside);
+            rel(model, dom(FloatVal(2.0) * f, FloatVal(0.0, 1.0)) == point);
+            const std::unique_ptr<ModelSpace> root = model.compile(level).root();
+            return check(root->status() != SS_FAILED, "the float model is satisfiable") &&
+                   check(root->var(high).min() >= 2.99 && root->var(high).max() <= 3.01, "max over compounds") &&
+                   check(root->var(low).min() >= 0.49 && root->var(low).max() <= 0.51, "min over compounds") &&
+                   check(root->var(inside).val() == 1 && root->var(point).val() == 0, "dom over compounds");
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         static bool
         sets(ModelCompileLevel level) {
@@ -1837,6 +1962,10 @@ namespace Test::Model { namespace {
             for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic}) {
                 if (!integers(level))
                     return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+                if (!floats(level))
+                    return false;
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 if (!sets(level))
                     return false;
@@ -1920,6 +2049,9 @@ namespace Test::Model { namespace {
 #ifdef GECODE_HAS_SET_VARS
                 const auto set_count = model->set_var_count();
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                const auto floats = model->float_var_count();
+#endif
                 auto rejected = [&](auto operation) {
                     try {
                         operation();
@@ -1931,6 +2063,9 @@ namespace Test::Model { namespace {
                            model->int_var_count() == integers && model->bool_var_count() == bools
 #ifdef GECODE_HAS_SET_VARS
                            && model->set_var_count() == set_count
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                           && model->float_var_count() == floats
 #endif
                         ;
                 };
@@ -1985,6 +2120,15 @@ namespace Test::Model { namespace {
         return chain;
     }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Return \a chain extended by \a links applications of max.
+    Gecode::Model::FloatExpr
+    extend_float_chain(Gecode::Model::FloatExpr chain, const std::vector<FloatRef>& leaves, int links, ChainLink link) {
+        for (int i = 0; i < links; ++i)
+            chain = max(chain, link == ChainLink::Leaf ? Gecode::Model::FloatExpr(leaves[i % leaves.size()]) : chain);
+        return chain;
+    }
+#endif
 
     /// Integer leaves fixed to 0 to \a n-1.
     std::vector<IntRef>
@@ -2012,6 +2156,17 @@ namespace Test::Model { namespace {
         leaves.reserve(static_cast<std::size_t>(n));
         for (int i = 0; i < n; ++i)
             leaves.push_back(model.set_var(IntSet(i, i), IntSet(i, i)));
+        return leaves;
+    }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Float leaves fixed to 0, 0.5, ..., (n-1)/2.
+    std::vector<FloatRef>
+    fixed_float_leaves(Gecode::Model& model, int n) {
+        std::vector<FloatRef> leaves;
+        leaves.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            leaves.push_back(model.float_var(0.5 * i, 0.5 * i));
         return leaves;
     }
 #endif
@@ -2100,6 +2255,21 @@ namespace Test::Model { namespace {
     } deep_set_expression_chain;
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    class DeepFloatExpressionChain : public Test::Base {
+    public:
+        DeepFloatExpressionChain() : Test::Base("Model::Compile::Legalize::Expression::DeepChains::Float") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            const auto leaves = fixed_float_leaves(model, 7);
+            const FloatRef result = model.float_var(0.0, 10.0);
+            rel(model, extend_float_chain(leaves[0], leaves, deep_chain_links, ChainLink::Leaf) == result);
+            return roots_at_o0_and_o1(model, [&](ModelSpace& root) { return root.var(result).in(3.0); });
+        }
+    } deep_float_expression_chain;
+#endif
+
     class DeepExpressionChainDestruction : public Test::Base {
     public:
         DeepExpressionChainDestruction()
@@ -2121,6 +2291,10 @@ namespace Test::Model { namespace {
         alternating_chain(Gecode::Model& model, int rounds) {
             const IntRef zero = model.int_var(0, 0);
             Gecode::Model::BoolExpr condition = model.bool_var(1, 1);
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatRef half = model.float_var(0.5, 0.5);
+            Gecode::Model::FloatExpr floating = half;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             Gecode::Model::SetExpr set = model.set_var(IntSet(0, 0), IntSet(0, 0));
 #endif
@@ -2133,6 +2307,10 @@ namespace Test::Model { namespace {
                 integer = ite(condition, zero, max(integer, Gecode::Model::IntExpr(zero)));
 #endif
                 condition = condition && (integer >= 0);
+#ifdef GECODE_HAS_FLOAT_VARS
+                floating = max(floating, Gecode::Model::FloatExpr(half));
+                condition = condition && (floating >= 0.0);
+#endif
             }
             return condition;
         }
@@ -2143,6 +2321,9 @@ namespace Test::Model { namespace {
             destroy_chains<Gecode::Model::BoolExpr>(true_bool_leaves(model, 7), extend_bool_chain);
 #ifdef GECODE_HAS_SET_VARS
             destroy_chains<Gecode::Model::SetExpr>(singleton_set_leaves(model, 5), extend_set_chain);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            destroy_chains<Gecode::Model::FloatExpr>(fixed_float_leaves(model, 7), extend_float_chain);
 #endif
             (void)alternating_chain(model, alternating_rounds);
             Gecode::Model posted;
@@ -2210,6 +2391,21 @@ namespace Test::Model { namespace {
             });
         }
     } deep_set_expression_chain_pass;
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    class DeepFloatExpressionChainPass : public Test::Base {
+    public:
+        DeepFloatExpressionChainPass() : Test::Base("Model::Compile::Legalize::Expression::DeepChains::Pass::Float") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            const auto leaves = fixed_float_leaves(model, 7);
+            const FloatRef result = model.float_var(0.0, 10.0);
+            rel(model, extend_float_chain(leaves[0], leaves, deep_chain_links, ChainLink::Leaf) == result);
+            return roots_after_editing_pass(model, [&](ModelSpace& root) { return root.var(result).in(3.0); });
+        }
+    } deep_float_expression_chain_pass;
 #endif
 
     class NativeComposite : public Space {

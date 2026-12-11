@@ -326,6 +326,10 @@ namespace Gecode::ModelDetail {
     template <class Record>
     DependencySpans
     dependency_spans(const Record& record, const Pool<std::uint32_t>& integers, const Pool<std::uint32_t>& booleans
+#ifdef GECODE_HAS_FLOAT_VARS
+                     ,
+                     const Pool<std::uint32_t>& floats
+#endif
 #ifdef GECODE_HAS_SET_VARS
                      ,
                      const Pool<std::uint32_t>& sets
@@ -333,6 +337,10 @@ namespace Gecode::ModelDetail {
                      ) noexcept {
         return {dependency_span(integers, record.int_first, record.int_count),
                 dependency_span(booleans, record.bool_first, record.bool_count)
+#ifdef GECODE_HAS_FLOAT_VARS
+                    ,
+                dependency_span(floats, record.float_first, record.float_count)
+#endif
 #ifdef GECODE_HAS_SET_VARS
                     ,
                 dependency_span(sets, record.set_first, record.set_count)
@@ -372,6 +380,10 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
     void add_completion(ModelSpace& home, const SetVarArgs& sets, const TieBreak<SetVarBranch>& variables,
                         const SetValBranch& values);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    void add_completion(ModelSpace& home, const FloatVarArgs& floats, const TieBreak<FloatVarBranch>& variables,
+                        const FloatValBranch& values);
 #endif
     //@}
 

@@ -33,6 +33,9 @@
 #include <gecode/model.hh>
 
 #include "test/test.hh"
+#ifdef GECODE_HAS_FLOAT_VARS
+#include "test/float.hh"
+#endif
 
 #include <functional>
 #include <string>
@@ -134,6 +137,11 @@ namespace Test::Model::Semantic {
         /// Return the \a n sets from sets[\a first]
         Gecode::Model::SetExprArgs set_args(int first, int n) const;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::vector<Gecode::FloatRef> floats;
+        /// Return the \a n floats from floats[\a first]
+        Gecode::Model::FloatExprArgs float_args(int first, int n) const;
+#endif
     };
 
     /// The shape variables as variables of one Gecode space
@@ -153,6 +161,11 @@ namespace Test::Model::Semantic {
         /// Return the \a n sets from sets[\a first]
         Gecode::SetVarArgs set_args(int first, int n) const;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        Gecode::FloatVarArgs floats;
+        /// Return the \a n floats from floats[\a first]
+        Gecode::FloatVarArgs float_args(int first, int n) const;
+#endif
     };
 
     /// The values of the shape variables in one solution
@@ -167,6 +180,10 @@ namespace Test::Model::Semantic {
         std::vector<double> floats;
         /// Whether each float is the point floats[i] rather than a box
         bool float_points = false;
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the box of float \a i
+        Gecode::FloatVal box(int i) const;
+#endif
     };
     /// Order assignments lexicographically by integers, Booleans and control
     bool operator<(const Assignment& a, const Assignment& b);
@@ -212,6 +229,14 @@ namespace Test::Model::Semantic {
      * applies the reification mode with the control.
      */
     using Predicate = std::function<bool(const Assignment&)>;
+#ifdef GECODE_HAS_FLOAT_VARS
+    /**
+     * Whether the float boxes of an assignment satisfy the unreified
+     * constraint, decided as the native float tests decide it: MT_MAYBE
+     * leaves the assignment undecided.
+     */
+    using BoxPredicate = std::function<::Test::Float::MaybeType(const Assignment&)>;
+#endif
 
     /// The reference solutions of one configuration
     struct Reference {
@@ -323,6 +348,10 @@ namespace Test::Model::Semantic {
     public:
         PredicateTest(const std::string& name, std::string signature, Shape shape, ModelPost post, Predicate predicate,
                       std::vector<Gecode::IntPropLevel> levels = all_levels());
+#ifdef GECODE_HAS_FLOAT_VARS
+        PredicateTest(const std::string& name, std::string signature, Shape shape, ModelPost post,
+                      BoxPredicate predicate, std::vector<Gecode::IntPropLevel> levels = default_level());
+#endif
 
     protected:
         Reference expected_solutions(const Posting& posting) const override;

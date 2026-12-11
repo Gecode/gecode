@@ -138,6 +138,13 @@ namespace Test::ModelSupport {
         retained_bools(const ModelSpace& space) {
             return family_variables<BoolFamily>(space);
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the float variables that \a space keeps
+        static const FloatVarArray&
+        retained_floats(const ModelSpace& space) {
+            return family_variables<FloatFamily>(space);
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         /// Return the set variables that \a space keeps
         static const SetVarArray&

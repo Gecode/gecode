@@ -289,8 +289,15 @@ namespace Gecode::ModelDetail {
         NodeUses uses;
         /// The signs in the literal set of the connective being lowered.
         LiteralSigns signs;
+#ifdef GECODE_HAS_FLOAT_VARS
+        PointerMap<FloatExpressionNode, Model::FloatExpr> floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         PointerMap<SetExpressionNode, SetRef> sets;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The bounds of float nodes, valid until a variable domain narrows.
+        PointerMap<FloatExpressionNode, FloatVal> bounds_memo;
 #endif
         /// The recursion depth of the walk over expression nodes.
         unsigned depth = 0;
@@ -305,6 +312,10 @@ namespace Gecode::ModelDetail {
             integers = {};
             booleans = {};
             uses = {};
+#ifdef GECODE_HAS_FLOAT_VARS
+            floats = {};
+            bounds_memo = {};
+#endif
 #ifdef GECODE_HAS_SET_VARS
             sets = {};
 #endif
@@ -330,6 +341,10 @@ namespace Gecode::ModelDetail {
             case ExpressionFamily::Set:
                 return sets.find(static_cast<const SetExpressionNode*>(operand.node())) != nullptr;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ExpressionFamily::Float:
+                return floats.find(static_cast<const FloatExpressionNode*>(operand.node())) != nullptr;
+#endif
             default:
                 GECODE_NEVER;
                 return false;
@@ -349,6 +364,11 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
             case ExpressionFamily::Set:
                 (void)set(operand.set());
+                break;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            case ExpressionFamily::Float:
+                (void)floating(operand.floating());
                 break;
 #endif
             default:
@@ -809,6 +829,327 @@ namespace Gecode::ModelDetail {
         }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// At the recursion limit, bound the operands below the compound
+        /// float \a operand iteratively.
+        void
+        bound_deep_operands(ExpressionOperand operand) {
+            if (depth < expression_recursion_limit)
+                return;
+            DepthReset reset(depth);
+            post_order_operands(
+                operand, OperandView::Structural,
+                [&](ExpressionOperand child) {
+                    return bounds_memo.find(static_cast<const FloatExpressionNode*>(child.node())) != nullptr;
+                },
+                [&](ExpressionOperand child) { (void)float_bounds_unchecked(child.floating()); });
+        }
+
+        FloatVal
+        float_bounds_unchecked(const Model::FloatExpr& value) {
+            if (!Access::compound(value)) {
+                FloatVal bounds = Access::constant(value);
+                for (std::size_t i = 0; i < Access::size(value); ++i) {
+                    const auto& term = Access::term(value, i);
+                    const auto index = static_cast<std::uint32_t>(term.id);
+                    const auto& domain = Access::store(model)->floats->domains[index];
+                    bounds = bounds + term.coefficient * FloatVal(domain.min, domain.max);
+                }
+                Float::Limits::check(bounds, "float expression bounds");
+                return bounds;
+            }
+            const auto* identity = Access::spill(value)->node.get();
+            if (const FloatVal* known = bounds_memo.find(identity))
+                return *known;
+            bound_deep_operands(ExpressionOperand(value));
+            DepthScope scope(depth);
+            const auto& node = *identity;
+            using Kind = FloatExpressionNode::Kind;
+            if (node.kind == Kind::Sum) {
+                FloatVal bounds(0.0);
+                for (std::size_t i = 0; i < node.inputs.size(); ++i)
+                    bounds = bounds + node.weights[i] * float_bounds_unchecked(node.inputs[i]);
+                Float::Limits::check(bounds, "float expression bounds");
+                bounds_memo.insert(identity, bounds);
+                return bounds;
+            }
+            const FloatVal left = float_bounds_unchecked(node.inputs[0]);
+            FloatVal bounds;
+            switch (node.kind) {
+            case Kind::Times:
+                bounds = left * float_bounds_unchecked(node.inputs[1]);
+                break;
+            case Kind::Div: {
+                const FloatVal right = float_bounds_unchecked(node.inputs[1]);
+                bounds = right.zero_in() ? FloatVal(Float::Limits::min, Float::Limits::max) : left / right;
+                break;
+            }
+            case Kind::Abs:
+                bounds = Gecode::abs(left);
+                break;
+            case Kind::Min:
+            case Kind::Max:
+                bounds = left;
+                for (std::size_t i = 1; i < node.inputs.size(); ++i)
+                    bounds = node.kind == Kind::Min ? Gecode::min(bounds, float_bounds_unchecked(node.inputs[i]))
+                                                    : Gecode::max(bounds, float_bounds_unchecked(node.inputs[i]));
+                break;
+            case Kind::Sqr:
+                bounds = Gecode::sqr(left);
+                break;
+            case Kind::Sqrt:
+                bounds = left.max() < 0.0 ? FloatVal(Float::Limits::min, Float::Limits::max)
+                                          : Gecode::sqrt(FloatVal(std::max(0.0, left.min()), left.max()));
+                break;
+            case Kind::Pow:
+                bounds = Gecode::pow(left, node.parameter);
+                break;
+            case Kind::NRoot:
+                bounds = Gecode::nroot(left, node.parameter);
+                break;
+#ifdef GECODE_HAS_MPFR
+            case Kind::Exp:
+                bounds = Gecode::exp(left);
+                break;
+            case Kind::Log:
+                bounds = Gecode::log(left);
+                break;
+            case Kind::ASin:
+                bounds = Gecode::asin(left);
+                break;
+            case Kind::Sin:
+                bounds = Gecode::sin(left);
+                break;
+            case Kind::ACos:
+                bounds = Gecode::acos(left);
+                break;
+            case Kind::Cos:
+                bounds = Gecode::cos(left);
+                break;
+            case Kind::ATan:
+                bounds = Gecode::atan(left);
+                break;
+            case Kind::Tan:
+                bounds = Gecode::tan(left);
+                break;
+#endif
+            default:
+                GECODE_NEVER;
+            }
+            Float::Limits::check(bounds, "float expression bounds");
+            bounds_memo.insert(identity, bounds);
+            return bounds;
+        }
+
+        FloatVal
+        float_bounds(const Model::FloatExpr& value) {
+            try {
+                return float_bounds_unchecked(value);
+            } catch (const std::runtime_error&) {
+                return FloatVal(Float::Limits::min, Float::Limits::max);
+            } catch (const Float::OutOfLimits&) {
+                return FloatVal(Float::Limits::min, Float::Limits::max);
+            }
+        }
+
+        Model::FloatExpr
+        float_result(const FloatVal& bounds, std::uint64_t desired) {
+            if (!desired)
+                return Access::make<Model::FloatExpr>(model.float_aux(bounds.min(), bounds.max()).id());
+            auto& domain = Access::store(model)->floats->domains[static_cast<std::uint32_t>(desired)];
+            const FloatNum minimum = std::max(domain.min, bounds.min());
+            const FloatNum maximum = std::min(domain.max, bounds.max());
+            if (minimum <= maximum && (minimum != domain.min || maximum != domain.max)) {
+                domain.min = minimum;
+                domain.max = maximum;
+                // Memoized bounds may depend on the narrowed domain.
+                bounds_memo = {};
+            }
+            return Access::make<Model::FloatExpr>(desired);
+        }
+
+        Model::FloatExpr
+        float_affine(const Model::FloatExpr& value) {
+            if (!Access::compound(value))
+                return value;
+            const auto& node = *Access::spill(value)->node;
+            if (node.kind != FloatExpressionNode::Kind::Sum)
+                return floating(value);
+            Model::FloatExpr result;
+            for (std::size_t i = 0; i < node.inputs.size(); ++i) {
+                const auto& input = node.inputs[i];
+                result = std::move(result) + node.weights[i] * (Access::compound(input) ? floating(input) : input);
+            }
+            return result;
+        }
+
+        void
+        float_relation(const Model::FloatExpr& left, FloatRelType relation, const Model::FloatExpr& right,
+                       const Model::Reify* reification = nullptr) {
+            if (relation == FRT_EQ && !reification) {
+                if (Access::compound(left) && right.id() != 0) {
+                    (void)floating(left, right.id());
+                    return;
+                }
+                if (Access::compound(right) && left.id() != 0) {
+                    (void)floating(right, left.id());
+                    return;
+                }
+            }
+            if (Access::compound(left) || Access::compound(right)) {
+                float_relation(float_affine(left), relation, float_affine(right), reification);
+                return;
+            }
+            const std::size_t n = Access::size(left) + Access::size(right);
+            Region region;
+            Access::FloatTerm* terms = region.alloc<Access::FloatTerm>(static_cast<unsigned long>(n));
+            copy_terms(terms, left, false);
+            copy_terms(terms + Access::size(left), right, true);
+            // The terms of one variable keep their order, so their sum rounds the same.
+            std::stable_sort(terms, terms + n,
+                             [](const Access::FloatTerm& a, const Access::FloatTerm& b) { return a.id < b.id; });
+            std::size_t merged = 0;
+            for (std::size_t i = 0; i < n;) {
+                Access::FloatTerm sum = terms[i];
+                for (++i; i < n && terms[i].id == sum.id; ++i)
+                    sum.coefficient = sum.coefficient + terms[i].coefficient;
+                terms[merged++] = sum;
+            }
+            const FloatVal constant = Access::constant(right) - Access::constant(left);
+            Float::Limits::check(constant, "float expression legalization");
+            std::size_t surviving = 0;
+            for (std::size_t i = 0; i < merged; ++i)
+                if (!(terms[i].coefficient == FloatVal(0.0)))
+                    ++surviving;
+            Model::FloatExprArgs variables(arg_size(surviving));
+            FloatValArgs coefficients(variables.size());
+            int next = 0;
+            for (std::size_t i = 0; i < merged; ++i) {
+                if (terms[i].coefficient == FloatVal(0.0))
+                    continue;
+                Float::Limits::check(terms[i].coefficient, "float expression legalization");
+                variables[next] = Access::make<Model::FloatExpr>(terms[i].id);
+                coefficients[next++] = terms[i].coefficient;
+            }
+            if (reification)
+                linear(model, coefficients, variables, relation, constant, *reification);
+            else
+                linear(model, coefficients, variables, relation, constant);
+        }
+
+        /// Copy the terms of \a value to \a terms, negated when \a negate.
+        static void
+        copy_terms(Access::FloatTerm* terms, const Model::FloatExpr& value, bool negate) {
+            for (std::size_t i = 0; i < Access::size(value); ++i) {
+                const Access::FloatTerm& term = Access::term(value, i);
+                terms[i] = {term.id, negate ? -term.coefficient : term.coefficient};
+            }
+        }
+
+        Model::FloatExpr
+        floating(const Model::FloatExpr& value, std::uint64_t desired = 0) {
+            if (!Access::compound(value)) {
+                if (!desired && value.id() != 0)
+                    return value;
+                const FloatVal bounds = float_bounds(value);
+                const Model::FloatExpr result = float_result(bounds, desired);
+                if (value.id() != result.id())
+                    float_relation(value, FRT_EQ, result);
+                return result;
+            }
+            const auto* node = Access::spill(value)->node.get();
+            if (const Model::FloatExpr* found = floats.find(node)) {
+                if (!desired)
+                    return *found;
+                // A copy, as relating may lower nodes and move the map's slots.
+                const Model::FloatExpr known = *found;
+                const Model::FloatExpr result = Access::make<Model::FloatExpr>(desired);
+                float_relation(known, FRT_EQ, result);
+                return result;
+            }
+            lower_deep_operands(ExpressionOperand(value));
+            DepthScope scope(depth);
+            const FloatVal bounds = float_bounds(value);
+            const Model::FloatExpr result = float_result(bounds, desired);
+            using Kind = FloatExpressionNode::Kind;
+            if (node->kind == Kind::Sum) {
+                Model::FloatExpr total;
+                for (std::size_t i = 0; i < node->inputs.size(); ++i)
+                    total = std::move(total) + node->weights[i] * floating(node->inputs[i]);
+                float_relation(total, FRT_EQ, result);
+            } else if (node->kind == Kind::Min || node->kind == Kind::Max) {
+                Model::FloatExprArgs inputs(arg_size(node->inputs.size()));
+                for (int i = 0; i < inputs.size(); i++)
+                    inputs[i] = floating(node->inputs[i]);
+                if (node->array) {
+                    if (node->kind == Kind::Min)
+                        min(model, inputs, result);
+                    else
+                        max(model, inputs, result);
+                } else if (node->kind == Kind::Min) {
+                    min(model, inputs[0], inputs[1], result);
+                } else {
+                    max(model, inputs[0], inputs[1], result);
+                }
+            } else {
+                const Model::FloatExpr a = floating(node->inputs[0]);
+                switch (node->kind) {
+                case Kind::Times:
+                    mult(model, a, floating(node->inputs[1]), result);
+                    break;
+                case Kind::Div:
+                    div(model, a, floating(node->inputs[1]), result);
+                    break;
+                case Kind::Abs:
+                    abs(model, a, result);
+                    break;
+                case Kind::Sqr:
+                    sqr(model, a, result);
+                    break;
+                case Kind::Sqrt:
+                    sqrt(model, a, result);
+                    break;
+                case Kind::Pow:
+                    pow(model, a, node->parameter, result);
+                    break;
+                case Kind::NRoot:
+                    nroot(model, a, node->parameter, result);
+                    break;
+#ifdef GECODE_HAS_MPFR
+                case Kind::Exp:
+                    exp(model, a, result);
+                    break;
+                case Kind::Log:
+                    log(model, a, result);
+                    break;
+                case Kind::ASin:
+                    asin(model, a, result);
+                    break;
+                case Kind::Sin:
+                    sin(model, a, result);
+                    break;
+                case Kind::ACos:
+                    acos(model, a, result);
+                    break;
+                case Kind::Cos:
+                    cos(model, a, result);
+                    break;
+                case Kind::ATan:
+                    atan(model, a, result);
+                    break;
+                case Kind::Tan:
+                    tan(model, a, result);
+                    break;
+#endif
+                default:
+                    GECODE_NEVER;
+                }
+            }
+            remember(floats, node, result);
+            return result;
+        }
+#endif
+
         /// Post that \a result is the equivalence or nonequivalence \a node.
         void
         equivalence(const BoolBinaryNode& node, const Model::BoolRef& result) {
@@ -1025,6 +1366,15 @@ namespace Gecode::ModelDetail {
             case BoolExpressionNode::Kind::IntRelation:
                 int_relation(node->as<BoolIntRelationNode>(), true, control);
                 return true;
+#ifdef GECODE_HAS_FLOAT_VARS
+            case BoolExpressionNode::Kind::FloatRelation: {
+                const auto& relation = node->as<BoolFloatRelationNode>().relation;
+                const Model::Reify reification = eqv(control);
+                float_relation(Access::left(relation), complement(Access::relation(relation)), Access::right(relation),
+                               &reification);
+                return true;
+            }
+#endif
             default:
                 return false;
             }
@@ -1097,6 +1447,25 @@ namespace Gecode::ModelDetail {
             const Model::BoolRef result = desired ? ref(desired) : ref(model.bool_aux().id());
             using Kind = BoolExpressionNode::Kind;
             switch (node->kind) {
+#ifdef GECODE_HAS_FLOAT_VARS
+            case Kind::FloatRelation: {
+                const auto& relation = node->as<BoolFloatRelationNode>().relation;
+                const Model::Reify reification = eqv(result);
+                float_relation(Access::left(relation), Access::relation(relation), Access::right(relation),
+                               &reification);
+                break;
+            }
+            case Kind::FloatDomain: {
+                const auto& domain = node->as<BoolFloatDomainNode>();
+                post_float_domain(model, floating(domain.floating), result, domain.value);
+                break;
+            }
+            case Kind::FloatRange: {
+                const auto& range = node->as<BoolFloatRangeNode>();
+                post_float_domain(model, floating(range.floating), result, range.min, range.max);
+                break;
+            }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             case Kind::SetRelation: {
                 const auto& relation = node->as<BoolSetRelationNode>().relation;
@@ -1182,6 +1551,9 @@ namespace Gecode::ModelDetail {
         switch (kind) {
         case OperationKind::BoolExpression:
         case OperationKind::IntExpression:
+#ifdef GECODE_HAS_FLOAT_VARS
+        case OperationKind::FloatExpression:
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case OperationKind::SetExpression:
 #endif
@@ -1239,6 +1611,20 @@ namespace Gecode::ModelDetail {
             }
             break;
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        case OperationKind::FloatExpression: {
+            const auto& record = s.floats->expressions[operation.index];
+            if (record.use == FloatExpressionUse::Materialize) {
+                (void)lower.floating(record.left, local_handle(s, ModelVariableType::Float, record.result));
+            } else if (record.use == FloatExpressionUse::Relation) {
+                lower.float_relation(record.left, record.relation, record.right);
+            } else {
+                const Model::Reify reification = recorded_reification(s, record);
+                lower.float_relation(record.left, record.relation, record.right, &reification);
+            }
+            break;
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         case OperationKind::SetExpression: {
             const auto& record = s.sets->expressions[operation.index];
@@ -1314,6 +1700,10 @@ namespace Gecode::ModelDetail {
             s.core->bool_expressions = Pool<BoolExpressionRecord>();
             s.core->int_expressions = Pool<IntExpressionRecord>();
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        if (s.floats)
+            s.floats->expressions = Pool<FloatExpressionRecord>();
+#endif
 #ifdef GECODE_HAS_SET_VARS
         if (s.sets)
             s.sets->expressions = Pool<SetExpressionRecord>();

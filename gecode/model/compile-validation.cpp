@@ -374,6 +374,255 @@ namespace Gecode::ModelDetail {
             }
         }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// The float module of \a s, which float operations require.
+        const ModelDetail::FloatModule&
+        float_module(const ModelDetail::Store& s) {
+            if (!s.floats)
+                throw ModelInvalidState("Model::compile: corrupt float record index");
+            return *s.floats;
+        }
+
+        template <class Record>
+        void
+        require_float_record(const ModelDetail::Pool<Record>& records, const ModelDetail::Operation& op) {
+            if (op.index >= records.size())
+                throw ModelInvalidState("Model::compile: corrupt float record index");
+        }
+
+        void
+        validate_float_piecewise_record(const ModelDetail::FloatModule& f, std::uint32_t record_index) {
+            if (record_index >= f.piecewise_records.size())
+                throw ModelInvalidState("Model::compile: corrupt piecewise record index");
+            const auto& q = f.piecewise_records[record_index];
+            const std::size_t width = q.kind == ModelDetail::FloatPiecewiseKind::Continuous ? 2U : 4U;
+            if (static_cast<unsigned char>(q.kind) >
+                    static_cast<unsigned char>(ModelDetail::FloatPiecewiseKind::NonContinuous) ||
+                !q.count || q.first > f.piecewise_values.size() ||
+                width * q.count > f.piecewise_values.size() - q.first || q.x >= f.domains.size() ||
+                q.y >= f.domains.size())
+                throw ModelInvalidState("Model::compile: corrupt piecewise record");
+        }
+
+        void
+        validate_float_neural_record(const ModelDetail::FloatModule& f, std::uint32_t record_index) {
+            if (record_index >= f.neural_records.size())
+                throw ModelInvalidState("Model::compile: corrupt float neural index");
+            const auto& q = f.neural_records[record_index];
+            const std::uint32_t variables = q.input_count + q.output_count;
+            const std::uint32_t ids = variables + q.edge_count + q.node_count;
+            const std::uint64_t value_width = 3ULL * q.node_count + q.edge_count;
+            const std::int64_t node_end = static_cast<std::int64_t>(q.node_offset) + q.node_count;
+            const std::int64_t edge_end = static_cast<std::int64_t>(q.edge_offset) + q.edge_count;
+            if (!q.node_count || !q.edge_count || variables < q.input_count || ids < variables || ids < q.edge_count ||
+                value_width > UINT32_MAX ||
+                !ModelDetail::valid_span(q.variable_first, variables, f.neural_variables.size()) ||
+                !ModelDetail::valid_span(q.id_first, ids, f.neural_ids.size()) ||
+                !ModelDetail::valid_span(q.value_first, static_cast<std::uint32_t>(value_width),
+                                         f.neural_values.size()) ||
+                node_end > static_cast<std::int64_t>(std::numeric_limits<int>::max()) + 1 ||
+                edge_end > static_cast<std::int64_t>(std::numeric_limits<int>::max()) + 1 ||
+                static_cast<unsigned char>(q.activation) > static_cast<unsigned char>(ModelNeuronType::Softplus))
+                throw ModelInvalidState("Model::compile: corrupt float neural record");
+#ifndef GECODE_HAS_MPFR
+            if (q.activation == ModelNeuronType::Softplus)
+                throw ModelInvalidState("Model::compile: corrupt MPFR-disabled float neural record");
+#endif
+            for (std::uint32_t i = 0; i < variables; i++)
+                if (f.neural_variables[q.variable_first + i] >= f.domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float neural variable");
+            for (std::uint32_t i = 0; i < q.input_count + q.output_count + q.edge_count; i++)
+                if (const int id = f.neural_ids[q.id_first + i];
+                    id < q.node_offset || static_cast<std::int64_t>(id) >= node_end)
+                    throw ModelInvalidState("Model::compile: corrupt float neural node id");
+            const auto first = q.id_first + q.input_count + q.output_count + q.edge_count;
+            for (std::uint32_t i = 0; i < q.node_count; i++) {
+                const int edge = f.neural_ids[first + i];
+                if (edge < q.edge_offset || static_cast<std::int64_t>(edge) >= edge_end ||
+                    (i && edge < f.neural_ids[first + i - 1]))
+                    throw ModelInvalidState("Model::compile: corrupt float neural edge span");
+            }
+        }
+
+        void
+        validate_float_conditional_record(const ModelDetail::Store& s, std::uint32_t record_index) {
+            const auto& f = float_module(s);
+            if (record_index >= f.conditional_records.size())
+                throw ModelInvalidState("Model::compile: corrupt float conditional index");
+            const auto& q = f.conditional_records[record_index];
+            const bool literal = q.kind == ModelDetail::FloatConditionalKind::Literal ||
+                                 q.kind == ModelDetail::FloatConditionalKind::OptionalLiteral;
+            const bool optional = q.kind == ModelDetail::FloatConditionalKind::OptionalLiteral ||
+                                  q.kind == ModelDetail::FloatConditionalKind::OptionalVariable;
+            if (static_cast<unsigned char>(q.kind) >
+                    static_cast<unsigned char>(ModelDetail::FloatConditionalKind::OptionalVariable) ||
+                !ModelDetail::valid_span(q.control_first, q.count, f.conditional_controls.size()) ||
+                !ModelDetail::valid_span(q.branch_first, q.count,
+                                         literal ? f.conditional_literals.size() : f.conditional_branches.size()) ||
+                (optional && !ModelDetail::valid_span(q.presence_first, q.count, f.conditional_presences.size())) ||
+                q.result >= f.domains.size() || (optional && q.result_presence >= s.bool_domains.size()))
+                throw ModelInvalidState("Model::compile: corrupt float conditional record");
+            for (std::uint32_t i = 0; i < q.count; i++) {
+                if (f.conditional_controls[q.control_first + i] >= s.bool_domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float conditional control");
+                if (!literal && f.conditional_branches[q.branch_first + i] >= f.domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float conditional branch");
+                if (q.kind == ModelDetail::FloatConditionalKind::OptionalVariable &&
+                    f.conditional_presences[q.presence_first + i] >= s.bool_domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float conditional presence");
+                if (q.kind == ModelDetail::FloatConditionalKind::OptionalLiteral &&
+                    f.conditional_presences[q.presence_first + i] > 1U)
+                    throw ModelInvalidState("Model::compile: corrupt float conditional literal presence");
+            }
+        }
+
+        void
+        validate_float_order_record(const ModelDetail::Store& s, std::uint32_t record_index) {
+            using ModelDetail::FloatOrderOpcode;
+            const auto& f = float_module(s);
+            if (record_index >= f.orders.size())
+                throw ModelInvalidState("Model::compile: corrupt float-order index");
+            const auto& r = f.orders[record_index];
+            if (r.opcode > FloatOrderOpcode::ArgMaximum ||
+                !ModelDetail::valid_span(r.first, r.count, f.array_variables.size()))
+                throw ModelInvalidState("Model::compile: corrupt float-order record");
+            for (std::uint32_t i = 0; i < r.count; i++)
+                if (f.array_variables[r.first + i] >= f.domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float-order operand");
+            if (r.optional) {
+                if (!ModelDetail::valid_span(r.presence_first, r.count, f.array_presences.size()))
+                    throw ModelInvalidState("Model::compile: corrupt float-order presence span");
+                for (std::uint32_t i = 0; i < r.count; i++)
+                    if (f.array_presences[r.presence_first + i] >= s.bool_domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt float-order presence");
+            }
+            const bool options = r.optional || r.tiebreak || r.weak;
+            switch (r.opcode) {
+            case FloatOrderOpcode::LexLess:
+            case FloatOrderOpcode::LexLessEqual:
+                if (options || !ModelDetail::valid_span(r.second_first, r.second_count, f.array_variables.size()))
+                    throw ModelInvalidState("Model::compile: corrupt float lex record");
+                for (std::uint32_t i = 0; i < r.second_count; i++)
+                    if (f.array_variables[r.second_first + i] >= f.domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt float lex operand");
+                break;
+            case FloatOrderOpcode::Sort:
+                if (options || r.second_count != r.count ||
+                    !ModelDetail::valid_span(r.second_first, r.count, f.array_variables.size()))
+                    throw ModelInvalidState("Model::compile: corrupt float sort record");
+                for (std::uint32_t i = 0; i < r.count; i++)
+                    if (f.array_variables[r.second_first + i] >= f.domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt float sort output");
+                break;
+            case FloatOrderOpcode::ArgSort:
+                if (r.optional || r.weak || r.second_count != r.count ||
+                    !ModelDetail::valid_span(r.second_first, r.count, f.array_integers.size()))
+                    throw ModelInvalidState("Model::compile: corrupt float arg-sort record");
+                for (std::uint32_t i = 0; i < r.count; i++)
+                    if (f.array_integers[r.second_first + i] >= s.int_domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt float arg-sort output");
+                break;
+            case FloatOrderOpcode::Minimum:
+            case FloatOrderOpcode::Maximum:
+                if (!r.count || r.tiebreak || r.weak || r.result >= f.domains.size())
+                    throw ModelInvalidState("Model::compile: corrupt float extrema record");
+                break;
+            case FloatOrderOpcode::ArgMinimum:
+            case FloatOrderOpcode::ArgMaximum:
+                if ((!r.count && !r.weak) || r.result >= s.int_domains.size() ||
+                    (r.weak && ((r.count && !r.optional) || r.result_presence >= s.bool_domains.size())))
+                    throw ModelInvalidState("Model::compile: corrupt float argument record");
+                break;
+            case FloatOrderOpcode::Increasing:
+            case FloatOrderOpcode::StrictIncreasing:
+            case FloatOrderOpcode::Decreasing:
+            case FloatOrderOpcode::StrictDecreasing:
+                if (r.tiebreak || r.weak)
+                    throw ModelInvalidState("Model::compile: corrupt float order flags");
+                break;
+            }
+        }
+
+        void
+        validate_floats(const ModelDetail::Store& s) {
+            using ModelDetail::OperationKind;
+            for (const auto& op : s.operations) {
+                switch (op.kind) {
+                case OperationKind::FloatChannel: {
+                    if (!s.floats || op.index >= s.floats->int_float_channels.size())
+                        throw ModelInvalidState("Model::compile: corrupt int-float channel index");
+                    const auto& r = s.floats->int_float_channels[op.index];
+                    if (r.integer >= s.int_domains.size() || r.floating >= s.floats->domains.size() ||
+                        r.opcode != ModelDetail::IntFloatChannelOpcode::Channel)
+                        throw ModelInvalidState("Model::compile: corrupt int-float channel record");
+                    break;
+                }
+                case OperationKind::FloatRelation:
+                    require_float_record(float_module(s).relations, op);
+                    break;
+                case OperationKind::FloatLinear:
+                    require_float_record(float_module(s).linears, op);
+                    break;
+                case OperationKind::FloatArithmetic:
+                    require_float_record(float_module(s).arithmetic, op);
+                    break;
+                case OperationKind::FloatArray:
+                    require_float_record(float_module(s).arrays, op);
+                    break;
+                case OperationKind::FloatPiecewise:
+                    validate_float_piecewise_record(float_module(s), op.index);
+                    break;
+                case OperationKind::FloatConditional:
+                    validate_float_conditional_record(s, op.index);
+                    break;
+                case OperationKind::FloatNeural:
+                    validate_float_neural_record(float_module(s), op.index);
+                    break;
+                case OperationKind::FloatOrder:
+                    validate_float_order_record(s, op.index);
+                    break;
+                default:
+                    break;
+                }
+            }
+        }
+
+        void
+        validate_float_branches(const ModelDetail::Store& s) {
+            for (const auto& op : s.operations)
+                if (op.kind == ModelDetail::OperationKind::FloatBranch) {
+                    if (!s.floats || op.index >= s.floats->branches.size())
+                        throw ModelInvalidState("Model::compile: corrupt float branch index");
+                    const auto& r = s.floats->branches[op.index];
+                    if (!ModelDetail::valid_span(r.first, r.count, s.floats->branch_variables.size()) ||
+                        r.count > static_cast<std::uint32_t>(std::numeric_limits<int>::max()))
+                        throw ModelInvalidState("Model::compile: corrupt float branch span");
+                    for (std::uint32_t i = 0; i < r.count; i++)
+                        if (s.floats->branch_variables[r.first + i] >= s.floats->domains.size())
+                            throw ModelInvalidState("Model::compile: corrupt float branch variable");
+                    const unsigned char value = value_code(r.value_selection);
+                    const bool assignment = is_assignment(r.value_selection);
+                    const bool value_commit = value == std::to_underlying(FloatValBranch::SEL_VAL_COMMIT);
+                    const bool solution_guided =
+                        !assignment && is_solution_selection(static_cast<FloatValBranch::Select>(value));
+                    const unsigned char last_value = assignment
+                                                         ? std::to_underlying(FloatAssign::SEL_VAL_COMMIT)
+                                                         : std::to_underlying(FloatValBranch::SEL_SOLUTION_SPLIT_RND);
+                    if (!valid_var_selections(r.variable_selections, r.variable_count,
+                                              std::to_underlying(FloatVarBranch::SEL_CHB_SIZE_MAX)) ||
+                        r.completion > 1 || value > last_value || (r.completion && assignment) ||
+                        !valid_branch_functions<FloatVar>(s, op.index, s.floats->branches.size(), r.variable_selections,
+                                                          r.variable_count, value_commit) ||
+                        !valid_branch_payload(branch_functions<FloatVar>(s, op.index), solution_guided, !assignment) ||
+                        (r.completion && branch_functions<FloatVar>(s, op.index)))
+                        throw ModelInvalidState("Model::compile: corrupt float branch selector");
+                    if (!valid_branch_states(s, r.state_index, r.variable_selections, r.variable_count,
+                                             float_value_state(r.value_selection)))
+                        throw ModelInvalidState("Model::compile: corrupt float branch state");
+                }
+        }
+#endif
+
         /// Whether a cumulative scheduling record of \a kind may have explicit
         /// ends.
         bool
@@ -594,6 +843,10 @@ namespace Gecode::ModelDetail {
                                              s.output->callback_dependencies.size()) ||
                     !ModelDetail::valid_span(record.bool_first, record.bool_count,
                                              s.output->callback_dependencies.size())
+#ifdef GECODE_HAS_FLOAT_VARS
+                    || !ModelDetail::valid_span(record.float_first, record.float_count,
+                                                s.output->callback_dependencies.size())
+#endif
 #ifdef GECODE_HAS_SET_VARS
                     ||
                     !ModelDetail::valid_span(record.set_first, record.set_count, s.output->callback_dependencies.size())
@@ -606,6 +859,12 @@ namespace Gecode::ModelDetail {
                 for (std::uint32_t i = 0; i < record.bool_count; i++)
                     if (s.output->callback_dependencies[record.bool_first + i] >= s.bool_domains.size())
                         throw ModelInvalidState("Model::compile: corrupt output Boolean dependency");
+#ifdef GECODE_HAS_FLOAT_VARS
+                for (std::uint32_t i = 0; i < record.float_count; i++)
+                    if (!s.floats ||
+                        s.output->callback_dependencies[record.float_first + i] >= s.floats->domains.size())
+                        throw ModelInvalidState("Model::compile: corrupt output float dependency");
+#endif
 #ifdef GECODE_HAS_SET_VARS
                 for (std::uint32_t i = 0; i < record.set_count; i++)
                     if (!s.sets || s.output->callback_dependencies[record.set_first + i] >= s.sets->domains.size())
@@ -850,6 +1109,10 @@ namespace Gecode::ModelDetail {
     bool
     has_sound_records(const ModelDetail::Store& s) {
         try {
+#ifdef GECODE_HAS_FLOAT_VARS
+            validate_floats(s);
+            validate_float_branches(s);
+#endif
             validate_unary_scheduling(s);
             validate_packing(s);
             validate_array_updates(s);

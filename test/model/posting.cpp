@@ -370,10 +370,37 @@ namespace Test::Model { namespace {
                 const SetRef a = m.set_var(IntSet(1, 1), IntSet(1, 1));
                 return [&m, a](Gecode::Model::Reify q) { rel(m, a, SRT_EQ, a, q); };
             };
-            return !(!rejects_invalid_controls(set_rel) || !keeps_literal_controls(set_rel));
-#else
-            return true;
+            if (!rejects_invalid_controls(set_rel) || !keeps_literal_controls(set_rel))
+                return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto float_rel = [](Gecode::Model& m) {
+                const FloatRef x = m.float_var(1, 1), y = m.float_var(1, 1);
+                return [&m, x, y](Gecode::Model::Reify q) { rel(m, x, FRT_EQ, y, q); };
+            };
+            auto float_literal_rel = [](Gecode::Model& m) {
+                const FloatRef x = m.float_var(1, 1);
+                return [&m, x](Gecode::Model::Reify q) { rel(m, x, FRT_LQ, FloatVal(2), q); };
+            };
+            auto float_linear = [](Gecode::Model& m) {
+                const std::vector<Gecode::Model::FloatExpr> x{m.float_var(1, 1)};
+                return [&m, x](Gecode::Model::Reify q) {
+                    linear(m, FloatValArgs(std::vector<FloatVal>{1}), x, FRT_EQ, FloatVal(1), q);
+                };
+            };
+            auto float_expression = [](Gecode::Model& m) {
+                const FloatRef x = m.float_var(1, 1);
+                return
+                    [&m, x](Gecode::Model::Reify q) { rel(m, Gecode::Model::FloatRelation(x + x, FRT_EQ, x + x), q); };
+            };
+            if (!rejects_invalid_controls(float_rel) || !rejects_invalid_controls(float_literal_rel) ||
+                !rejects_invalid_controls(float_linear) || !rejects_invalid_controls(float_expression) ||
+                !keeps_literal_controls(float_rel) || !keeps_literal_controls(float_literal_rel) ||
+                !keeps_literal_controls(float_linear))
+                // NOLINTNEXTLINE(readability-simplify-boolean-expr): the checks above depend on the configuration
+                return false;
+#endif
+            return true;
         }
     } reification_control_validation;
 
@@ -486,6 +513,22 @@ namespace Test::Model { namespace {
             const IntRef row = shifted_rows.int_var(1500000000, 1500000001), column = shifted_rows.int_var(0, 1);
             element(shifted_rows, std::vector<SetRef>{t, t, t, t}, column, 0, 2, row, 1500000000, 2, t);
             if (shifted_rows.operation_count() != 1 || shifted_rows.compile().root()->status() == SS_FAILED)
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatRef f = model.float_var(0, 1), g = model.float_var(0, 1);
+            const FloatRelType bad_float = static_cast<FloatRelType>(std::to_underlying(FRT_GR) + 1);
+            const std::vector<Gecode::Model::FloatExpr> fs{f, g};
+            const FloatValArgs ones(std::vector<FloatVal>{1, 1});
+            if (!rejects<ModelInvalidArgument>(model, [&] { rel(model, f, bad_float, g); }) ||
+                !rejects<ModelInvalidArgument>(model, [&] { rel(model, f, bad_float, FloatVal(1)); }) ||
+                !rejects<ModelInvalidArgument>(model, [&] { linear(model, ones, fs, bad_float, FloatVal(1)); }) ||
+                !rejects<ModelInvalidArgument>(model,
+                                               [&] { linear(model, ones, fs, bad_float, FloatVal(1), eqv(b[0])); }) ||
+                !rejects<ModelInvalidArgument>(
+                    model, [&] { rel(model, Gecode::Model::FloatRelation(f + g, bad_float, f)); }) ||
+                !rejects<Int::OutOfLimits>(
+                    model, [&] { element(model, FloatValArgs(std::vector<FloatVal>{0, 1}), i, INT_MIN, f); }))
                 return false;
 #endif
             if (model.operation_count() != 0)
@@ -885,6 +928,18 @@ namespace Test::Model { namespace {
                     return false;
             }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto f = m.float_var(0, 1);
+            FloatValArgs coefficients(2);
+            coefficients[0] = 1;
+            coefficients[1] = 2;
+            try {
+                linear(m, coefficients, {f}, FRT_EQ, 0);
+                return false;
+            } catch (const Float::ArgumentSizeMismatch&) {
+                // Expected
+            }
+#endif
             try {
                 assign(m, std::vector<IntRef>{IntRef()}, INT_VAR_NONE(), INT_ASSIGN_MIN());
                 return false;
@@ -909,6 +964,17 @@ namespace Test::Model { namespace {
         empty_destination_branch() {
             Gecode::Model empty;
             Gecode::Model foreign;
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatRef foreign_float = foreign.float_var(0, 1);
+            for (const FloatRef variable : {FloatRef(), foreign_float})
+                try {
+                    branch(empty, std::vector<Gecode::Model::FloatExpr>{variable}, FLOAT_VAR_NONE(),
+                           FLOAT_VAL_SPLIT_MIN());
+                    return false;
+                } catch (const ModelInvalidHandle&) {
+                    // Expected
+                }
+#endif
 #ifdef GECODE_HAS_SET_VARS
             const SetRef foreign_set = foreign.set_var(IntSet::empty, IntSet(0, 3));
             for (const SetRef variable : {SetRef(), foreign_set})

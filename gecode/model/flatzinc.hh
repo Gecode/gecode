@@ -32,6 +32,7 @@
 
 #include <gecode/model/int.hh>
 #include <gecode/model/set.hh>
+#include <gecode/model/float.hh>
 #include <gecode/model/runtime.hh>
 #include <gecode/model/records/arithmetic.hh>
 
@@ -421,6 +422,19 @@ namespace Gecode {
                                                         const SetValBranch& value_selection);
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /** Post `x + y = z`, as FlatZinc float_plus. The general form is
+     * `linear(model, {1,1,-1}, {x,y,z}, FRT_EQ, 0)`.
+     */
+    GECODE_MODEL_EXPORT void flatzinc_float_plus(Model&, const Model::FloatExpr& x, const Model::FloatExpr& y,
+                                                 const Model::FloatExpr& z);
+    /** Record the SAT-method completion branching over float \a variables,
+     * as the set overload does.
+     */
+    GECODE_MODEL_EXPORT void flatzinc_completion_branch(Model&, const Model::FloatExprArgs& variables,
+                                                        const TieBreak<FloatVarBranch>& variable_selection,
+                                                        const FloatValBranch& value_selection);
+#endif
     /// @}
 
 } // namespace Gecode

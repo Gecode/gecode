@@ -1589,6 +1589,12 @@ namespace Test::Model { namespace {
             rel(model, x == 1);
             rel(model, b, IRT_EQ, 0);
             rel(model, Gecode::Model::BoolExpr(live) == !Gecode::Model::BoolExpr(b));
+#ifdef GECODE_HAS_FLOAT_VARS
+            const auto unused_float = model.float_aux(0, 1);
+            const auto f = model.float_var(1, 1);
+            const auto live_float = model.float_aux(1, 1);
+            rel(model, abs(Gecode::Model::FloatExpr(f)) == Gecode::Model::FloatExpr(live_float));
+#endif
 #ifdef GECODE_HAS_SET_VARS
             const auto unused_set = model.set_aux(1, 1);
             const auto s = model.set_var(IntSet(1, 1), IntSet(1, 1), 1, 1);
@@ -1600,41 +1606,60 @@ namespace Test::Model { namespace {
             model_add_pass(options, "test/family-compaction", ModelPassPlacement::before("graph-legalization"),
                            [&](ModelPassContext& context) {
                                context.remove_bool_aux(0);
+#ifdef GECODE_HAS_FLOAT_VARS
+                               context.remove_float_aux(0);
+#endif
 #ifdef GECODE_HAS_SET_VARS
                                context.remove_set_aux(0);
 #endif
                            });
-            model_add_pass(options, "test/family-adapters", ModelPassPlacement::after("graph-legalization"),
-                           [&](ModelPassContext& context) {
-                               try {
-                                   (void)context.bool_expr(unused);
-                                   throw std::logic_error("removed Boolean accepted");
-                               } catch (const ModelInvalidArgument&) {
-                                   // Expected
-                               }
-                               const auto integer = context.int_expr(x);
-                               const auto boolean = context.bool_expr(b), auxiliary = context.bool_expr(live);
-#ifdef GECODE_HAS_SET_VARS
-                               try {
-                                   (void)context.set_expr(unused_set);
-                                   throw std::logic_error("removed set accepted");
-                               } catch (const ModelInvalidArgument&) {
-                                   // Expected
-                               }
-                               const auto set = context.set_expr(s), set_auxiliary = context.set_expr(live_set);
+            model_add_pass(
+                options, "test/family-adapters", ModelPassPlacement::after("graph-legalization"),
+                [&](ModelPassContext& context) {
+                    try {
+                        (void)context.bool_expr(unused);
+                        throw std::logic_error("removed Boolean accepted");
+                    } catch (const ModelInvalidArgument&) {
+                        // Expected
+                    }
+                    const auto integer = context.int_expr(x);
+                    const auto boolean = context.bool_expr(b), auxiliary = context.bool_expr(live);
+#ifdef GECODE_HAS_FLOAT_VARS
+                    try {
+                        (void)context.float_expr(unused_float);
+                        throw std::logic_error("removed float accepted");
+                    } catch (const ModelInvalidArgument&) {
+                        // Expected
+                    }
+                    const auto floating = context.float_expr(f), float_auxiliary = context.float_expr(live_float);
 #endif
-                               context.replace(ModelSupport::int_linears(context)[0].operation,
-                                               [=](Gecode::Model& builder) {
-                                                   rel(builder, integer == 1);
-                                                   rel(builder, boolean || auxiliary);
 #ifdef GECODE_HAS_SET_VARS
-                                                   rel(builder, set == set_auxiliary);
+                    try {
+                        (void)context.set_expr(unused_set);
+                        throw std::logic_error("removed set accepted");
+                    } catch (const ModelInvalidArgument&) {
+                        // Expected
+                    }
+                    const auto set = context.set_expr(s), set_auxiliary = context.set_expr(live_set);
 #endif
-                                               });
-                           });
+                    context.replace(ModelSupport::int_linears(context)[0].operation, [=](Gecode::Model& builder) {
+                        rel(builder, integer == 1);
+                        rel(builder, boolean || auxiliary);
+#ifdef GECODE_HAS_FLOAT_VARS
+                        rel(builder, floating == float_auxiliary);
+#endif
+#ifdef GECODE_HAS_SET_VARS
+                        rel(builder, set == set_auxiliary);
+#endif
+                    });
+                });
             auto root = model.compile(options).root();
             if (root->status() == SS_FAILED || root->var(x).val() != 1 || root->var(b).val() != 0)
                 return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (root->var(f).min() != 1 || root->var(f).max() != 1)
+                return false;
+#endif
 #ifdef GECODE_HAS_SET_VARS
             if (root->var(s).glb_size() != 1 || root->var(s).lub_size() != 1)
                 return false;

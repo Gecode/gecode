@@ -129,6 +129,9 @@ namespace Test::ModelFault {
         std::uint64_t revision;
         std::uint32_t identity;
         std::size_t operations, ints, bools, open_lists;
+#ifdef GECODE_HAS_FLOAT_VARS
+        std::size_t floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         std::size_t sets;
 #endif
@@ -136,6 +139,10 @@ namespace Test::ModelFault {
             : revision(Inspector::revision(model)), identity(Inspector::identity(model)),
               operations(model.operation_count()), ints(model.int_var_count()), bools(model.bool_var_count()),
               open_lists(Inspector::open_list_count(model))
+#ifdef GECODE_HAS_FLOAT_VARS
+              ,
+              floats(model.float_var_count())
+#endif
 #ifdef GECODE_HAS_SET_VARS
               ,
               sets(model.set_var_count())
@@ -146,6 +153,9 @@ namespace Test::ModelFault {
         operator==(const Footprint& f) const {
             return revision == f.revision && identity == f.identity && operations == f.operations && ints == f.ints &&
                    bools == f.bools && open_lists == f.open_lists
+#ifdef GECODE_HAS_FLOAT_VARS
+                   && floats == f.floats
+#endif
 #ifdef GECODE_HAS_SET_VARS
                    && sets == f.sets
 #endif
@@ -774,6 +784,14 @@ namespace Test::ModelFault {
          },
          true},
         {"GeneralTrace", [](Gecode::Model&) -> Post { return [](Gecode::Model& m) { trace(m, TE_POST); }; }, false},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {"FloatTrace",
+         [](Gecode::Model& m) -> Post {
+             const auto f = m.float_vars(2, 0, 1);
+             return [f](Gecode::Model& m) { trace(m, f, TE_INIT); };
+         },
+         false},
+#endif
 #ifdef GECODE_HAS_SET_VARS
         {"SetTrace",
          [](Gecode::Model& m) -> Post {
@@ -1098,6 +1116,157 @@ namespace Test::ModelFault {
          true},
     };
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Float variables, constraints, objectives and branchings.
+    const Posting float_postings[] = {
+        {"FloatVars", [](Gecode::Model&) -> Post { return [](Gecode::Model& m) { (void)m.float_vars(3, 0.0, 1.0); }; },
+         false},
+        {"FloatVariableIte",
+         [](Gecode::Model& m) -> Post {
+             const BoolRef b = m.bool_var();
+             const auto x = m.float_vars(3, 0.0, 1.0);
+             return [b, x](Gecode::Model& m) { ite(m, b, x[0], x[1], x[2]); };
+         },
+         false},
+        {"FloatAuxs",
+         [](Gecode::Model& m) -> Post {
+             (void)m.float_var(0.0, 1.0);
+             return [](Gecode::Model& m) { (void)m.float_auxs(2, 0.0, 1.0); };
+         },
+         false},
+        {"FloatExpr",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(1.0, 2.0), y = m.float_var(1.0, 2.0);
+             return [x, y](Gecode::Model& m) { (void)expr(m, x * y + FloatVal(0.5)); };
+         },
+         false},
+        {"FloatCompositeRel",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(1.0, 2.0), y = m.float_var(1.0, 2.0);
+             return [x, y](Gecode::Model& m) { rel(m, x * y + FloatVal(0.5) == FloatVal(2.5)); };
+         },
+         false},
+        {"FloatReifiedLinear",
+         [](Gecode::Model& m) -> Post {
+             const BoolRef control = m.bool_var();
+             const auto x = m.float_vars(2, 0.0, 2.0);
+             return [control, x](Gecode::Model& m) {
+                 FloatValArgs coefficients(2);
+                 coefficients[0] = 1.0;
+                 coefficients[1] = -1.0;
+                 linear(m, coefficients, {x[0], x[1]}, FRT_EQ, 0.0, eqv(control));
+             };
+         },
+         false},
+        {"FloatMult",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.float_vars(3, -2.0, 2.0);
+             return [x](Gecode::Model& m) { mult(m, x[0], x[1], x[2]); };
+         },
+         false},
+        {"FloatPow",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(-3.0, -3.0), y = m.float_var(-27.0, -27.0);
+             return [x, y](Gecode::Model& m) { pow(m, x, 3, y); };
+         },
+         false},
+        {"FloatChannel",
+         [](Gecode::Model& m) -> Post {
+             const IntRef x = m.int_var(0, 2);
+             const FloatRef f = m.float_var(0.0, 2.0);
+             return [x, f](Gecode::Model& m) { channel(m, x, f); };
+         },
+         false},
+        {"FloatElement",
+         [](Gecode::Model& m) -> Post {
+             const IntRef index = m.int_var(-4, -4);
+             const auto values = m.float_vars(2, 0.0, 2.0);
+             const FloatRef result = m.float_var(0.0, 2.0);
+             const BoolRef absent = m.bool_var(0, 0), present = m.bool_var(1, 1);
+             return [=](Gecode::Model& m) {
+                 element(m, std::vector<Gecode::Model::OptionalFloatExpr>{{values[0], absent}, {values[1], present}},
+                         index, -5, result);
+             };
+         },
+         false},
+        {"FloatArgSort",
+         [](Gecode::Model& m) -> Post {
+             const auto values = m.float_vars(3, 0.0, 2.0);
+             const auto permutation = m.int_vars(3, -1, 1);
+             return [values, permutation](Gecode::Model& m) {
+                 arg_sort(m, -1, {values[0], values[1], values[2]}, {permutation[0], permutation[1], permutation[2]});
+             };
+         },
+         false},
+        {"FloatBranch",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.float_vars(2, 0.0, 1.0);
+             return [x](Gecode::Model& m) {
+                 branch(m, {x[0], x[1]}, TieBreak<FloatVarBranch>(FLOAT_VAR_AFC_SIZE_MAX(0.9)), FLOAT_VAL_SPLIT_MIN());
+             };
+         },
+         false},
+        {"FloatPiecewise",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(1.0, 1.0), y = m.float_var(2.0, 2.0);
+             return [x, y](Gecode::Model& m) {
+                 FloatValArgs xs(3), ys(3);
+                 xs[0] = 0;
+                 xs[1] = 1;
+                 xs[2] = 3;
+                 ys[0] = 0;
+                 ys[1] = 2;
+                 ys[2] = 1;
+                 piecewise_linear(m, x, y, xs, ys);
+             };
+         },
+         false},
+        {"FloatIte",
+         [](Gecode::Model& m) -> Post {
+             const BoolRef yes = m.bool_var(1, 1);
+             const FloatRef y = m.float_var(2.0, 2.0);
+             return [yes, y](Gecode::Model& m) {
+                 FloatValArgs branches(2);
+                 branches[0] = 2;
+                 branches[1] = 7;
+                 ite(m, {yes, yes}, branches, y);
+             };
+         },
+         false},
+        {"FloatNeural",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(1, 1), y = m.float_var(1, 1);
+             return [x, y](Gecode::Model& m) {
+                 IntArgs ids(1), first(2), parents(1);
+                 FloatValArgs bias(2), weights(1);
+                 ids[0] = 0;
+                 first[0] = 0;
+                 first[1] = 0;
+                 parents[0] = 0;
+                 bias[0] = 0;
+                 bias[1] = 0;
+                 weights[0] = 1;
+                 neural_net(m, {x}, ids, {y}, IntArgs({1}), bias, weights, parents, first, ModelNeuronType::Linear);
+             };
+         },
+         false},
+        {"MinimizeFloat",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(0.0, 1.0);
+             return [x](Gecode::Model& m) { minimize(m, x); };
+         },
+         false},
+#ifdef GECODE_HAS_MPFR
+        {"FloatExp",
+         [](Gecode::Model& m) -> Post {
+             const FloatRef x = m.float_var(0.0, 0.0), y = m.float_var(1.0, 1.0);
+             return [x, y](Gecode::Model& m) { exp(m, x, y); };
+         },
+         false},
+#endif
+    };
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     /// Set variables, constraints and branchings.
     const Posting set_postings[] = {
@@ -1204,6 +1373,9 @@ namespace Test::ModelFault {
             add(custom_postings);
             add(search_postings);
             add(open_list_postings);
+#ifdef GECODE_HAS_FLOAT_VARS
+            add(float_postings);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             add(set_postings);
 #endif
@@ -1543,6 +1715,84 @@ namespace Test::ModelFault {
          ModelCompileLevel::Advanced},
     };
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Float records.
+    const Compilation float_compilations[] = {
+        {"FloatCore",
+         [](Gecode::Model& m) -> Check {
+             const BoolRef control = m.bool_var();
+             // Compilation collects the unused Aux but keeps the unused Ref.
+             const FloatRef unused = m.float_var(-1.0, 1.0);
+             (void)m.float_aux(-1.0, 1.0);
+             const auto x = m.float_vars(2, 0.0, 2.0);
+             rel(m, x[0], FRT_EQ, x[1], eqv(control));
+             rel(m, x[0], FRT_EQ, x[1], eqv(control));
+             mult(m, x[0], x[1], x[1]);
+             mult(m, x[0], x[1], x[1]);
+             output(m, x[0]);
+             minimize(m, x[1]);
+             return [unused](CompiledModel& artifact) {
+                 auto root = artifact.root();
+                 return artifact.float_var_count() == 3 && artifact.report().dead_variables == 1 &&
+                        artifact.report().common_operations == 2 && root->status() != SS_FAILED &&
+                        root->var(unused).min() == -1.0 && root->var(unused).max() == 1.0;
+             };
+         },
+         ModelCompileLevel::Advanced},
+        {"FloatIte",
+         [](Gecode::Model& m) -> Check {
+             const BoolRef yes = m.bool_var(1, 1);
+             const FloatRef y = m.float_var(2.0, 2.0);
+             FloatValArgs branches(2);
+             branches[0] = 2;
+             branches[1] = 7;
+             ite(m, {yes, yes}, branches, y);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"FloatNeural",
+         [](Gecode::Model& m) -> Check {
+             const FloatRef x = m.float_var(1, 1), y = m.float_var(1, 1);
+             IntArgs input_id(1), output_id(1), parents(1), first(2);
+             FloatValArgs bias(2), weights(1);
+             input_id[0] = 0;
+             output_id[0] = 1;
+             parents[0] = 0;
+             first[0] = 0;
+             first[1] = 0;
+             bias[0] = 0;
+             bias[1] = 0;
+             weights[0] = 1;
+             neural_net(m, {x}, input_id, {y}, output_id, bias, weights, parents, first, ModelNeuronType::Relu);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"FloatPiecewise",
+         [](Gecode::Model& m) -> Check {
+             const FloatRef x = m.float_var(1, 1), y = m.float_var(2, 2);
+             FloatValArgs x0(1), x1(1), y0(1), y1(1);
+             x0[0] = 0;
+             x1[0] = 2;
+             y0[0] = 1;
+             y1[0] = 3;
+             piecewise_linear(m, x, y, FloatValArgs({0, 1, 3}), FloatValArgs({0, 2, 1}));
+             piecewise_linear_non_continuous(m, x, y, x0, x1, y0, y1);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"FloatExpressions",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.float_vars(2, 0.0, 2.0);
+             const BoolRef c = m.bool_var();
+             (void)expr(m, x[0] * x[1] + FloatVal(0.5));
+             rel(m, x[0], FRT_LQ, x[1]);
+             rel(m, sqr(x[0]) <= x[1] + FloatVal(1), eqv(c));
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+    };
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     /// Set records.
     const Compilation set_compilations[] = {
@@ -1601,6 +1851,9 @@ namespace Test::ModelFault {
             add(scheduling_compilations);
             add(legalization_compilations);
             add(pass_compilations);
+#ifdef GECODE_HAS_FLOAT_VARS
+            add(float_compilations);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             add(set_compilations);
 #endif
@@ -1854,6 +2107,11 @@ namespace Test::ModelFault {
             cumulative(m, m.int_var(2, 2), {s[0], s[1]}, {m.int_var(2, 2), m.int_var(2, 2)},
                        {m.int_var(1, 1), m.int_var(2, 2)});
             unary(m, {s[0], s[1]}, IntArgs({1, 1}));
+#ifdef GECODE_HAS_FLOAT_VARS
+            const FloatRef f = m.float_var(0.0, 3.0), g = m.float_var(0.0, 9.0);
+            channel(m, x[3], f);
+            mult(m, f, f, g);
+#endif
 #ifdef GECODE_HAS_SET_VARS
             const SetRef a = m.set_var(IntSet::empty, IntSet(1, 2));
             weights(m, IntArgs({1, 2}), IntArgs({1, 2}), a, x[3]);

@@ -109,6 +109,18 @@ namespace Gecode::ModelDetail {
             if (enum_representation(relation) > static_cast<unsigned int>(IRT_GR))
                 throw ModelInvalidArgument(std::string(location) + ": unsupported relation type");
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Throw ModelInvalidArgument unless \a relation is a FloatRelType.
+        inline void
+        validate_relation(FloatRelType relation, const char* location) {
+            if (enum_representation(relation) > static_cast<unsigned int>(FRT_GR))
+                throw ModelInvalidArgument(std::string(location) + ": unsupported relation type");
+        }
+        inline void
+        validate_float(const ModelDetail::Store& s, std::uint64_t id, const char* location) {
+            ModelDetail::construction_validate<ModelDetail::FloatFamily>(s, id, location);
+        }
+#endif
 #ifdef GECODE_HAS_SET_VARS
         inline void
         validate_set(const ModelDetail::Store& s, std::uint64_t id, const char* location) {
@@ -189,6 +201,23 @@ namespace Gecode::ModelDetail {
         struct SelectorTraits<SetAssign> {
             static constexpr SetAssign::Select last = SetAssign::SEL_VAL_COMMIT;
             using Unknown = Set::UnknownBranching;
+        };
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        template <>
+        struct SelectorTraits<FloatVarBranch> {
+            static constexpr FloatVarBranch::Select last = FloatVarBranch::SEL_CHB_SIZE_MAX;
+            using Unknown = Float::UnknownBranching;
+        };
+        template <>
+        struct SelectorTraits<FloatValBranch> {
+            static constexpr FloatValBranch::Select last = FloatValBranch::SEL_SOLUTION_SPLIT_RND;
+            using Unknown = Float::UnknownBranching;
+        };
+        template <>
+        struct SelectorTraits<FloatAssign> {
+            static constexpr FloatAssign::Select last = FloatAssign::SEL_VAL_COMMIT;
+            using Unknown = Float::UnknownBranching;
         };
 #endif
 

@@ -43,6 +43,9 @@ namespace Gecode::ModelDetail {
     struct Access {
         /// Private term types of the affine expression fast paths.
         using IntTerm = Model::IntExpr::Term;
+#ifdef GECODE_HAS_FLOAT_VARS
+        using FloatTerm = Model::FloatExpr::Term;
+#endif
 
         /// Return a \a T built by one of its private constructors.
         template <class T, class... Args>
@@ -244,6 +247,16 @@ namespace Gecode::ModelDetail {
         append(Model::IntExpr& expression, const IntTerm& term) {
             expression.append(term);
         }
+#ifdef GECODE_HAS_FLOAT_VARS
+        static const FloatTerm&
+        term(const Model::FloatExpr& expression, std::size_t i) noexcept {
+            return expression.term(i);
+        }
+        static void
+        append(Model::FloatExpr& expression, const FloatTerm& term) {
+            expression.append(term);
+        }
+#endif
         template <class Expr>
         static void
         detach(Expr& expression) {

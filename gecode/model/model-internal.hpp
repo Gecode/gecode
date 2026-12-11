@@ -62,6 +62,12 @@ namespace Gecode::ModelDetail {
             release(Access::node(expression));
         }
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        static void
+        release(Model::FloatExpr& expression) noexcept {
+            release(Access::spill(expression));
+        }
+#endif
         template <class Expression>
         static void
         release(Pool<Expression>& expressions) noexcept {
@@ -95,6 +101,11 @@ namespace Gecode::ModelDetail {
             IntRelation,
             IntDomain,
             Element,
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatRelation,
+            FloatDomain,
+            FloatRange,
+#endif
 #ifdef GECODE_HAS_SET_VARS
             SetRelation,
             SetDomain,
@@ -168,6 +179,42 @@ namespace Gecode::ModelDetail {
             return k == Kind::IntDomain;
         }
     };
+#ifdef GECODE_HAS_FLOAT_VARS
+    struct BoolFloatRelationNode : BoolExpressionNode {
+        Model::FloatRelation relation;
+        explicit BoolFloatRelationNode(Model::FloatRelation r)
+            : BoolExpressionNode(Kind::FloatRelation), relation(std::move(r)) {}
+        ~BoolFloatRelationNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::FloatRelation;
+        }
+    };
+    /// Whether \a floating takes a value in the interval \a value.
+    struct BoolFloatDomainNode : BoolExpressionNode {
+        Model::FloatExpr floating;
+        FloatVal value;
+        BoolFloatDomainNode(Model::FloatExpr x, const FloatVal& v)
+            : BoolExpressionNode(Kind::FloatDomain), floating(std::move(x)), value(v) {}
+        ~BoolFloatDomainNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::FloatDomain;
+        }
+    };
+    /// Whether \a floating takes a value between \a min and \a max.
+    struct BoolFloatRangeNode : BoolExpressionNode {
+        Model::FloatExpr floating;
+        FloatNum min, max;
+        BoolFloatRangeNode(Model::FloatExpr x, FloatNum l, FloatNum u)
+            : BoolExpressionNode(Kind::FloatRange), floating(std::move(x)), min(l), max(u) {}
+        ~BoolFloatRangeNode();
+        static bool
+        holds(Kind k) noexcept {
+            return k == Kind::FloatRange;
+        }
+    };
+#endif
 #ifdef GECODE_HAS_SET_VARS
     struct BoolSetRelationNode : BoolExpressionNode {
         Model::SetRelation relation;
@@ -213,6 +260,11 @@ namespace Gecode::ModelDetail {
         static Model::BoolExpr relation(const Model::IntRelation&);
         static Model::BoolExpr domain(Model::IntExpr, const IntSet&);
         static Model::BoolExpr element(Pool<Model::BoolExpr>, Model::IntExpr);
+#ifdef GECODE_HAS_FLOAT_VARS
+        static Model::BoolExpr float_relation(const Model::FloatRelation&);
+        static Model::BoolExpr float_domain(Model::FloatExpr, const FloatVal&);
+        static Model::BoolExpr float_range(Model::FloatExpr, FloatNum, FloatNum);
+#endif
 #ifdef GECODE_HAS_SET_VARS
         static Model::BoolExpr set_relation(const Model::SetRelation&);
         static Model::BoolExpr set_domain(Model::SetExpr, SetRelType, const IntSet&);
@@ -594,6 +646,90 @@ namespace Gecode::ModelDetail {
         }
     };
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    struct FloatExpressionNode {
+        enum class Kind : unsigned char {
+            Sum,
+            Times,
+            Div,
+            Abs,
+            Min,
+            Max,
+            Sqr,
+            Sqrt,
+            Pow,
+            NRoot,
+#ifdef GECODE_HAS_MPFR
+            Exp,
+            Log,
+            ASin,
+            Sin,
+            ACos,
+            Cos,
+            ATan,
+            Tan,
+#endif
+        };
+        Kind kind;
+        Pool<Model::FloatExpr> inputs;
+        Pool<FloatVal> weights;
+        int parameter;
+        bool array;
+        FloatExpressionNode(Kind k, Pool<Model::FloatExpr> i, Pool<FloatVal> w, int p, bool a)
+            : kind(k), inputs(std::move(i)), weights(std::move(w)), parameter(p), array(a) {}
+        FloatExpressionNode(const FloatExpressionNode&) = default;
+        FloatExpressionNode& operator=(const FloatExpressionNode&) = delete;
+        ~FloatExpressionNode();
+    };
+    struct FloatExpressionStorage {
+        Pool<Access::FloatTerm> terms;
+        std::shared_ptr<const FloatExpressionNode> node;
+    };
+    struct FloatExpressionBuilder {
+        static Model::FloatExpr make(FloatExpressionNode::Kind, Pool<Model::FloatExpr>, int = 0, bool = false);
+        static Model::FloatExpr sum(Pool<Model::FloatExpr>, Pool<FloatVal>);
+    };
+    struct FloatExpressionRecorder {
+        static void validate(const Store&, const Model::FloatExpr&, const char*, ExpressionNodeSet&);
+        static std::uint64_t append(Store&, FloatExpressionRecord, bool, const char*);
+        static Model::FloatAux materialize(Model&, Model::FloatExpr);
+        static void relation(Model&, const Model::FloatRelation&, const Model::Reify*);
+    };
+    struct FloatPiecewiseRecorder {
+        static void record(Model&, const Model::FloatExpr&, const Model::FloatExpr&, const FloatValArgs&,
+                           const FloatValArgs&, const FloatValArgs*, const FloatValArgs*, FloatPiecewiseKind,
+                           const char*);
+    };
+    struct FloatNeuralRecorder {
+        static void record(Model&, const Model::FloatExprArgs&, const IntArgs&, const Model::FloatExprArgs&,
+                           const IntArgs&, const FloatValArgs&, const FloatValArgs&, const IntArgs&, const IntArgs&,
+                           ModelNeuronType, int, int);
+    };
+    /// Post that \a result holds when the variable lies in the interval.
+    void post_float_domain(Model&, const Model::FloatExpr&, BoolRef, const FloatVal&);
+    /// Post that \a result holds when the variable lies in [min,max].
+    void post_float_domain(Model&, const Model::FloatExpr&, BoolRef, FloatNum, FloatNum);
+    struct FloatIdentity {
+        static std::uint64_t
+        require(Model::FloatExpr expression, const char* where, bool suggest_materialization = false,
+                const char* operand_suffix = "") {
+            if (!Access::valid(expression))
+                throw Float::ArgumentSizeMismatch(where);
+            if (!Access::compound(expression) && Access::size(expression) == 1 && Access::term(expression, 0).id == 0)
+                throw ModelInvalidHandle(std::string(where) + operand_suffix +
+                                         ": invalid float operand; supply an initialized FloatRef or FloatAux");
+            if (Access::size(expression) != 1 || Access::compound(expression) ||
+                !(Access::constant(expression) == FloatVal(0.0)) ||
+                !(Access::term(expression, 0).coefficient == FloatVal(1.0)) || Access::term(expression, 0).id == 0)
+                throw ModelInvalidArgument(
+                    std::string(where) + operand_suffix + ": float operand requires a FloatRef or FloatAux identity" +
+                    (suggest_materialization ? "; use expr(model, expression) first"
+                                             : "; constants and compound expressions are rejected"));
+            return Access::term(expression, 0).id;
+        }
+    };
+#endif
+
 #ifdef GECODE_HAS_SET_VARS
     struct SetIdentity {
         static SetRef
@@ -893,6 +1029,12 @@ namespace Gecode::ModelDetail {
         static void record(Model&, const IntArgs&, const IntArgs&, const IntArgs&, const IntArgs*,
                            std::span<const IntRef>, const IntRef*, IntPropLevel);
     };
+#ifdef GECODE_HAS_FLOAT_VARS
+    struct FloatBranchRecorder {
+        static void record(Model&, const Model::FloatExprArgs&, const TieBreak<FloatVarBranch>&, const FloatValBranch&,
+                           FloatBranchFilter, FloatVarValPrint, bool completion, const char* where);
+    };
+#endif
 #ifdef GECODE_HAS_SET_VARS
     struct SetBranchRecorder {
         static void record(Model&, const Model::SetExprArgs&, const TieBreak<SetVarBranch>&, const SetValBranch&,
@@ -1020,6 +1162,10 @@ namespace Gecode::ModelDetail {
     void legalize_count_matches(Store&);
     void legalize_set_globals(Store&);
     void legalize_network_flows(Store&);
+#ifdef GECODE_HAS_FLOAT_VARS
+    void legalize_float_piecewise(Store&);
+    void legalize_float_neural(Store&);
+#endif
     void legalize_span_scheduling(Store&);
     /// Whether \a record is a FlexibleUnary or OptionalFlexibleUnary whose
     /// ends derive from its starts and durations, which

@@ -83,6 +83,13 @@ namespace Test::ModelPrint {
         // The printed definition is checked; its handle is not needed.
         static_cast<void>(expr(m, x[0] * x[1]));
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    static void
+    post_float_expression(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1);
+        static_cast<void>(expr(m, f * g)); // only the definition is printed
+    }
+#endif
     static void
     post_bool_connective(Gecode::Model& m) {
         const auto b = m.bool_vars(3);
@@ -324,6 +331,71 @@ namespace Test::ModelPrint {
     post_open_int_list(Gecode::Model& m) {
         distinct(m, m.open_int_list(IntSet(0, 2), 3), IPL_DOM);
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// Return the float arguments \a values.
+    static FloatValArgs
+    float_values(std::initializer_list<double> values) {
+        FloatValArgs args(static_cast<int>(values.size()));
+        int i = 0;
+        for (double value : values)
+            args[i++] = value;
+        return args;
+    }
+    static void
+    post_float_relation(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1);
+        rel(m, f, FRT_LQ, g);
+    }
+    static void
+    post_float_linear(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1);
+        linear(m, float_values({1, 2}), {f, g}, FRT_LQ, 1);
+    }
+    static void
+    post_float_arithmetic(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1), h = m.float_var(0, 1);
+        mult(m, f, g, h);
+    }
+    static void
+    post_float_array(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1);
+        member(m, float_values({0.5, 1}), f);
+        static_cast<void>(g);
+    }
+    static void
+    post_float_order(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 1);
+        rel(m, {f, g}, FRT_LQ);
+    }
+    static void
+    post_float_piecewise(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1), g = m.float_var(0, 2);
+        piecewise_linear(m, f, g, float_values({0, 1}), float_values({0, 2}));
+    }
+    static void
+    post_float_conditional(Gecode::Model& m) {
+        const BoolRef b = m.bool_var();
+        const FloatRef f = m.float_var(0, 2);
+        ite(m, {b}, float_values({2}), f);
+    }
+    static void
+    post_float_neural(Gecode::Model& m) {
+        const FloatRef x = m.float_var(1, 1), y = m.float_var(1, 1);
+        neural_net(m, {x}, IntArgs({0}), {y}, IntArgs({1}), float_values({0, 0}), float_values({1}), IntArgs({0}),
+                   IntArgs({0, 0}), ModelNeuronType::Relu);
+    }
+    static void
+    post_float_channel(Gecode::Model& m) {
+        const IntRef x = m.int_var(0, 3);
+        const FloatRef f = m.float_var(0, 3);
+        channel(m, x, f);
+    }
+    static void
+    post_float_branch(Gecode::Model& m) {
+        const FloatRef f = m.float_var(0, 1);
+        branch(m, std::vector<Gecode::Model::FloatExpr>{f}, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     static void
     post_set(Gecode::Model& m) {
@@ -375,6 +447,9 @@ namespace Test::ModelPrint {
         {K::BoolRelation, "bool-relation", Stage::Authored, post_bool_relation, "b0 b1"},
         {K::BoolExpression, "bool-expr", Stage::Authored, post_bool_expression, "b0 b1"},
         {K::IntExpression, "int-expr", Stage::Authored, post_int_expression, "i2 i0 i1"},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {K::FloatExpression, "float-expr", Stage::Authored, post_float_expression, "f2 f0 f1"},
+#endif
         {K::BoolConnective, "bool-connective", Stage::Authored, post_bool_connective, "b0 b1 b2"},
         {K::BoolAggregate, "bool-aggregate", Stage::Authored, post_bool_aggregate, "b2 b0 b1"},
         {K::RawBoolClause, "raw-clause", Stage::Authored, post_raw_clause, "b0 b1"},
@@ -420,6 +495,18 @@ namespace Test::ModelPrint {
         {K::BranchObject, "branch-object", Stage::Authored, post_branch_object, "i0 i1"},
         {K::Trace, "trace", Stage::Authored, post_trace, "b0 b1"},
         {K::OpenIntList, "open-int-list", Stage::Authored, post_open_int_list, ""},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {K::FloatRelation, "float-relation", Stage::Authored, post_float_relation, "f0 f1"},
+        {K::FloatLinear, "float-linear", Stage::Authored, post_float_linear, "f0 f1"},
+        {K::FloatArithmetic, "float-arithmetic", Stage::Authored, post_float_arithmetic, "f0 f1 f2"},
+        {K::FloatArray, "float-array", Stage::Authored, post_float_array, "f0"},
+        {K::FloatOrder, "float-order", Stage::Authored, post_float_order, "f0 f1"},
+        {K::FloatPiecewise, "float-piecewise", Stage::Authored, post_float_piecewise, "f0 f1"},
+        {K::FloatConditional, "float-conditional", Stage::Authored, post_float_conditional, "f0 b0"},
+        {K::FloatNeural, "float-neural", Stage::Authored, post_float_neural, "f0 f1"},
+        {K::FloatChannel, "float-channel", Stage::Authored, post_float_channel, "i0 f0"},
+        {K::FloatBranch, "branch-float", Stage::Authored, post_float_branch, "f0"},
+#endif
 #ifdef GECODE_HAS_SET_VARS
         {K::Set, "set", Stage::Authored, post_set, "s0 s1"},
         {K::SetGlobal, "set-global", Stage::Authored, post_set_global, "s0 s1"},
@@ -663,6 +750,13 @@ namespace Test::ModelPrint {
         const auto x = m.int_vars(2, 0, 1);
         var_perm_sym(m, {x[0], x[1]}, {c, 1 - c, 1 - c, c}, 2);
     }
+#ifdef GECODE_HAS_FLOAT_VARS
+    static void
+    constant_float_branch(Gecode::Model& m, int c) {
+        const FloatRef f = m.float_var(0, 1);
+        branch(m, std::vector<Gecode::Model::FloatExpr>{f}, FLOAT_VAR_AFC_MAX(c / 4.0), FLOAT_VAL_SPLIT_MIN());
+    }
+#endif
 #ifdef GECODE_HAS_SET_VARS
     static void
     constant_set_count(Gecode::Model& m, int c) {
@@ -712,6 +806,9 @@ namespace Test::ModelPrint {
         {"steiner", constant_steiner, 1, 3, "0-1(1):b2", "0-1(3):b2"},
         {"array-update", constant_array_update, 0, 1, "offset=0", "offset=1"},
         {"symmetry", constant_symmetry, 0, 1, "permutations=[0 1 1 0]", "permutations=[1 0 0 1]"},
+#ifdef GECODE_HAS_FLOAT_VARS
+        {"branch-float", constant_float_branch, 1, 3, "decay=0.25", "decay=0.75"},
+#endif
 #ifdef GECODE_HAS_SET_VARS
         {"set-count", constant_set_count, 1, 3, "value={1}", "value={3}"},
         {"branch-set", constant_set_branch, 1, 3, "decay=0.25", "decay=0.75"},
@@ -826,7 +923,17 @@ namespace Test::ModelPrint {
                 [](const ModelObjectiveReadContext&, const ModelObjectiveReadContext&) {
                     return SpaceComparison::Equivalent;
                 });
-            return contains_all(printed(custom), {"\nobjective: custom deps=[i0]\n"});
+            if (!contains_all(printed(custom), {"\nobjective: custom deps=[i0]\n"}))
+                return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model floating;
+            const FloatRef f = floating.float_var(0, 1);
+            minimize(floating, f);
+            if (!contains_all(printed(floating), {"\n  f0 in [0, 1]\n", "\nobjective: minimize f0\n"}))
+                // NOLINTNEXTLINE(readability-simplify-boolean-expr): the checks above depend on the configuration
+                return false;
+#endif
+            return true;
         }
     } objectives;
 
@@ -843,8 +950,19 @@ namespace Test::ModelPrint {
             static_cast<void>(expr(m, x[0] / (x[1] + x[2])));
             static_cast<void>(expr(m, (x[0] + 1) * x[1]));
             static_cast<void>(expr(m, x[0] % (2 * x[1])));
-            return contains_all(printed(m), {"i3 = ((i0 + i1) * i2)\n", "i4 = (i0 / (i1 + i2))\n",
-                                             "i5 = ((i0 + 1) * i1)\n", "i6 = (i0 % (2*i1))\n"});
+            if (!contains_all(printed(m), {"i3 = ((i0 + i1) * i2)\n", "i4 = (i0 / (i1 + i2))\n",
+                                           "i5 = ((i0 + 1) * i1)\n", "i6 = (i0 % (2*i1))\n"}))
+                return false;
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model floating;
+            const FloatRef f = floating.float_var(1, 2), g = floating.float_var(1, 2), h = floating.float_var(1, 2);
+            static_cast<void>(expr(floating, (f + g) * h));
+            static_cast<void>(expr(floating, f / (g + h)));
+            if (!contains_all(printed(floating), {"f3 = ((f0 + f1) * f2)\n", "f4 = (f0 / (f1 + f2))\n"}))
+                // NOLINTNEXTLINE(readability-simplify-boolean-expr): the checks above depend on the configuration
+                return false;
+#endif
+            return true;
         }
     } precedence;
 
@@ -906,6 +1024,11 @@ namespace Test::ModelPrint {
                 {"set assignments",
                  [](Gecode::Model& m) { assign(m, m.set_var(IntSet::empty, IntSet(0, 2)), SET_ASSIGN_MAX_EXC()); },
                  {"[s0] var=none assign=max-exc\n"}});
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            rows.push_back({"float assignments",
+                            [](Gecode::Model& m) { assign(m, m.float_var(0, 1), FLOAT_ASSIGN_RND(Rnd(3))); },
+                            {"[f0] var=none assign=rnd"}});
 #endif
             for (const Row& row : rows) {
                 Gecode::Model m;
