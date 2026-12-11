@@ -37,6 +37,65 @@
 #include <limits>
 #include <type_traits>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#if defined(_M_X64) || defined(_M_ARM64)
+#pragma intrinsic(_BitScanReverse64)
+#pragma intrinsic(_BitScanForward64)
+#elif defined(_M_IX86) || defined(_M_ARM)
+#pragma intrinsic(_BitScanReverse)
+#pragma intrinsic(_BitScanForward)
+#endif
+#if defined(_M_IX86)
+#pragma intrinsic(__popcnt)
+#elif defined(_M_X64) || defined(_M_IA64)
+#pragma intrinsic(__popcnt64)
+#endif
+#endif
+
+namespace Gecode { namespace Support { namespace Detail {
+
+  /// Portable count of leading zeros in a 64-bit value, including zero
+  forceinline unsigned int
+  count_leading_zeros_64_fallback(unsigned long long int value) {
+    if (value == 0)
+      return 64;
+    unsigned int count=0;
+    if ((value >> 32) == 0) { count+=32; value <<= 32; }
+    if ((value >> 48) == 0) { count+=16; value <<= 16; }
+    if ((value >> 56) == 0) { count+=8; value <<= 8; }
+    if ((value >> 60) == 0) { count+=4; value <<= 4; }
+    if ((value >> 62) == 0) { count+=2; value <<= 2; }
+    return count+static_cast<unsigned int>((value >> 63) == 0);
+  }
+
+  /// Portable count of trailing zeros in a 64-bit value, including zero
+  forceinline unsigned int
+  count_trailing_zeros_64_fallback(unsigned long long int value) {
+    if (value == 0)
+      return 64;
+    unsigned int count=0;
+    if ((value & 0xffffffffULL) == 0) { count+=32; value >>= 32; }
+    if ((value & 0xffffULL) == 0) { count+=16; value >>= 16; }
+    if ((value & 0xffULL) == 0) { count+=8; value >>= 8; }
+    if ((value & 0xfULL) == 0) { count+=4; value >>= 4; }
+    if ((value & 0x3ULL) == 0) { count+=2; value >>= 2; }
+    return count+static_cast<unsigned int>((value & 1ULL) == 0);
+  }
+
+  /// Portable population count of a 64-bit value
+  forceinline unsigned int
+  popcount_64_fallback(unsigned long long int value) {
+    value -= (value >> 1) & 0x5555555555555555ULL;
+    value = (value & 0x3333333333333333ULL) +
+      ((value >> 2) & 0x3333333333333333ULL);
+    value = (value + (value >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+    value += value >> 8; value += value >> 16; value += value >> 32;
+    return static_cast<unsigned int>(value & 0x7fULL);
+  }
+
+}}}
+
 namespace Gecode { namespace Support {
 
   /**
@@ -54,6 +113,71 @@ namespace Gecode { namespace Support {
   static_assert(std::numeric_limits<uptrint_t>::digits >= sizeof(void*)*CHAR_BIT,
                 "Pointer encoding requires a pointer-wide integer");
 #endif
+
+  /// Count leading zeros in a non-zero 64-bit value
+  forceinline unsigned int
+  count_leading_zeros_64_nz(unsigned long long int value) {
+    assert(value != 0ULL);
+#if defined(__clang__) || defined(__GNUC__)
+    return static_cast<unsigned int>(__builtin_clzll(value));
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+    unsigned long int index;
+    _BitScanReverse64(&index,value);
+    return 63U-static_cast<unsigned int>(index);
+#elif defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_ARM))
+    unsigned long int index;
+    const unsigned long int upper=static_cast<unsigned long int>(value >> 32);
+    if (upper != 0) {
+      _BitScanReverse(&index,upper);
+      return 31U-static_cast<unsigned int>(index);
+    }
+    _BitScanReverse(&index,static_cast<unsigned long int>(value));
+    return 63U-static_cast<unsigned int>(index);
+#else
+    return Detail::count_leading_zeros_64_fallback(value);
+#endif
+  }
+
+  /// Count trailing zeros in a non-zero 64-bit value
+  forceinline unsigned int
+  count_trailing_zeros_64_nz(unsigned long long int value) {
+    assert(value != 0ULL);
+#if defined(__clang__) || defined(__GNUC__)
+    return static_cast<unsigned int>(__builtin_ctzll(value));
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+    unsigned long int index;
+    _BitScanForward64(&index,value);
+    return static_cast<unsigned int>(index);
+#elif defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_ARM))
+    unsigned long int index;
+    const unsigned long int lower=static_cast<unsigned long int>(value);
+    if (lower != 0) {
+      _BitScanForward(&index,lower);
+      return static_cast<unsigned int>(index);
+    }
+    _BitScanForward(&index,static_cast<unsigned long int>(value >> 32));
+    return 32U+static_cast<unsigned int>(index);
+#else
+    return Detail::count_trailing_zeros_64_fallback(value);
+#endif
+  }
+
+  /// Count set bits in a 64-bit value: zero gives 0, all ones gives 64
+  forceinline unsigned int
+  popcount_64(unsigned long long int value) {
+#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_IX86)
+    return static_cast<unsigned int>(
+      __popcnt(static_cast<unsigned int>(value)) +
+      __popcnt(static_cast<unsigned int>(value >> 32)));
+#elif defined(_MSC_VER) && !defined(__clang__) && \
+  (defined(_M_X64) || defined(_M_IA64))
+    return static_cast<unsigned int>(__popcnt64(value));
+#elif defined(GECODE_HAS_BUILTIN_POPCOUNTLL)
+    return static_cast<unsigned int>(__builtin_popcountll(value));
+#else
+    return Detail::popcount_64_fallback(value);
+#endif
+  }
 
   /// Description of integer types
   enum IntType {
