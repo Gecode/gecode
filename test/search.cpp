@@ -2834,7 +2834,8 @@ namespace Test::Search {
                 substep = substep && (static_cast<ParallelFloatObjective*>(s)->x.val().max() < 8.5);
                 delete s;
             }
-            return substep && (found == 1) && (bab->end_reason() == EndReason::Exhausted);
+            // Two workers can each report a solution before seeing the other's
+            return substep && (found >= 1) && (bab->end_reason() == EndReason::Exhausted);
 #else
             return true;
 #endif
