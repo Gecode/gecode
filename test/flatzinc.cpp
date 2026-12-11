@@ -32,13 +32,9 @@
 
 #include "test/flatzinc.hh"
 
+#include <algorithm>
 #include <exception>
 #include <memory>
-#include <cmath>
-#include <iomanip>
-#include <initializer_list>
-#include <limits>
-#include <utility>
 
 namespace Test::FlatZinc {
 
@@ -49,71 +45,25 @@ namespace Test::FlatZinc {
 
     namespace {
 
-        /// Verify that FlatZinc table conversion uses automatic representation.
-        class TupleSetAutoRepresentation : public Base {
-        public:
-            TupleSetAutoRepresentation() : Base("FlatZinc::TupleSet::AutoRepresentation") {}
-
-            bool
-            run() override {
-                using namespace Gecode;
-
-                const int n = 4096;
-                IntArgs tuples(2 * n);
-                for (int i = 0; i < n; i++) {
-                    tuples[2 * i] = i;
-                    tuples[2 * i + 1] = n + i;
-                }
-
-                Gecode::FlatZinc::FlatZincSpace space;
-                TupleSet ts = space.to_tuple_set(tuples, 2);
-                return ts.finalized() && (ts.representation() == EPK_DENSE_COMPRESSED) && (ts.tuples() == n);
+        bool
+        nested_message_contains(const std::exception& error, const std::string& expected) {
+            if (std::string(error.what()).contains(expected))
+                return true;
+            try {
+                std::rethrow_if_nested(error);
+            } catch (const Gecode::FlatZinc::Error& nested) {
+                return nested.to_string().contains(expected);
+            } catch (const Gecode::Exception& nested) {
+                return std::string(nested.what()).contains(expected);
+            } catch (const std::exception& nested) {
+                return nested_message_contains(nested, expected);
+            } catch (...) {
+                return false;
             }
-        };
-
-        TupleSetAutoRepresentation tuple_set_auto_representation;
+            return false;
+        }
 
 #ifdef GECODE_HAS_FLOAT_VARS
-        /// Verify that the float improvement cut prunes the incumbent value
-        /// before the objective is assigned.
-        class FloatCutExcludesIncumbent : public Base {
-        private:
-            /// Return the objective bound after constraining by an incumbent
-            /// with objective 0.5
-            static bool
-            cut_bound(const std::string& source, Gecode::FloatNum& bound) {
-                using Gecode::FlatZinc::FlatZincSpace;
-                Gecode::FlatZinc::Printer p;
-                std::stringstream ss(source);
-                std::unique_ptr<FlatZincSpace> fg(Gecode::FlatZinc::parse(ss, p, olog));
-                if (!fg || (fg->status() == Gecode::SS_FAILED))
-                    return false;
-                std::unique_ptr<FlatZincSpace> best(fg->clone());
-                Gecode::rel(*best, best->fv[0], Gecode::FRT_EQ, 0.5);
-                if (best->status() == Gecode::SS_FAILED)
-                    return false;
-                std::unique_ptr<FlatZincSpace> s(fg->clone());
-                s->constrain(*best);
-                if ((s->status() == Gecode::SS_FAILED) || s->fv[0].assigned())
-                    return false;
-                bound = source.contains("minimize") ? s->fv[0].max() : s->fv[0].min();
-                return true;
-            }
-
-        public:
-            FloatCutExcludesIncumbent() : Base("FlatZinc::Float::CutExcludesIncumbent") {}
-
-            bool
-            run() override {
-                Gecode::FloatNum min_bound, max_bound;
-                return cut_bound("var 0.0..1.0: x :: output_var;\nsolve minimize x;\n", min_bound) &&
-                       cut_bound("var 0.0..1.0: x :: output_var;\nsolve maximize x;\n", max_bound) &&
-                       (min_bound < 0.5) && (max_bound > 0.5);
-            }
-        };
-
-        FloatCutExcludesIncumbent float_cut_excludes_incumbent;
-
         /// A float objective model for option validation
         const char* const step_model = "var 0.0..1.0: x :: output_var;\nsolve minimize x;\n";
 
@@ -147,8 +97,8 @@ namespace Test::FlatZinc {
         }
 
         /// Verify that a relative step skips improvements of a few ulps.
-        FlatZincTest float_rel_step("Float::RelStep", few_ulps_model, "x = 1.0;\n----------\n==========\n", true,
-                                    {"-rel-step", "1e-6"});
+        FlatZincTest float_rel_step("Float::RelStep", few_ulps_model,
+                                    "x = 1.0000000000000007;\n----------\n==========\n", true, {"-rel-step", "1e-6"});
         /// Verify that both steps at 0, the default, keep exact optimization.
         FlatZincTest float_step_zero_exact("Float::StepZeroExact", few_ulps_model, "", true, {}, several_solutions);
 
@@ -169,196 +119,6 @@ namespace Test::FlatZinc {
                                               "solve :: int_search([y], input_order, indomain_min, complete) "
                                               "maximize x;\n",
                                               "y = -1001000;\n----------\n==========\n", true, {"-rel-step", "1e-3"});
-#endif
-
-        /// Verify integer objective comparison for FlatZinc spaces.
-        class IntegerObjectiveComparison : public Base {
-        private:
-            static std::unique_ptr<Gecode::FlatZinc::FlatZincSpace>
-            model(const char* source) {
-                Gecode::FlatZinc::Printer p;
-                std::stringstream ss(source);
-                return std::unique_ptr<Gecode::FlatZinc::FlatZincSpace>(Gecode::FlatZinc::parse(ss, p, olog));
-            }
-
-        public:
-            IntegerObjectiveComparison() : Base("FlatZinc::IntegerObjectiveComparison") {}
-
-            bool
-            run() override {
-                using namespace Gecode;
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> one = model("var 1..1: x; solve minimize x;\n");
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> two = model("var 2..2: x; solve minimize x;\n");
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> high = model("var 2..2: x; solve maximize x;\n");
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> low = model("var 1..1: x; solve maximize x;\n");
-                if (!one || !two || !high || !low || (one->compare(*two) != SpaceComparison::Better) ||
-                    (two->compare(*one) != SpaceComparison::Worse) ||
-                    (one->compare(*one) != SpaceComparison::Equivalent) ||
-                    (high->compare(*low) != SpaceComparison::Better))
-                    return false;
-                try {
-                    (void)one->compare(*high);
-                    return false;
-                } catch (const SpaceIncompatibleObjectives&) {
-                    // Expected
-                }
-                // The objectives sit at different indices: constrain must read the
-                // incumbent's own objective, as compare does.
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> late =
-                    model("var 100..100: y; var 50..50: x; solve minimize x;\n");
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> early =
-                    model("var 9..9: x; var 100..100: y; solve minimize x;\n");
-                if (!late || !early || (late->opt_var() == early->opt_var()) ||
-                    (late->compare(*early) != SpaceComparison::Worse))
-                    return false;
-                late->constrain(*early);
-                if (late->status() != SS_FAILED)
-                    return false;
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> sat = model("var 1..1: x; solve satisfy;\n");
-                if (!sat)
-                    return false;
-                try {
-                    (void)sat->compare(*sat);
-                    return false;
-                } catch (const SpaceNoComparison&) {
-                    // Expected
-                }
-                return true;
-            }
-        };
-
-        IntegerObjectiveComparison integer_objective_comparison;
-
-#ifdef GECODE_HAS_FLOAT_VARS
-        /// Verify float objective comparison and its interval-valued cuts.
-        class FloatObjectiveComparison : public Base {
-        private:
-            static std::unique_ptr<Gecode::FlatZinc::FlatZincSpace>
-            model(const Gecode::FloatVal& v, bool minimize, Gecode::FloatNum step = 0.0,
-                  Gecode::FloatNum rel_step = 0.0) {
-                std::stringstream source;
-                source << std::showpoint << std::setprecision(std::numeric_limits<double>::max_digits10)
-                       << "var float: x = " << v.min() << "; solve " << (minimize ? "minimize" : "maximize") << " x;\n";
-                Gecode::FlatZinc::Printer p;
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> result(Gecode::FlatZinc::parse(source, p, olog));
-                if (result) {
-                    result->fv[result->opt_var()] = Gecode::FloatVar(*result, v.min(), v.max());
-                    result->step = step;
-                    result->rel_step = rel_step;
-                }
-                return result;
-            }
-
-            static bool
-            admitted(const Gecode::FloatVal& candidate, const Gecode::FlatZinc::FlatZincSpace& incumbent, bool minimize,
-                     Gecode::FloatNum step, Gecode::FloatNum rel_step = 0.0) {
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> c = model(candidate, minimize, step, rel_step);
-                c->constrain(incumbent);
-                return c->status() != Gecode::SS_FAILED;
-            }
-
-        public:
-            FloatObjectiveComparison() : Base("FlatZinc::FloatObjectiveComparison") {}
-
-            bool
-            run() override {
-                using namespace Gecode;
-                using Gecode::FlatZinc::FlatZincSpace;
-                const FloatNum next = std::nextafter(1.0, 2.0);
-                std::unique_ptr<FlatZincSpace> m9 = model(9.5, true, 1.0);
-                std::unique_ptr<FlatZincSpace> m10 = model(10.0, true, 1.0);
-                std::unique_ptr<FlatZincSpace> m10b = model(10.0, true, 1.0);
-                std::unique_ptr<FlatZincSpace> x11 = model(10.5, false, 1.0);
-                std::unique_ptr<FlatZincSpace> x10 = model(10.0, false, 1.0);
-                std::unique_ptr<FlatZincSpace> x10b = model(10.0, false, 1.0);
-                std::unique_ptr<FlatZincSpace> adjacent = model(FloatVal(1.0, next), true);
-                std::unique_ptr<FlatZincSpace> adjacent_key = model(1.0, true);
-                std::unique_ptr<FlatZincSpace> adjacent_max = model(FloatVal(1.0, next), false);
-                std::unique_ptr<FlatZincSpace> adjacent_max_key = model(next, false);
-                if (!m9 || !m10 || !m10b || !x11 || !x10 || !x10b || !adjacent || !adjacent_key || !adjacent_max ||
-                    !adjacent_max_key || (m9->compare(*m10) != SpaceComparison::Better) ||
-                    (m10->compare(*m9) != SpaceComparison::Worse) ||
-                    (m10->compare(*m10b) != SpaceComparison::Equivalent) ||
-                    (x11->compare(*x10) != SpaceComparison::Better) || (x10->compare(*x11) != SpaceComparison::Worse) ||
-                    (x10->compare(*x10b) != SpaceComparison::Equivalent) ||
-                    (adjacent->compare(*adjacent_key) != SpaceComparison::Equivalent) ||
-                    (adjacent_max->compare(*adjacent_max_key) != SpaceComparison::Equivalent))
-                    return false;
-
-                const FloatVal probes[] = {FloatVal(8.4), FloatVal(8.5), FloatVal(8.9), FloatVal(9.0)};
-                for (const FloatVal& probe : probes) {
-                    if (admitted(probe, *m10, true, 1.0) != admitted(probe, *m10b, true, 1.0))
-                        return false;
-                    if (admitted(probe, *m9, true, 1.0) && !admitted(probe, *m10, true, 1.0))
-                        return false;
-                }
-                const FloatVal max_probes[] = {FloatVal(11.0), FloatVal(11.1), FloatVal(11.5), FloatVal(11.6)};
-                for (const FloatVal& max_probe : max_probes) {
-                    if (admitted(max_probe, *x10, false, 1.0) != admitted(max_probe, *x10b, false, 1.0))
-                        return false;
-                    if (admitted(max_probe, *x11, false, 1.0) && !admitted(max_probe, *x10, false, 1.0))
-                        return false;
-                }
-                std::unique_ptr<FlatZincSpace> zero = model(10.0, true);
-                if (admitted(FloatVal(10.0), *zero, true, 0.0) || !admitted(FloatVal(9.0), *zero, true, 0.0) ||
-                    admitted(FloatVal(11.0), *x10, false, 1.0) || !admitted(FloatVal(11.1), *x10, false, 1.0))
-                    return false;
-                // Neither 1 - 0.1 nor 0.5 + 0.1 is a float. The float nearest to
-                // each on the improving side improves by more than the step and
-                // must be admitted; its neighbour towards the incumbent must not.
-                const FloatVal below = FloatVal(1.0) - 0.1;
-                const FloatVal above = FloatVal(0.5) + 0.1;
-                std::unique_ptr<FlatZincSpace> m1 = model(1.0, true, 0.1);
-                std::unique_ptr<FlatZincSpace> x05 = model(0.5, false, 0.1);
-                if (!m1 || !x05 || !(below.min() < below.max()) || !(above.min() < above.max()) ||
-                    !admitted(below.min(), *m1, true, 0.1) || admitted(below.max(), *m1, true, 0.1) ||
-                    !admitted(above.max(), *x05, false, 0.1) || admitted(above.min(), *x05, false, 0.1))
-                    return false;
-                // The relative step 0.5 cuts at -0.5 -/+ 0.25 for a negative
-                // incumbent, and next to an incumbent at 0.
-                std::unique_ptr<FlatZincSpace> rm = model(-0.5, true, 0.0, 0.5);
-                std::unique_ptr<FlatZincSpace> rx = model(-0.5, false, 0.0, 0.5);
-                std::unique_ptr<FlatZincSpace> r0 = model(0.0, true, 0.0, 0.5);
-                if (!rm || !rx || !r0 || !admitted(std::nextafter(-0.75, -1.0), *rm, true, 0.0, 0.5) ||
-                    admitted(-0.75, *rm, true, 0.0, 0.5) ||
-                    !admitted(std::nextafter(-0.25, 0.0), *rx, false, 0.0, 0.5) ||
-                    admitted(-0.25, *rx, false, 0.0, 0.5) ||
-                    !admitted(std::nextafter(0.0, -1.0), *r0, true, 0.0, 0.5) || admitted(0.0, *r0, true, 0.0, 0.5))
-                    return false;
-
-                FloatVal before = m9->fv[m9->opt_var()].val();
-                FloatVal before_other = m10->fv[m10->opt_var()].val();
-                (void)m9->compare(*m10);
-                if ((m9->fv[m9->opt_var()].val().min() != before.min()) ||
-                    (m9->fv[m9->opt_var()].val().max() != before.max()) ||
-                    (m10->fv[m10->opt_var()].val().min() != before_other.min()) ||
-                    (m10->fv[m10->opt_var()].val().max() != before_other.max()))
-                    return false;
-                std::unique_ptr<FlatZincSpace> different_step = model(10.0, true, 0.0);
-                try {
-                    (void)m10->compare(*different_step);
-                    return false;
-                } catch (const SpaceIncompatibleObjectives&) {
-                    // Expected
-                }
-                std::unique_ptr<FlatZincSpace> different_rel_step = model(10.0, true, 1.0, 0.5);
-                try {
-                    (void)m10->compare(*different_rel_step);
-                    return false;
-                } catch (const SpaceIncompatibleObjectives&) {
-                    // Expected
-                }
-                try {
-                    (void)m10->compare(*x10);
-                    return false;
-                } catch (const SpaceIncompatibleObjectives&) {
-                    // Expected
-                }
-                return true;
-            }
-        };
-
-        FloatObjectiveComparison float_objective_comparison;
 #endif
 
         /// Verify that statistics do not override an explicit Gist mode.
@@ -388,83 +148,6 @@ namespace Test::FlatZinc {
         };
 
         GistStatisticsMode gist_statistics_mode;
-
-        /// Rejected input frees every value the parser holds (checked by LeakSanitizer)
-        class ParserErrorCleanup : public Base {
-        private:
-            /// Test that parsing \a source fails with an error containing \a message
-            static bool
-            fails_with(const std::string& source, const std::string& message) {
-                Gecode::FlatZinc::Printer p;
-                std::stringstream ss(source);
-                std::ostringstream err;
-                std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(Gecode::FlatZinc::parse(ss, p, err));
-                if ((fg == nullptr) && err.str().contains(message))
-                    return true;
-                if (opt.log)
-                    olog << ind(2) << "Expected \"" << message << "\" for: " << source << '\n' << err.str();
-                return false;
-            }
-
-        public:
-            ParserErrorCleanup() : Base("FlatZinc::ParserErrorCleanup") {}
-
-            bool
-            run() override {
-                const std::string prefix = "var 1..2:x;var 1..2:y;array[1..2] of int:t=[1,2];";
-                // Each source stops at a string literal while the parser holds
-                // values of a different kind.
-                if (!fails_with("predicate p(int:a,string:r);solve satisfy;", "syntax error"))
-                    return false;
-                for (const char* rest : {
-                         "var 1..3 \"z\";",
-                         "var 0.0..1.0 \"z\";",
-                         "array[1..2] of set of int:s=[{1},{2,3 \"z\"];",
-                         "array[1..2] of float:f=[1.0,2.0 \"z\"];",
-                         "array[1..2] of var 1..2:a=[x,y \"z\"];",
-                         "array[1..2] of var set of 1..2:a=[{1},{2} \"z\"];",
-                         "constraint int_lin_le([1,2 \"z\"],[x,y],1);",
-                         "constraint int_lin_le(t,[x,y] \"z\";",
-                         "constraint int_le(x,y[1 \"z\"]);",
-                         "constraint int_le(x,y[t \"z\"]);",
-                         "var 1..3:z::a(1,[2] \"z\";",
-                         "var int:z=x \"z\";",
-                         "var bool:z=true \"z\";",
-                         "var float:z=1.0 \"z\";",
-                         "var set of int:z={1} \"z\";",
-                     })
-                    if (!fails_with(prefix + rest + "solve satisfy;", "syntax error"))
-                        return false;
-                // Semantic errors, after which array declarations must still
-                // free their initializers
-                const std::string arrays = "array[1..2] of var 1..2:ia=[x,y];array[1..2] of var bool:ba=[true,false];"
-                                           "array[1..2] of var float:fa=[1.0,2.0];"
-                                           "array[1..2] of var set of 1..2:sa=[{1},{2}];";
-                const std::string size_mismatch = "Initializer size does not match array dimension";
-                for (const auto& [rest, message] : std::initializer_list<std::pair<const char*, std::string>>{
-                         {"var 1..3:z=1.5;", "Invalid var int initializer"},
-                         {"var 0.0..1.0:z=1;", "Invalid var float initializer"},
-                         {"array[1..3] of var 1..2:a=[x,y];", size_mismatch},
-                         {"array[1..3] of var bool:a=[true,false];", size_mismatch},
-                         {"array[1..3] of var float:a=[1.0,2.0];", size_mismatch},
-                         {"array[1..3] of var set of 1..2:a=[{1},{2}];", size_mismatch},
-                         {"array[0..1] of var 1..2:a=[x,y];", "Arrays must start at 1"},
-                         {"array[0..1] of var bool:a=[true,false];", "Arrays must start at 1"},
-                         {"array[0..1] of var float:a=[1.0,2.0];", "Arrays must start at 1"},
-                         {"array[0..1] of var set of 1..2:a=[{1},{2}];", "Arrays must start at 1"},
-                     }) {
-                    std::string source = prefix;
-                    source += rest;
-                    source += arrays;
-                    source += "solve satisfy;";
-                    if (!fails_with(source, message))
-                        return false;
-                }
-                return true;
-            }
-        };
-
-        ParserErrorCleanup parser_error_cleanup;
 
 #ifndef GECODE_HAS_GIST
         /// Verify that unavailable Gist mode is rejected instead of running search.
@@ -497,20 +180,49 @@ namespace Test::FlatZinc {
         : FlatZincTest(tags, name, source, "", false, std::move(cmdline_opt)),
           _expected_message(std::move(expected_message)) {}
 
+    namespace {
+        /// The Model optimization levels every instance test runs at
+        constexpr const char* instance_levels[] = {"O0", "O1", "O2", "O3"};
+
+        /// Whether the options \a arguments choose a Model optimization level
+        bool
+        chooses_level(const std::vector<std::string>& arguments) {
+            return std::ranges::any_of(arguments, [](const std::string& argument) {
+                return argument == "-model-optimization" || argument == "--model-optimization";
+            });
+        }
+    } // namespace
+
     bool
     FlatZincTest::run() {
+        if (chooses_level(_cmdline_opt))
+            return run_at(nullptr);
+        for (const char* level : instance_levels)
+            if (!run_at(level)) {
+                if (opt.log)
+                    olog << "FlatZinc test failed at Model level " << level << "\n";
+                return false;
+            }
+        return true;
+    }
+
+    bool
+    FlatZincTest::run_at(const char* level) {
         using namespace Gecode;
         Support::Timer t_total;
         t_total.start();
         Gecode::FlatZinc::FlatZincOptions fznopt("Gecode/FlatZinc");
-        if (!_cmdline_opt.empty()) {
-            std::string cmd("fzn-gecode");
-            int argc = static_cast<int>(_cmdline_opt.size()) + 1;
+        std::vector<std::string> arguments{"fzn-gecode"};
+        if (level) {
+            arguments.emplace_back("-model-optimization");
+            arguments.emplace_back(level);
+        }
+        arguments.insert(arguments.end(), _cmdline_opt.begin(), _cmdline_opt.end());
+        if (arguments.size() > 1) {
+            int argc = static_cast<int>(arguments.size());
             std::vector<char*> argv(argc);
-            argv[0] = const_cast<char*>(cmd.data());
-            for (int i = 1; i < argc; ++i) {
-                argv[i] = const_cast<char*>(_cmdline_opt[i - 1].data());
-            }
+            for (int i = 0; i < argc; ++i)
+                argv[i] = arguments[i].data();
             fznopt.parse(argc, argv.data());
         }
         fznopt.all_solutions(_all_solutions);
@@ -521,11 +233,16 @@ namespace Test::FlatZinc {
             }
             std::stringstream ss(_source);
             Rnd random = fznopt.rnd();
-            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(Gecode::FlatZinc::parse(ss, p, olog, nullptr, random));
+            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> target =
+                std::make_unique<Gecode::FlatZinc::FlatZincSpace>(random);
+            target->select_model_route(fznopt.model_compile_options());
+            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(
+                Gecode::FlatZinc::parse(ss, p, olog, target.get(), random));
+            if (fg)
+                (void)target.release();
 
             if (fg) {
                 fg->create_branchers(p, fg->solve_annotations(), fznopt, false, olog);
-                fg->shrink_arrays(p);
                 std::ostringstream os;
                 fg->run(os, p, fznopt, t_total);
 
@@ -570,10 +287,16 @@ namespace Test::FlatZinc {
         std::ostringstream os;
         try {
             std::stringstream ss(_source);
-            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(Gecode::FlatZinc::parse(ss, p, olog));
+            Rnd random(0);
+            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> target =
+                std::make_unique<Gecode::FlatZinc::FlatZincSpace>(random);
+            target->select_model_route(fznopt.model_compile_options());
+            std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> fg(
+                Gecode::FlatZinc::parse(ss, p, olog, target.get(), random));
+            if (fg)
+                (void)target.release();
             if (fg) {
                 fg->create_branchers(p, fg->solve_annotations(), fznopt, false, olog);
-                fg->shrink_arrays(p);
                 fg->run(os, p, fznopt, t_total);
             }
             return false;
@@ -589,6 +312,11 @@ namespace Test::FlatZinc {
                 olog << ind(2) << "Expected Gecode exception : " << message << '\n';
             return (!os.str().contains("----------")) &&
                    (_expected_message.empty() || (message.contains(_expected_message)));
+        } catch (const std::exception& e) {
+            if (opt.log)
+                olog << ind(2) << "Expected Model error : " << e.what() << '\n';
+            return (!os.str().contains("----------")) &&
+                   (_expected_message.empty() || nested_message_contains(e, _expected_message));
         }
         return false;
     }

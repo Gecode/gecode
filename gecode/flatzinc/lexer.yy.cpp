@@ -636,12 +636,15 @@ static const flex_int32_t yy_rule_can_match_eol[57] =
 
 #include <cerrno>
 #include <cstdlib>
+#include <string>
 
 #include <gecode/flatzinc/parser.hh>
 
 #define yyerror(s) yyerror(yyextra, s)
 
+/// Parse the integer literal \a text into \a value, or 0 if out of range
 static bool parse_int(const char* text, int& value) {
+  value = 0;
   long int result = strtol(text,nullptr,0);
   if ( (result == LONG_MAX || result == LONG_MIN) && errno == ERANGE )
     return false;
@@ -649,6 +652,12 @@ static bool parse_int(const char* text, int& value) {
     return false;
   value = static_cast<int>(result);
   return true;
+}
+
+static std::string out_of_range_message(const char* text) {
+  return "The literal '" + std::string(text) + "' of the type int is out of range ("
+    + std::to_string(Gecode::Int::Limits::min) + ".."
+    + std::to_string(Gecode::Int::Limits::max) + ")";
 }
 
 static int yy_input_proc(char* buf, int size, yyscan_t yyscanner);
@@ -1019,37 +1028,28 @@ YY_RULE_SETUP
 case 6:
 YY_RULE_SETUP
 {
-                    if (parse_int(yytext,yylval->int_value))
-                      return FZ_INT_LIT;
-                    yyerror(("The literal '" + std::string(yytext)
-                      + "' of the type int is out of range ("
-                      + std::to_string(Gecode::Int::Limits::min)
-                      + ".." + std::to_string(Gecode::Int::Limits::max)
-                      + ")").c_str());
+                    // Still a literal, so the parser reports no syntax error
+                    if (!parse_int(yytext,yylval->int_value))
+                      yyerror(out_of_range_message(yytext).c_str());
+                    return FZ_INT_LIT;
                   }
 	YY_BREAK
 case 7:
 YY_RULE_SETUP
 {
-                    if (parse_int(yytext,yylval->int_value))
-                      return FZ_INT_LIT;
-                    yyerror(("The literal '" + std::string(yytext)
-                      + "' of the type int is out of range ("
-                      + std::to_string(Gecode::Int::Limits::min)
-                      + ".." + std::to_string(Gecode::Int::Limits::max)
-                      + ")").c_str());
+                    // Still a literal, so the parser reports no syntax error
+                    if (!parse_int(yytext,yylval->int_value))
+                      yyerror(out_of_range_message(yytext).c_str());
+                    return FZ_INT_LIT;
                   }
 	YY_BREAK
 case 8:
 YY_RULE_SETUP
 {
-                    if (parse_int(yytext,yylval->int_value))
-                      return FZ_INT_LIT;
-                    yyerror(("The literal '" + std::string(yytext)
-                      + "' of the type int is out of range ("
-                      + std::to_string(Gecode::Int::Limits::min)
-                      + ".." + std::to_string(Gecode::Int::Limits::max)
-                      + ")").c_str());
+                    // Still a literal, so the parser reports no syntax error
+                    if (!parse_int(yytext,yylval->int_value))
+                      yyerror(out_of_range_message(yytext).c_str());
+                    return FZ_INT_LIT;
                   }
 	YY_BREAK
 case 9:

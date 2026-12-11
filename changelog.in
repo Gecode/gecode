@@ -92,6 +92,7 @@ docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 The new Model component records a model as data and compiles it into spaces
 for search, so a model needs no Space subclass.
+fzn-gecode is now built on Model.
 
 [ENTRY]
 Module: model
@@ -177,6 +178,161 @@ Rank:   minor
 Add the Model user guide in docs/model/ and the quickstart examples in
 examples/model/, which are installed to share/doc/gecode/examples/model with
 a standalone CMake project.
+
+[ENTRY]
+Module: flatzinc
+What:   change
+Rank:   major
+[DESCRIPTION]
+fzn-gecode now parses FlatZinc into a Model, compiles it and searches the
+compiled roots. Five options control compilation: -model-optimization
+(O0, O1, O2 or O3; default O1), -model-enable-passes, -model-disable-passes,
+-model-distinct-clique-min-size (default 3, at least 2) and -model-pipeline.
+FlatZinc now requires the Model component. MiniZinc globals that previously
+used MiniZinc decompositions, including
+path, tree, reachable, steiner, wst, disjunctive, span, knapsack and
+network_flow, now post Gecode constraints instead. See
+docs/model/fzn-gecode.md.
+[MORE]
+The -model-enable-passes and -model-disable-passes options accept
+comma-separated pass names, and -model-pipeline prints one
+%%%mzn-model-pipeline: comment line. Passing an unknown optimization level or
+pass name, listing a mandatory pass in -model-disable-passes, or setting
+-model-distinct-clique-min-size below 2 exits with status 1 before search.
+The installed MiniZinc solver configuration does not list these options. This
+release removes the previous posting route, the legacy registry
+(gecode/flatzinc/registry.hh) and the fzn-gecode-legacy-oracle target.
+FlatZinc::parse always builds a Model-route root. The parsed root does not
+propagate; create_branchers compiles the model and run solves it.
+FlatZincSpace no longer exposes its legacy public members: the variable arrays
+(iv, bv, sv, fv and their auxiliary and introduced arrays), the on_restart
+state, the to_* converters, constrain, compare, spoke, print, get_domains,
+branch_info, shrink_arrays, alias_bool2_int, add_native_auxiliaries and
+uses_model_route. Printer no longer provides array printing (print,
+print_diff, shrink_element and shrink_arrays). BranchInformation is removed.
+For library callers, this release adds FlatZincSpace::select_model_route to
+pass the compile options, along with FlatZincOptions::model_compile_options,
+FlatZincOptions::model_optimization and FlatZincOptions::model_pipeline.
+Predicates already named gecode_X or fzn_X no longer accept a second prefix
+(such as gecode_gecode_float_pow), which MiniZinc never emits.
+The MiniZinc globals that now post Gecode constraints instead of
+decompositions are: alternative, span, disjunctive, disjunctive_opt, path,
+dpath, bounded_path, bounded_dpath, tree, dtree, reachable, dreachable,
+connected, dconnected, steiner, dsteiner, wst, dwst, subcircuit,
+cost_regular, knapsack, network_flow, network_flow_cost, neural_net,
+piecewise_linear, piecewise_linear_non_continuous, diffn_nonstrict, write,
+writes, writes_seq, float arg_max, float arg_min, float arg_sort,
+increasing_float, strictly_increasing_float, lex_less_float and
+lex_lesseq_float.
+
+
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+fzn-gecode spaces now keep only the variables that the output reads, instead
+of every FlatZinc variable, so cloning during search copies less.
+
+
+[ENTRY]
+Module: flatzinc
+What:   change
+Rank:   major
+[DESCRIPTION]
+FlatZinc::BranchPlugin now uses interface version 2.0 (Qt interface id
+org.gecode.FlatZinc.BranchPlugin/2.0). BranchPlugin::branch now takes
+BranchContext& and AST::Call* instead of FlatZincSpace& and AST::Call*.
+BranchContext holds Space& home and compact arrays of the variables
+referenced by the call (ints, bools, and, when enabled, sets and floats);
+variable indexes in the call address these arrays instead of FlatZinc
+declaration tables. Older plugins using org.gecode.FlatZinc.BranchPlugin/1.0
+are rejected; plugin authors must update the interface id, replace
+FlatZincSpace access with BranchContext and rebuild.
+[MORE]
+The array members of BranchContext are const IntVarArgs& ints, const
+BoolVarArgs& bools, and, under their feature guards, const SetVarArgs& sets
+and const FloatVarArgs& floats; repeated variable references share a slot.
+The context, its arrays and the AST::Call are borrowed for the synchronous
+call only, each invocation receives a private call copy, plugin instances may
+be called concurrently, and posted actors must own their state. Programmatic
+AST callers may supply an absolute module path.
+
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The FlatZinc parser reports equality, domain and on-restart constraints with
+the wrong number of arguments as errors instead of reading past their
+arguments.
+
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+fzn-gecode prints floats as the shortest round-trip literal (1.0e-10, not
+1e-10.0); 5.999999999999999 no longer rounds to 6.0 and solutions differing
+past 15 digits print differently. Errors drop the repeated "Model FlatZinc"
+prefix and name the predicate (e.g. gecode_circuit), not Model functions.
+Out-of-range integer literals add no extra syntax error. create_branchers
+writes search warnings to its error stream, not std::cerr; ignore_unknown
+silences unknown-annotation warnings. Every negative -n, not only -1, means
+one solution, or the best; help for -mode stat and -f matches what they do.
+
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The MiniZinc roots constraint no longer removes values of its integers that
+lie outside the image's upper bound or below 1, and now posts Gecode's roots
+channel instead of a decomposition.
+
+
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+The MiniZinc regular with a set of symbols that does not start at 1 posts
+Gecode's regular constraint instead of an element constraint per transition.
+
+
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+The MiniZinc value_precede_chain and seq_precede_chain over integers, also
+with optional values, post Gecode's value precedence for each value and its
+successor instead of a running maximum with linear inequalities.
+
+
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+The MiniZinc strictly_increasing and strictly_decreasing over integers post
+Gecode's strict order on the array instead of one linear inequality per pair
+of neighbours. Optional values keep the MiniZinc decomposition unless the
+occurrence of every value is known when compiling.
+
+
+[ENTRY]
+Module: flatzinc
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+The MiniZinc arg_sort over integers posts Gecode's sorted constraint with a
+permutation, plus a tie-break that keeps equal values in their original order,
+instead of the MiniZinc decomposition into element constraints.
+
 
 [ENTRY]
 Module: other

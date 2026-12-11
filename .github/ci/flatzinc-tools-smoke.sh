@@ -3,6 +3,8 @@ set -euxo pipefail
 
 prefix="${1:?usage: flatzinc-tools-smoke.sh <install-prefix>}"
 "$prefix/bin/fzn-gecode" --help
+printf 'var 1..1: x :: output_var;\nsolve satisfy;\n' |
+  "$prefix/bin/fzn-gecode" -
 test -x "$prefix/bin/mzn-gecode"
 if grep -q "/usr/local" "$prefix/bin/mzn-gecode"; then exit 1; fi
 

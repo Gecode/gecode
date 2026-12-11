@@ -372,12 +372,18 @@ set(GECODE_FLATZINC_SOURCES
   gecode/flatzinc/blackbox-propagator.cpp
   gecode/flatzinc/branch.cpp
   gecode/flatzinc/flatzinc.cpp
+  gecode/flatzinc/model-route.cpp
+  gecode/flatzinc/model-route-bool.cpp
+  gecode/flatzinc/model-route-declarations.cpp
+  gecode/flatzinc/model-route-float.cpp
+  gecode/flatzinc/model-route-graph.cpp
+  gecode/flatzinc/model-route-int.cpp
+  gecode/flatzinc/model-route-output.cpp
+  gecode/flatzinc/model-route-search.cpp
+  gecode/flatzinc/model-route-set.cpp
+  gecode/flatzinc/model-route-space.cpp
   gecode/flatzinc/lexer.yy.cpp
   gecode/flatzinc/parser.tab.cpp
-  gecode/flatzinc/registry.cpp
-  gecode/flatzinc/registry-scheduling.cpp
-  gecode/flatzinc/registry-set.cpp
-  gecode/flatzinc/registry-float.cpp
 )
 
 set(GECODE_TEST_CORE_SOURCES
@@ -451,7 +457,7 @@ set(GECODE_TEST_SOURCES
   test/flatzinc/eq20.cpp
   test/flatzinc/factory_planning_instance.cpp
   test/flatzinc/golomb.cpp
-  test/flatzinc/native-registry.cpp
+  test/flatzinc/native-constraints.cpp
   test/flatzinc/int_set_as_type1.cpp
   test/flatzinc/int_set_as_type2.cpp
   test/flatzinc/issue166.cpp
@@ -464,6 +470,7 @@ set(GECODE_TEST_SOURCES
   test/flatzinc/magicsq_3.cpp
   test/flatzinc/magicsq_4.cpp
   test/flatzinc/magicsq_5.cpp
+  test/flatzinc/model.cpp
   test/flatzinc/multidim_knapsack_simple.cpp
   test/flatzinc/no_warn_empty_domain.cpp
   test/flatzinc/on_restart_complete.cpp

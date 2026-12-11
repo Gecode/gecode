@@ -30,15 +30,23 @@
 %
 %
 
-include "int_set_channel.mzn";
-
-% i in z <-> exists (j in x) (i in y[j])
-predicate gecode_array_set_element_union(var set of int: x,
-    array[int] of var set of int: y, var set of int: z);
+% s = {i + xoff : x[i] in t} for 0-based positions i. Values above max(ub(t))
+% are never in t; x and t must not hold negative values.
+predicate gecode_roots(array[int] of var int: x, int: xoff,
+                       var set of int: s, var set of int: t);
 
 predicate fzn_roots(array[int] of var int: x, var set of int: s,
                     var set of int: t) =
-  if (length(x)=0 \/ ub(s)={} \/ ub(t)={} \/ min(index_set(x)) < 0 \/ min(ub(t)) < 1) then
+  if length(x) > 0 /\ ub(t) != {} /\
+     % Gecode's channel takes no negative values, and set elements are
+     % bounded by Gecode's set limits
+     lb_array(x) >= 0 /\ min(ub(t)) >= 0 /\ max(ub(t)) <= 1073741822 /\
+     min(index_set(x)) >= -1073741822 /\ max(index_set(x)) <= 1073741822 /\
+     % The native form makes one set per value up to max(ub(t)), where this
+     % decomposition reifies each value of ub(t) for each element of x
+     max(ub(t)) <= card(ub(t)) * length(x) then
+      gecode_roots(x, min(index_set(x)), s, t)
+  else
       % All values in 's' must map to a value in 't'.
       forall(i in ub(s)) (
           i in s -> x[i] in t
@@ -47,10 +55,4 @@ predicate fzn_roots(array[int] of var int: x, var set of int: s,
       forall(i in ub(t)) (
           i in t -> forall(j in index_set(x)) (x[j] == i -> j in s)
       )
-  else let {
-      array[1..max(ub(t))] of var set of 0..max(index_set(x)): y,
-  } in
-      int_set_channel(x,y)
-      /\
-      gecode_array_set_element_union(t,y,s)
   endif;

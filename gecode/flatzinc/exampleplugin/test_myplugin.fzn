@@ -1,1 +1,3 @@
-solve ::gecode_search(myplugin(1,2,3)) satisfy;
+var 1..3: x :: output_var;
+var bool: b :: output_var;
+solve :: gecode_search(myplugin([x,b])) satisfy;

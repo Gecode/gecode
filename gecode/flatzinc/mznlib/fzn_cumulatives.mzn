@@ -12,7 +12,7 @@ predicate fzn_cumulatives(
   if is_fixed(b) then
     % Propagator only supports fixed bounds
     let {
-      % Match the implicit integer bounds used by the legacy registry binding.
+      % Task ends must fit Gecode's implicit integer domain.
       array[int] of var -2147483646 .. 2147483646: end = [s[i] + d[i] | i in index_set(s)];
     } in
     gecode_cumulatives_flex(

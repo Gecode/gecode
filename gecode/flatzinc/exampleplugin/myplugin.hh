@@ -30,14 +30,13 @@
  *
  */
 
-#include <gecode/flatzinc.hh>
 #include <gecode/flatzinc/plugin.hh>
+#include <QObject>
 
 class MyPlugin : public QObject, public Gecode::FlatZinc::BranchPlugin {
-public:
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "org.gecode.FlatZinc.BranchPlugin/1.0")
+    Q_PLUGIN_METADATA(IID "org.gecode.FlatZinc.BranchPlugin/2.0")
     Q_INTERFACES(Gecode::FlatZinc::BranchPlugin)
 public:
-    void branch(Gecode::FlatZinc::FlatZincSpace& space, Gecode::FlatZinc::AST::Call* call) override;
+    void branch(Gecode::FlatZinc::BranchContext& context, Gecode::FlatZinc::AST::Call* call) override;
 };

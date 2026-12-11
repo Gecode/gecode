@@ -54,7 +54,6 @@ extern "C" int isatty(int);
 #include <string>
 #include <vector>
 #include <unordered_map>
-#include <array>
 #include <iostream>
 #include <algorithm>
 
@@ -230,22 +229,8 @@ namespace Gecode::FlatZinc {
 
         std::vector<ConExpr*> domain_constraints;
 
-        int status_idx = -1;
-        int complete_idx = -1;
-        std::vector<std::array<int, 2>> last_val_int;
-        std::vector<std::array<int, 2>> sol_int;
-        std::vector<std::array<int, 3>> uniform_int;
-        std::vector<std::array<int, 2>> sol_bool;
-        std::vector<std::array<int, 2>> last_val_bool;
-#ifdef GECODE_HAS_SET_VARS
-        std::vector<std::array<int, 2>> sol_set;
-        std::vector<std::array<int, 2>> last_val_set;
-#endif
-#ifdef GECODE_HAS_FLOAT_VARS
-        std::vector<std::array<int, 2>> last_val_float;
-        std::vector<std::array<int, 2>> sol_float;
-        std::vector<std::tuple<FloatVal, FloatVal, int>> uniform_float;
-#endif
+        // Whether the solve item optimizes a literal instead of a variable.
+        bool objective_literal = false;
 
         bool had_error;
         std::ostream& err;

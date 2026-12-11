@@ -1,0 +1,2 @@
+predicate gecode_dsteiner(int:N,int:E,array[int] of int:from,array[int] of int:to,array[int] of int:weight,var int:root,array[int] of var bool:ns,array[int] of var bool:es,var int:cost);
+predicate fzn_dsteiner(int:N,int:E,array[int] of int:from,array[int] of int:to,array[int] of int:weight,var int:root,array[int] of var bool:ns,array[int] of var bool:es,var int:cost)=gecode_dsteiner(N,E,from,to,weight,root,ns,es,cost);
