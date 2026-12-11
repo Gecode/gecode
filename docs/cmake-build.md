@@ -137,6 +137,8 @@ Notes on specific options:
   `GECODE_PEAKHEAP`, and requires rebuilding downstream consumers when toggled.
 - **Model (`GECODE_ENABLE_MODEL`)**: Model uses set and float support when
   those components are enabled.
+- **Model quickstarts**: `share/doc/gecode/examples/model` holds the installed
+  Model quickstarts as a standalone project.
 - **Deprecated aliases**: `ENABLE_THREADS`, `ENABLE_GIST`, `BUILD_EXAMPLES`,
   and `ENABLE_CPPROFILER` still work with a warning; use the `GECODE_*` names
   above.

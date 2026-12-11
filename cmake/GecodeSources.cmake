@@ -585,6 +585,7 @@ set(GECODE_TEST_SOURCES
   test/model/compile-random.cpp
   test/model/distance.cpp
   test/model/driver.cpp
+  test/model/guide.cpp
   test/model/integer-factor.cpp
   test/model/integer-ite.cpp
   test/model/legalize-emitter.cpp

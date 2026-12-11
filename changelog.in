@@ -170,6 +170,15 @@ ModelDriverOptions, which add the options -model-optimization,
 -model-distinct-clique-min-size, -model-print and -model-dump-pass.
 
 [ENTRY]
+Module: model
+What:   documentation
+Rank:   minor
+[DESCRIPTION]
+Add the Model user guide in docs/model/ and the quickstart examples in
+examples/model/, which are installed to share/doc/gecode/examples/model with
+a standalone CMake project.
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major

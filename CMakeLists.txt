@@ -1653,6 +1653,11 @@ if(GECODE_INSTALL)
       install(FILES ${header} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${header_dir})
     endforeach()
 
+    install(DIRECTORY examples/model/
+      DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/gecode/examples/model
+      FILES_MATCHING
+        PATTERN "*.cpp"
+        PATTERN "CMakeLists.txt")
   endif()
 
   install(FILES ${PROJECT_BINARY_DIR}/gecode/support/config.hpp
