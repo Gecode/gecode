@@ -348,6 +348,16 @@ examples, and installing Gecode with Model copies their sources and a
 standalone CMake project to share/doc/gecode/examples.
 
 [ENTRY]
+Module: example
+What:   new
+Rank:   minor
+[DESCRIPTION]
+The job-shop example adds the -node-adjust option, which sets a node limit
+for each adjustment search and is combined with -time-adjust through
+Driver::CombinedStop. The default is 0, which sets no limit.
+
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major

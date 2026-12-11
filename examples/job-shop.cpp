@@ -30,26 +30,24 @@
  *
  */
 
-#include <gecode/driver.hh>
-
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 #include <algorithm>
-#include <iostream>
+#include <cassert>
+#include <cstring>
 #include <iomanip>
-#include <fstream>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 using namespace Gecode;
 
 /*
- * The paper uses ideas from: D. Grimes and E. Hebrard, Solving Variants
- * of the Job Shop Scheduling Problem through Conflict-Directed Search,
- * INFORMS Journal of Computing, Volume 27, Issue 2, 2015.
- *
- * Warning: this solution is a sketch and not competitive as not all
- * techniques from the paper have been implemented.
- *
+ * This model mirrors the Gecode 6 job-shop example.  The search flow is
+ * intentionally kept explicit because that example combines probing,
+ * dichotomic adjustment, and a final restart-based branch-and-bound solve.
  */
 
 /// Default configuration settings
@@ -75,7 +73,6 @@ namespace JobShopConfig {
     static const double restart_base = 1.3;
 } // namespace JobShopConfig
 
-// Instance data
 namespace {
 
     /**
@@ -173,32 +170,30 @@ instances {
         /// Compute lower bound
         int
         clower() const {
-            int l = 0;
-            Region r;
-            int* mach = r.alloc<int>(machines());
-            for (int j = 0; j < machines(); j++)
-                mach[j] = 0;
+            int lb = 0;
+            std::vector<int> mach(static_cast<std::size_t>(machines()));
             for (int i = 0; i < jobs(); i++) {
                 int job = 0;
                 for (int j = 0; j < machines(); j++) {
                     mach[machine(i, j)] += duration(i, j);
                     job += duration(i, j);
                 }
-                l = std::max(l, job);
+                lb = std::max(lb, job);
             }
             for (int j = 0; j < machines(); j++)
-                l = std::max(l, mach[j]);
-            return l;
+                lb = std::max(lb, mach[j]);
+            return lb;
         }
         /// Compute naive upper bound
         int
         cupper() const {
-            int u = 0;
+            int ub = 0;
             for (int i = 0; i < jobs(); i++)
                 for (int j = 0; j < machines(); j++)
-                    u += duration(i, j);
-            return u;
+                    ub += duration(i, j);
+            return ub;
         }
+
         /// Read instance file in \a opt, in the same layout as built-in data
         void
         read(const InstanceOptions& opt) {
@@ -255,7 +250,7 @@ instances {
  * \brief %Options for %JobShop problems
  *
  */
-class JobShopOptions : public InstanceOptions {
+class JobShopOptions : public ModelDriverOptions<InstanceOptions> {
 private:
     /// Whether to print schedule
     Driver::BoolOption _verbose;
@@ -267,6 +262,8 @@ private:
     Driver::UnsignedIntOption _time_probe;
     /// Time for adjusting
     Driver::UnsignedIntOption _time_adjust;
+    /// Node limit per adjustment search
+    Driver::UnsignedIntOption _node_adjust;
     /// Time for solving
     Driver::UnsignedIntOption _time_solve;
     /// Tie-breaking factor
@@ -275,11 +272,13 @@ private:
 public:
     /// Initialize options for example with name \a s
     JobShopOptions(const char* s)
-        : InstanceOptions(s, instance_spec), _verbose("verbose", "whether to print schedule", JobShopConfig::verbose),
+        : ModelDriverOptions<InstanceOptions>(s, instance_spec),
+          _verbose("verbose", "whether to print schedule", JobShopConfig::verbose),
           _probes("probes", "how many probes to perform", JobShopConfig::probes),
           _fail_probe("fail-probe", "failure limit per probe", JobShopConfig::fail_probe),
           _time_probe("time-probe", "time-out for probing (in milliseconds)", JobShopConfig::time_probe),
           _time_adjust("time-adjust", "time-out for adjusting (in milliseconds)", JobShopConfig::time_adjust),
+          _node_adjust("node-adjust", "node limit per adjustment search", 0U),
           _time_solve("time-solve", "time-out for solving (in milliseconds)", JobShopConfig::time_solve),
           _tbf("tbf", "tie-breaking factor", 0.0) {
         add(_verbose);
@@ -287,6 +286,7 @@ public:
         add(_fail_probe);
         add(_time_probe);
         add(_time_adjust);
+        add(_node_adjust);
         add(_time_solve);
         add(_tbf);
     }
@@ -315,6 +315,11 @@ public:
     time_adjust() const {
         return _time_adjust.value();
     }
+    /// Return node limit per adjustment search
+    unsigned int
+    node_adjust() const {
+        return _node_adjust.value();
+    }
     /// Return time-out for solve
     unsigned int
     time_solve() const {
@@ -328,7 +333,7 @@ public:
     /// Print help text for list of instances
     void
     help() override {
-        InstanceOptions::help();
+        ModelDriverOptions<InstanceOptions>::help();
         std::cerr << "\tAvailable instances:" << '\n' << "\t\t";
         for (int i = 1; ::name[i] != nullptr; i++) {
             std::cerr << ::name[i] << ", ";
@@ -339,527 +344,379 @@ public:
     }
 };
 
-/**
- * \brief %Example: Job Shop Scheduling
- *
- * The instance is either the name of a built-in instance (such as
- * \c ft06) or a file in the OR-Library and JSPLIB layout. In a file
- * with several instances, such as OR-Library's \c jobshop1.txt, select
- * one with \c -param \c instance=la01 (or by number). Use
- * \c -spec with a spec file for other layouts; like the example's
- * own spec, it must define \c n_jobs, \c n_machines, \c machine, and
- * \c duration, and check them in the same way.
- *
- * \ingroup Example
- *
- */
-class JobShopBase : public IntMinimizeScript {
-protected:
-    /// Options
-    const JobShopOptions& opt;
-    /// Specification
-    const Spec spec;
-    /// Start times for each step in a job
-    IntVarArray start;
-    /// Makespan
-    IntVar makespan;
+namespace {
 
-public:
-    /// Actual model
-    JobShopBase(const JobShopOptions& o)
-        : IntMinimizeScript(o), opt(o), spec(opt), start(*this, spec.machines() * spec.jobs(), 0, spec.upper()),
-          makespan(*this, spec.lower(), spec.upper()) {
-        // Number of jobs and machines/steps
-        int n = spec.jobs(), m = spec.machines();
-        // Endtimes for each job
-        IntVarArgs end(*this, n, 0, spec.upper());
+    enum { BRANCH_AFC, BRANCH_ACTION, BRANCH_CHB };
+    enum { PROP_ORDER, PROP_UNARY };
 
-        // Precedence constraints and makespan
-        for (int i = 0; i < n; i++) {
-            for (int j = 1; j < m; j++)
-                rel(*this, start[i * m + j - 1] + spec.duration(i, j) <= start[i * m + j]);
-            rel(*this, start[i * m + m - 1] + spec.duration(i, m - 1) <= makespan);
-        }
+    int
+    step_index(int job, int step, int machines) {
+        return job * machines + step;
     }
-    /// Do not overload machines
-    void
-    post_no_overload() {
-        // Number of jobs and machines/steps
-        int n = spec.jobs(), m = spec.machines();
 
-        IntVarArgs jobs(m * n);
+    struct Built {
+        std::unique_ptr<ModelSpace> root;
+        Model::IntRefArray start;
+        IntRef makespan;
+    };
+
+    void
+    post_no_overload(Model& model, const Spec& spec, Model::IntRefArray start) {
+        const int n = spec.jobs(), m = spec.machines();
+        std::vector<IntRef> jobs(m * n);
         IntArgs dur(m * n);
-
         for (int i = 0; i < n; i++)
             for (int j = 0; j < m; j++) {
-                jobs[spec.machine(i, j) * n + i] = start[i * m + j];
-                dur[spec.machine(i, j) * n + i] = spec.duration(i, j);
+                const int k = spec.machine(i, j) * n + i;
+                jobs[k] = start[step_index(i, j, m)];
+                dur[k] = spec.duration(i, j);
             }
-
         for (int j = 0; j < m; j++) {
-            IntVarArgs jpm(n);
-            IntArgs dpm(n);
+            std::vector<IntRef> machine;
+            IntArgs durations(n);
             for (int i = 0; i < n; i++) {
-                jpm[i] = jobs[j * n + i];
-                dpm[i] = dur[j * n + i];
+                machine.push_back(jobs[j * n + i]);
+                durations[i] = dur[j * n + i];
             }
-            unary(*this, jpm, dpm);
+            unary(model, machine, durations);
         }
     }
-    /// Return cost
-    IntVar
-    cost() const override {
-        return makespan;
-    }
-    /// Constructor for cloning \a s
-    JobShopBase(JobShopBase& s) : IntMinimizeScript(s), opt(s.opt), spec(s.spec) {
-        start.update(*this, s.start);
-        makespan.update(*this, s.makespan);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t\t" << spec.name() << " [makespan: " << makespan << "]" << '\n';
-        if (opt.verbose()) {
-            // Number of jobs
-            int n = spec.jobs();
-            // Number of machines/steps
-            int m = spec.machines();
-            for (int i = 0; i < n; i++) {
-                os << "\t\t\t[" << i << "]: ";
-                for (int j = 0; j < m; j++)
-                    os << start[i * m + j] << "  ";
-                os << '\n';
-            }
-        }
-    }
-};
 
-/// Common command line options
-class CommonOptions : public Search::Options {
-public:
-    /// Initialize
-    CommonOptions(const JobShopOptions& opt) {
-        clone = false;
-        threads = opt.threads();
-        c_d = opt.c_d();
-        a_d = opt.a_d();
-        nogoods_limit = opt.nogoods() ? opt.nogoods_limit() : 0U;
+    /// Return the tie-breaking limit for factor \a tbf, or none for no factor.
+    BranchTbl
+    tie_limit(double tbf) {
+        if (tbf <= 0.0)
+            return nullptr;
+        return [tbf](const Space&, double w, double b) { return b - (b - w) * tbf; };
     }
-};
 
-/// Model for probing
-class JobShopProbe : public JobShopBase {
-public:
-    /// Actual model
-    JobShopProbe(const JobShopOptions& o) : JobShopBase(o) {
-        post_no_overload();
+    /**
+     * Return the order merit that reads the declared integer object \a ints
+     * over \a start and Boolean object \a bools over the orders.
+     */
+    template <class IntObject, class BoolObject>
+    BoolBranchMerit
+    declared_order_merit(ModelBranchObject<IntObject> ints, ModelBranchObject<BoolObject> bools,
+                         const Model::IntRefArray& start, const std::vector<int>& fst, const std::vector<int>& snd) {
+        return [ints, bools, start, fst, snd](const Space& home, BoolVar, int i) {
+            const ModelSpace& space = down_cast<const ModelSpace&>(home);
+            const IntObject& int_object = space.object(ints);
+            IntVar a = space.var(start[fst[i]]);
+            return (space.object(bools)[i] + int_object[fst[i]] + int_object[snd[i]]) / (a.size() + a.size());
+        };
     }
-    void
-    branch(unsigned int p, const Rnd& r) {
-        switch (p) {
-        case 0U:
-            Gecode::branch(*this, start, INT_VAR_MIN_MIN(), INT_VAL_MIN());
-            break;
-        case 1U:
-            Gecode::branch(*this, start, INT_VAR_MAX_MIN(), INT_VAL_MIN());
-            break;
-        case 2U:
-            Gecode::branch(*this, start, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
-            break;
-        case 3U:
-            Gecode::branch(*this, start, tiebreak(INT_VAR_MIN_MIN(), INT_VAR_RND(r)), INT_VAL_MIN());
-            break;
-        case 4U:
-            Gecode::branch(*this, start, tiebreak(INT_VAR_MAX_MIN(), INT_VAR_RND(r)), INT_VAL_MIN());
-            break;
-        default:
-            if (p & 1U)
-                Gecode::branch(*this, start, INT_VAR_RND(r), INT_VAL_MIN());
-            else
-                Gecode::branch(*this, start, INT_VAR_RND(r), INT_VAL_SPLIT_MIN());
-            break;
-        }
-        assign(*this, makespan, INT_ASSIGN_MIN());
-    }
-    /// Constructor for cloning \a s
-    // NOLINTNEXTLINE(modernize-use-equals-default)
-    JobShopProbe(JobShopProbe& s) : JobShopBase(s) {}
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new JobShopProbe(*this);
-    }
-};
 
-/// Model for solving
-class JobShopSolve : public JobShopBase {
-protected:
-    /// Step order variables
-    BoolVarArray sorder;
-    /// Record which step is first in order
-    IntSharedArray fst;
-    /// Record which step is second in order
-    IntSharedArray snd;
-    /// AFC information
-    IntAFC iafc;
-    /// AFC-based cost
-    double
-    afc(BoolVar x, int i) const {
-        return ((x.afc() + start[fst[i]].afc() + start[snd[i]].afc()) / (start[fst[i]].size() + start[fst[i]].size()));
-    }
-    /// Trampoline function for AFC-based cost
-    static double
-    afc_merit(const Space& home, BoolVar x, int i) {
-        return down_cast<const JobShopSolve&>(home).afc(x, i);
-    }
-    /// Action information
-    IntAction iaction;
-    BoolAction baction;
-    /// Action-based cost
-    double
-    action(int i) const {
-        return ((baction[i] + iaction[fst[i]] + iaction[snd[i]]) / (start[fst[i]].size() + start[fst[i]].size()));
-    }
-    /// Trampoline function for Action-based cost
-    static double
-    action_merit(const Space& home, BoolVar, int i) {
-        return down_cast<const JobShopSolve&>(home).action(i);
-    }
-    /// CHB information
-    IntCHB ichb;
-    BoolCHB bchb;
-    /// CHB-based cost
-    double
-    chb(int i) const {
-        return ((bchb[i] + ichb[fst[i]] + ichb[snd[i]]) / (start[fst[i]].size() + start[fst[i]].size()));
-    }
-    /// Trampoline function for CHB-based cost
-    static double
-    chb_merit(const Space& home, BoolVar, int i) {
-        return down_cast<const JobShopSolve&>(home).chb(i);
-    }
-    /// Random number generator for probing and relaxation
-    Rnd rnd;
-
-public:
-    /// Branching to use
-    enum {
-        BRANCH_AFC,    ///< Branch using AFC
-        BRANCH_ACTION, ///< Branch using action
-        BRANCH_CHB     ///< Branch using CHB
-    };
-    /// Propagation to use
-    enum {
-        PROP_ORDER, ///< Only propagate order constraints
-        PROP_UNARY  ///< Also post unary constraints
-    };
-    /// Actual model
-    JobShopSolve(const JobShopOptions& o)
-        : JobShopBase(o), sorder(*this, spec.machines() * spec.jobs() * (spec.jobs() - 1) / 2, 0, 1), rnd(o.rnd()) {
-        if (opt.propagation() == PROP_UNARY)
-            post_no_overload();
-
-        // Number of jobs and machines/steps
-        int n = spec.jobs(), m = spec.machines();
-
-        fst.init(m * n * (n - 1) / 2);
-        snd.init(m * n * (n - 1) / 2);
-
-        IntArgs jobs(m * n), dur(m * n);
-
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < m; j++) {
-                jobs[spec.machine(i, j) * n + i] = i * m + j;
-                dur[spec.machine(i, j) * n + i] = spec.duration(i, j);
-            }
-
-        int l = 0;
-        for (int j = 0; j < m; j++) {
-            for (int i1 = 0; i1 < n; i1++)
-                for (int i2 = i1 + 1; i2 < n; i2++) {
-                    if (dur[j * n + i1] > dur[j * n + i2]) {
-                        order(*this, start[jobs[j * n + i1]], dur[j * n + i1], start[jobs[j * n + i2]], dur[j * n + i2],
-                              sorder[l]);
-                        fst[l] = j * n + i1;
-                        snd[l] = j * n + i2;
-                    } else {
-                        order(*this, start[jobs[j * n + i2]], dur[j * n + i2], start[jobs[j * n + i1]], dur[j * n + i1],
-                              sorder[l]);
-                        fst[l] = j * n + i2;
-                        snd[l] = j * n + i1;
-                    }
-                    l++;
-                }
-            assert(l == (j + 1) * n * (n - 1) / 2);
-        }
-
-        double tbf = opt.tbf();
+    /// Declare the objects of the order branching and return its merit.
+    BoolBranchMerit
+    order_merit(Model& model, const JobShopOptions& opt, const Model::IntRefArray& start,
+                const Model::BoolExprArgs& sorder, const std::vector<int>& fst, const std::vector<int>& snd) {
         switch (opt.branching()) {
         case BRANCH_AFC:
-            iafc.init(*this, start, opt.decay());
-            if (tbf > 0.0) {
-                auto tbl = [tbf](const Space&, double w, double b) {
-                    assert(b >= w);
-                    return b - (b - w) * tbf;
-                };
-                branch(*this, sorder, tiebreak(BOOL_VAR_MERIT_MAX(&afc_merit, tbl), BOOL_VAR_RND(rnd)), BOOL_VAL_MIN());
-            } else {
-                branch(*this, sorder, BOOL_VAR_MERIT_MAX(&afc_merit), BOOL_VAL_MIN());
-            }
-            break;
-        case BRANCH_ACTION:
-            iaction.init(*this, start, opt.decay());
-            baction.init(*this, sorder, opt.decay());
-            if (tbf > 0.0) {
-                auto tbl = [tbf](const Space&, double w, double b) {
-                    assert(b >= w);
-                    return b - (b - w) * tbf;
-                };
-                branch(*this, sorder, tiebreak(BOOL_VAR_MERIT_MAX(&action_merit, tbl), BOOL_VAR_RND(rnd)),
-                       BOOL_VAL_MIN());
-            } else {
-                branch(*this, sorder, BOOL_VAR_MERIT_MAX(&action_merit), BOOL_VAL_MIN());
-            }
-            break;
-        case BRANCH_CHB:
-            ichb.init(*this, start);
-            bchb.init(*this, sorder);
-            if (tbf > 0.0) {
-                auto tbl = [tbf](const Space&, double w, double b) {
-                    assert(b >= w);
-                    return b - (b - w) * tbf;
-                };
-                branch(*this, sorder, tiebreak(BOOL_VAR_MERIT_MAX(&chb_merit, tbl), BOOL_VAR_RND(rnd)), BOOL_VAL_MIN());
-            } else {
-                branch(*this, sorder, BOOL_VAR_MERIT_MAX(&chb_merit), BOOL_VAL_MIN());
-            }
-            break;
+            (void)afc(model, start, opt.decay());
+            return [start, fst, snd](const Space& home, BoolVar x, int i) {
+                const ModelSpace& space = down_cast<const ModelSpace&>(home);
+                IntVar a = space.var(start[fst[i]]);
+                IntVar b = space.var(start[snd[i]]);
+                return (x.afc() + a.afc() + b.afc()) / (a.size() + a.size());
+            };
+        case BRANCH_ACTION: {
+            const ModelIntAction ints = action(model, start, opt.decay());
+            return declared_order_merit(ints, action(model, sorder, opt.decay()), start, fst, snd);
         }
-        assign(*this, start, INT_VAR_MIN_MIN(), INT_ASSIGN_MIN());
-        assign(*this, makespan, INT_ASSIGN_MIN());
+        default: {
+            const ModelIntCHB ints = chb(model, start);
+            return declared_order_merit(ints, chb(model, sorder), start, fst, snd);
+        }
+        }
     }
-    /// Constructor for cloning \a s
-    // NOLINTNEXTLINE(modernize-use-equals-default)
-    JobShopSolve(JobShopSolve& s)
-        : JobShopBase(s), sorder(s.sorder), fst(s.fst), snd(s.snd), iafc(s.iafc), iaction(s.iaction),
-          baction(s.baction), ichb(s.ichb), bchb(s.bchb), rnd(s.rnd) {}
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new JobShopSolve(*this);
-    }
-};
 
-/// Stop object combining time and failuresa
-class FailTimeStop : public Search::Stop {
-protected:
-    Search::FailStop* fs; ///< Used fail stop object
-    Search::TimeStop* ts; ///< Used time stop object
-public:
-    /// Initialize stop object
-    FailTimeStop(unsigned int fail, unsigned int time)
-        : fs(new Search::FailStop(fail)), ts(new Search::TimeStop(time)) {}
-    /// Test whether search must be stopped
-    bool
-    stop(const Search::Statistics& s, const Search::Options& o) override {
-        return fs->stop(s, o) || ts->stop(s, o);
-    }
-    /// Whether the stop was due to failures
-    bool
-    fail(const Search::Statistics& s, const Search::Options& o) const {
-        return fs->stop(s, o);
-    }
-    /// Whether the stop was due to time
-    bool
-    time(const Search::Statistics& s, const Search::Options& o) const {
-        return ts->stop(s, o);
-    }
-    /// Destructor
-    ~FailTimeStop() override {
-        delete fs;
-        delete ts;
-    }
-};
-
-/// Print statistics
-static void
-print(const Search::Statistics& stat, bool restart) {
-    using namespace std;
-    cout << "\t\t\tnodes:      " << stat.node << '\n' << "\t\t\tfailures:   " << stat.fail << '\n';
-    if (restart)
-        cout << "\t\t\trestarts:   " << stat.restart << '\n' << "\t\t\tno-goods:   " << stat.nogood << '\n';
-    cout << "\t\t\tpeak depth: " << stat.depth << '\n';
-}
-
-/// Solver
-static void
-solve(const JobShopOptions& opt) {
-    Rnd rnd = opt.rnd();
-
-    /*
-     * Invariant:
-     *  - There is a solution with makespan u,
-     *  - There is no solution with makespan l
+    /**
+     * \file
+     * \brief %Example: Job Shop Scheduling
+     *
+     * The instance is either the name of a built-in instance (such as
+     * \c ft06) or a file in the OR-Library and JSPLIB layout. In a file
+     * with several instances, such as OR-Library's \c jobshop1.txt, select
+     * one with \c -param \c instance=la01 (or by number). Use
+     * \c -spec with a spec file for other layouts; like the example's
+     * own spec, it must define \c n_jobs, \c n_machines, \c machine, and
+     * \c duration, and check them in the same way.
+     *
+     * \ingroup Example
      */
+    Model
+    job_shop_model(const JobShopOptions& opt, bool solving, Model::IntRefArray& start, IntRef& makespan) {
+        const Spec spec(opt);
+        const int n = spec.jobs(), m = spec.machines();
+        Model model;
+        start = model.int_vars(n * m, 0, spec.upper());
+        makespan = model.int_var(spec.lower(), spec.upper());
+        for (int i = 0; i < n; i++) {
+            for (int j = 1; j < m; j++)
+                rel(model, start[step_index(i, j - 1, m)] + spec.duration(i, j) <= start[step_index(i, j, m)]);
+            rel(model, start[step_index(i, m - 1, m)] + spec.duration(i, m - 1) <= makespan);
+        }
+        if (!solving || opt.propagation() == PROP_UNARY)
+            post_no_overload(model, spec, start);
+        if (solving) {
+            auto orders = model.bool_auxs(m * n * (n - 1) / 2);
+            const Model::BoolExprArgs sorder(orders.begin(), orders.end());
+            std::vector<int> fst, snd;
+            std::vector<IntRef> jobs(m * n);
+            IntArgs dur(m * n);
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < m; j++) {
+                    const int k = spec.machine(i, j) * n + i;
+                    jobs[k] = start[step_index(i, j, m)];
+                    dur[k] = spec.duration(i, j);
+                }
+            int k = 0;
+            for (int j = 0; j < m; j++)
+                for (int i1 = 0; i1 < n; i1++)
+                    for (int i2 = i1 + 1; i2 < n; i2++) {
+                        const int a = j * n + i1, b = j * n + i2;
+                        const int first = (dur[a] > dur[b]) ? a : b;
+                        const int second = (first == a) ? b : a;
+                        fst.push_back(first);
+                        snd.push_back(second);
+                        ++k;
+                    }
+            for (std::size_t i = 0; std::cmp_less(i, sorder.size()); i++) {
+                const int first = fst[i], second = snd[i];
+                order(model, jobs[first], dur[first], jobs[second], dur[second], sorder[i]);
+            }
+            BoolVarBranch select =
+                BOOL_VAR_MERIT_MAX(order_merit(model, opt, start, sorder, fst, snd), tie_limit(opt.tbf()));
+            if (opt.tbf() > 0.0)
+                branch(model, sorder, tiebreak(select, BOOL_VAR_RND(opt.rnd())), BOOL_VAL_MIN());
+            else
+                branch(model, sorder, select, BOOL_VAL_MIN());
+            assign(model, start, INT_VAR_MIN_MIN(), INT_ASSIGN_MIN());
+        }
+        if (solving)
+            assign(model, makespan, INT_ASSIGN_MIN());
+        minimize(model, makespan);
+        return model;
+    }
 
-    int l, u;
+    Built
+    compile_model(const JobShopOptions& opt, Model model, Model::IntRefArray start, IntRef makespan) {
+        CompiledModel compiled = std::move(model).compile(opt.model_compile_options());
+        return {compiled.root(), start, makespan};
+    }
 
-    {
-        Support::Timer t;
-        t.start();
-        Search::Statistics stat;
-        JobShopProbe* root = new JobShopProbe(opt);
+    int
+    cost(const ModelSpace& root, IntRef makespan) {
+        return root.var(makespan).val();
+    }
 
-        if (root->status() != SS_SOLVED) {
-            delete root;
+    void
+    print_solution(const JobShopOptions& opt, const ModelSpace& root, Model::IntRefArray start, IntRef makespan) {
+        const Spec spec(opt);
+        std::cout << "\t\t" << spec.name() << " [makespan: " << root.var(makespan) << "]" << '\n';
+        if (opt.verbose()) {
+            for (int i = 0; i < spec.jobs(); i++) {
+                std::cout << "\t\t\t[" << i << "]: ";
+                for (int j = 0; j < spec.machines(); j++)
+                    std::cout << root.var(start[step_index(i, j, spec.machines())]) << "  ";
+                std::cout << '\n';
+            }
+        }
+        std::cout << std::flush;
+    }
+
+    void
+    print(const Search::Statistics& stat, bool restart) {
+        std::cout << "\t\t\tnodes:      " << stat.node << '\n' << "\t\t\tfailures:   " << stat.fail << '\n';
+        if (restart)
+            std::cout << "\t\t\trestarts:   " << stat.restart << '\n' << "\t\t\tno-goods:   " << stat.nogood << '\n';
+        std::cout << "\t\t\tpeak depth: " << stat.depth << '\n';
+    }
+
+    class FailTimeStop : public Search::Stop {
+        Search::FailStop failures;
+        Search::TimeStop time;
+
+    public:
+        FailTimeStop(unsigned int fail, unsigned int milliseconds) : failures(fail), time(milliseconds) {}
+        bool
+        stop(const Search::Statistics& stat, const Search::Options& options) override {
+            return failures.stop(stat, options) || time.stop(stat, options);
+        }
+        bool
+        timed_out(const Search::Statistics& stat, const Search::Options& options) {
+            return time.stop(stat, options);
+        }
+    };
+
+    Search::Options
+    search_options(const JobShopOptions& opt) {
+        Search::Options options;
+        options.clone = false;
+        options.threads = opt.threads();
+        options.c_d = opt.c_d();
+        options.a_d = opt.a_d();
+        options.nogoods_limit = opt.nogoods() ? opt.nogoods_limit() : 0U;
+        return options;
+    }
+
+    void
+    solve_model(const JobShopOptions& opt) {
+        if (opt.model_inspection()) {
+            // Inspect the model of the adjusting phase, which the search solves.
+            Model::IntRefArray start;
+            IntRef makespan;
+            inspect_model(opt, job_shop_model(opt, true, start, makespan));
+            return;
+        }
+        Rnd rnd = opt.rnd();
+        Support::Timer timer;
+        timer.start();
+        Model::IntRefArray initial_start;
+        IntRef initial_makespan;
+        Model initial_model = job_shop_model(opt, false, initial_start, initial_makespan);
+        Built initial = compile_model(opt, std::move(initial_model), initial_start, initial_makespan);
+        if (initial.root->status() != SS_SOLVED) {
             std::cerr << "Error: has no solution..." << '\n';
             return;
         }
-
-        l = root->cost().min();
-        u = root->cost().max();
-
-        FailTimeStop fts(opt.fail_probe(), opt.time_probe());
-        CommonOptions so(opt);
-        so.stop = &fts;
-        bool stopped = false;
-
-        std::cout << "\tProbing..." << '\n';
-
-        std::cout << "\t\tBounds: [" << l << "," << u << "]" << '\n' << std::flush;
-
+        int l = initial.root->var(initial.makespan).min();
+        int u = initial.root->var(initial.makespan).max();
+        Search::Statistics probing;
+        FailTimeStop probe_stop(opt.fail_probe(), opt.time_probe());
+        Search::Options probe_options = search_options(opt);
+        probe_options.stop = &probe_stop;
+        bool probe_stopped = false;
+        std::cout << "\tProbing..." << '\n' << "\t\tBounds: [" << l << "," << u << "]" << '\n' << std::flush;
         for (unsigned int p = 0; p < opt.probes(); p++) {
-            JobShopProbe* jsp = root->clone();
-            jsp->branch(p, rnd.split(p));
-            DFS<JobShopProbe> dfs(jsp, so);
-            JobShopProbe* s = dfs.next();
-            Search::Statistics statj = dfs.statistics();
-
-            if (s != nullptr) {
-                if (u > s->cost().val()) {
-                    u = s->cost().val();
-                    s->print(std::cout);
-                    std::cout << std::flush;
-                }
-                delete s;
-            } else if (fts.time(statj, so)) {
-                stopped = true;
+            ModelSpace* trial = initial.root->clone();
+            IntVarArgs starts(initial.start.size());
+            for (std::size_t i = 0; i < initial.start.size(); i++)
+                starts[i] = trial->var(initial.start[i]);
+            switch (p) {
+            case 0U:
+                branch(*trial, starts, INT_VAR_MIN_MIN(), INT_VAL_MIN());
+                break;
+            case 1U:
+                branch(*trial, starts, INT_VAR_MAX_MIN(), INT_VAL_MIN());
+                break;
+            case 2U:
+                branch(*trial, starts, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
+                break;
+            case 3U:
+                branch(*trial, starts, tiebreak(INT_VAR_MIN_MIN(), INT_VAR_RND(rnd.split(p))), INT_VAL_MIN());
+                break;
+            case 4U:
+                branch(*trial, starts, tiebreak(INT_VAR_MAX_MIN(), INT_VAR_RND(rnd.split(p))), INT_VAL_MIN());
+                break;
+            default:
+                branch(*trial, starts, INT_VAR_RND(rnd.split(p)), (p & 1U) ? INT_VAL_MIN() : INT_VAL_SPLIT_MIN());
                 break;
             }
-            stat += statj;
+            assign(*trial, trial->var(initial.makespan), INT_ASSIGN_MIN());
+            DFS<ModelSpace> dfs(trial, probe_options);
+            std::unique_ptr<ModelSpace> solution(dfs.next());
+            probing += dfs.statistics();
+            if (solution && u > cost(*solution, initial.makespan)) {
+                u = cost(*solution, initial.makespan);
+                print_solution(opt, *solution, initial.start, initial.makespan);
+            }
+            if (!solution && probe_stop.timed_out(dfs.statistics(), probe_options)) {
+                probe_stopped = true;
+                break;
+            }
         }
-        delete root;
-
-        print(stat, false);
+        print(probing, false);
         std::cout << "\t\t\truntime:    ";
-        Driver::stop(t, std::cout);
+        Driver::stop(timer, std::cout);
         std::cout << '\n' << std::flush;
-
-        if (stopped) {
+        if (probe_stopped)
             std::cout << "\t\t\t\tstopped due to time-out..." << '\n' << std::flush;
-        }
-    }
-
-    std::cout << '\n' << "\tAdjusting..." << '\n' << std::flush;
-
-    // Dichotomic search
-    {
-        JobShopSolve* model = new JobShopSolve(opt);
-
-        if (model->status() == SS_FAILED) {
-            delete model;
+        std::cout << '\n' << "\tAdjusting..." << '\n' << std::flush;
+        Model::IntRefArray master_start;
+        IntRef master_makespan;
+        Model master_model = job_shop_model(opt, true, master_start, master_makespan);
+        Built master = compile_model(opt, std::move(master_model), master_start, master_makespan);
+        if (master.root->status() == SS_FAILED) {
             std::cerr << "Error: has no solution..." << '\n';
             return;
         }
-
-        {
-            Support::Timer t;
-            t.start();
-            Search::Statistics stat;
-            CommonOptions so(opt);
-            if (opt.time_adjust() > 0U)
-                so.stop = Search::Stop::time(opt.time_adjust());
-            bool stopped = false;
-            while (l < u) {
-                std::cout << "\t\tBounds: [" << l << "," << u << "]" << '\n' << std::flush;
-                JobShopSolve* jss = model->clone();
-                int m = (l + u) / 2;
-                rel(*jss, jss->cost() >= l);
-                rel(*jss, jss->cost() <= m);
-                so.cutoff = Search::Cutoff::geometric(JobShopConfig::restart_scale, JobShopConfig::restart_base);
-                RBS<JobShopSolve, DFS> rbs(jss, so);
-                JobShopSolve* s = rbs.next();
-
-                stat += rbs.statistics();
-
-                if (s != nullptr) {
-                    s->print(std::cout);
-                    std::cout << std::flush;
-                    u = s->cost().val();
-                    delete s;
-                } else if (rbs.end_reason() == Search::EndReason::Exhausted) {
-                    l = m + 1;
-                } else {
-                    // Stopped, or ended without proving that no solution exists
-                    stopped = true;
-                    break;
-                }
-            }
-
-            print(stat, true);
-            std::cout << "\t\t\truntime:    ";
-            Driver::stop(t, std::cout);
-            std::cout << '\n' << std::flush;
-
-            if (stopped) {
-                std::cout << "\t\t\t\tstopped due to time-out..." << '\n' << std::flush;
+        Search::Statistics adjusting;
+        timer.start();
+        Search::Options adjust_options = search_options(opt);
+        std::unique_ptr<Driver::CombinedStop> adjust_stop(static_cast<Driver::CombinedStop*>(
+            Driver::CombinedStop::create(opt.node_adjust(), 0U, opt.time_adjust(), 0U, false)));
+        adjust_options.stop = adjust_stop.get();
+        bool adjust_stopped = false;
+        int adjust_stop_reason = 0;
+        while (l < u) {
+            std::cout << "\t\tBounds: [" << l << "," << u << "]" << '\n' << std::flush;
+            ModelSpace* trial = master.root->clone();
+            const int middle = (l + u) / 2;
+            rel(*trial, trial->var(master.makespan) >= l);
+            rel(*trial, trial->var(master.makespan) <= middle);
+            adjust_options.cutoff =
+                Search::Cutoff::geometric(JobShopConfig::restart_scale, JobShopConfig::restart_base);
+            RBS<ModelSpace, DFS> rbs(trial, adjust_options);
+            std::unique_ptr<ModelSpace> solution(rbs.next());
+            adjusting += rbs.statistics();
+            if (solution) {
+                u = cost(*solution, master.makespan);
+                print_solution(opt, *solution, master.start, master.makespan);
+            } else if (rbs.end_reason() == Search::EndReason::Exhausted) {
+                l = middle + 1;
+            } else {
+                // Stopped, or ended without proving that no solution exists
+                adjust_stopped = true;
+                adjust_stop_reason = adjust_stop->reason(rbs.statistics(), adjust_options);
+                break;
             }
         }
-
+        print(adjusting, true);
+        std::cout << "\t\t\truntime:    ";
+        Driver::stop(timer, std::cout);
+        std::cout << '\n' << std::flush;
+        if (adjust_stopped) {
+            if (adjust_stop_reason & Driver::CombinedStop::SR_NODE)
+                std::cout << "\t\t\t\tstopped due to node limit..." << '\n' << std::flush;
+            if (adjust_stop_reason & Driver::CombinedStop::SR_TIME)
+                std::cout << "\t\t\t\tstopped due to time-out..." << '\n' << std::flush;
+        }
         if (l == u) {
-            delete model;
             std::cout << '\n' << "\tFound best solution and proved optimality." << '\n' << std::flush;
             return;
         }
-
-        {
-            Support::Timer t;
-            t.start();
-            std::cout << '\n' << "\tSolving..." << '\n' << std::flush;
-
-            rel(*model, model->cost() >= l);
-            rel(*model, model->cost() < u);
-
-            CommonOptions so(opt);
-            if (opt.time_solve() > 0U)
-                so.stop = Search::Stop::time(opt.time_solve());
-            so.cutoff = Search::Cutoff::geometric(JobShopConfig::restart_scale, JobShopConfig::restart_base);
-            RBS<JobShopSolve, BAB> rbs(model, so);
-            while (JobShopSolve* s = rbs.next()) {
-                s->print(std::cout);
-                std::cout << std::flush;
-                u = s->cost().val();
-                delete s;
-            }
-
-            print(rbs.statistics(), true);
-            std::cout << "\t\t\truntime:    ";
-            Driver::stop(t, std::cout);
-            std::cout << '\n' << std::flush;
-
-            if (rbs.end_reason() != Search::EndReason::Exhausted) {
-                std::cout << "\t\t\t\tstopped due to time-out..." << '\n' << std::flush;
-                std::cout << '\n' << "\tSolution at most ";
-                double a = (static_cast<double>(u - l + 1) / u) * 100.0;
-                std::cout << std::setprecision(2) << a << "% away from optimum." << '\n' << std::flush;
-
-            } else {
-                std::cout << '\n' << "\tFound best solution and proved optimality." << '\n' << std::flush;
-            }
+        rel(*master.root, master.root->var(master.makespan) >= l);
+        rel(*master.root, master.root->var(master.makespan) < u);
+        timer.start();
+        std::cout << '\n' << "\tSolving..." << '\n' << std::flush;
+        Search::Options solve_options = search_options(opt);
+        std::unique_ptr<Search::Stop> solve_stop;
+        if (opt.time_solve() > 0U) {
+            solve_stop.reset(Search::Stop::time(opt.time_solve()));
+            solve_options.stop = solve_stop.get();
+        }
+        solve_options.cutoff = Search::Cutoff::geometric(JobShopConfig::restart_scale, JobShopConfig::restart_base);
+        RBS<ModelSpace, BAB> rbs(master.root.release(), solve_options);
+        while (ModelSpace* raw = rbs.next()) {
+            std::unique_ptr<ModelSpace> solution(raw);
+            u = cost(*solution, master.makespan);
+            print_solution(opt, *solution, master.start, master.makespan);
+        }
+        print(rbs.statistics(), true);
+        std::cout << "\t\t\truntime:    ";
+        Driver::stop(timer, std::cout);
+        std::cout << '\n' << std::flush;
+        if (rbs.end_reason() != Search::EndReason::Exhausted) {
+            std::cout << "\t\t\t\tstopped due to time-out..." << '\n' << '\n' << "\tSolution at most ";
+            const double gap = (static_cast<double>(u - l + 1) / u) * 100.0;
+            std::cout << std::setprecision(2) << gap << "% away from optimum." << '\n' << std::flush;
+        } else {
+            std::cout << '\n' << "\tFound best solution and proved optimality." << '\n' << std::flush;
         }
     }
-}
+
+} // namespace
 
 /** \brief Main-function
  *  \relates JobShop
@@ -868,14 +725,14 @@ int
 main(int argc, char* argv[]) {
     JobShopOptions opt("JobShop");
 
-    opt.branching(JobShopSolve::BRANCH_AFC);
-    opt.branching(JobShopSolve::BRANCH_AFC, "afc");
-    opt.branching(JobShopSolve::BRANCH_ACTION, "action");
-    opt.branching(JobShopSolve::BRANCH_CHB, "chb");
+    opt.branching(BRANCH_AFC);
+    opt.branching(BRANCH_AFC, "afc");
+    opt.branching(BRANCH_ACTION, "action");
+    opt.branching(BRANCH_CHB, "chb");
 
-    opt.propagation(JobShopSolve::PROP_UNARY);
-    opt.propagation(JobShopSolve::PROP_ORDER, "order");
-    opt.propagation(JobShopSolve::PROP_UNARY, "unary");
+    opt.propagation(PROP_UNARY);
+    opt.propagation(PROP_ORDER, "order");
+    opt.propagation(PROP_UNARY, "unary");
 
     opt.instance("ft06");
 
@@ -893,10 +750,10 @@ main(int argc, char* argv[]) {
         std::cerr << e.what() << '\n';
         return 1;
     }
-    solve(opt);
+    solve_model(opt);
     return 0;
 }
 
-#include "examples/job-shop-instances.hpp"
+#include "job-shop-instances.hpp"
 
 // STATISTICS: example-any

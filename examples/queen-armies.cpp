@@ -6,8 +6,7 @@
  *     Mikael Zayenz Lagerkvist, 2006
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,23 +26,153 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
-#include <gecode/set.hh>
+#include <gecode/model/driver.hh>
+
+#include <algorithm>
+#include <memory>
+#include <vector>
 
 using namespace Gecode;
 
-/** \name Constant sets for attacking queens.
- *
- * \relates QueenArmies
- */
-IntSet* a;
+namespace {
+    enum { BRANCH_NAIVE, BRANCH_SPECIFIC };
+
+    class QueenArmiesOptions : public ModelSizeOptions {
+    public:
+        QueenArmiesOptions() : ModelSizeOptions("QueenArmies") {
+            size(6);
+            branching(BRANCH_SPECIFIC);
+            branching(BRANCH_NAIVE, "naive");
+            branching(BRANCH_SPECIFIC, "specific");
+            solutions(0);
+        }
+    };
+
+    int
+    pos(int i, int j, int n) {
+        return i * n + j;
+    }
+
+    std::shared_ptr<const std::vector<IntSet>>
+    attacks(int n) {
+        auto result = std::make_shared<std::vector<IntSet>>(static_cast<std::size_t>(n * n));
+        std::vector<int> attacked(static_cast<std::size_t>(std::max(n * n, 25)));
+        int attacked_count = 0;
+        for (int i = n; i--;)
+            for (int j = n; j--;) {
+                const int direction[][2] = {{0, 1}, {1, 1}, {1, 0}, {0, -1}, {-1, -1}, {-1, 0}, {1, -1}, {-1, 1}};
+                attacked[attacked_count++] = pos(i, j, n);
+                for (int k = 8; k--;)
+                    for (int l = 0; l < n && 0 <= i + l * direction[k][0] && i + l * direction[k][0] < n &&
+                                    0 <= j + l * direction[k][1] && j + l * direction[k][1] < n;
+                         l++)
+                        attacked[attacked_count++] = pos(i + l * direction[k][0], j + l * direction[k][1], n);
+                (*result)[pos(i, j, n)] = IntSet(attacked.data(), attacked_count);
+                attacked_count = 0;
+            }
+        return result;
+    }
+
+    class QueenBranch : public Brancher {
+    private:
+        mutable int start;
+        BoolVarArray white;
+        BoolVarArray black;
+        std::shared_ptr<const std::vector<IntSet>> attack;
+
+        class Choice : public Gecode::Choice {
+        public:
+            int position;
+            bool value;
+            Choice(const Brancher& brancher, int position0, bool value0)
+                : Gecode::Choice(brancher, 2), position(position0), value(value0) {}
+            void
+            archive(Archive& archive) const override {
+                Gecode::Choice::archive(archive);
+                archive << position << value;
+            }
+        };
+
+        QueenBranch(Home home, const BoolVarArgs& white0, const BoolVarArgs& black0,
+                    std::shared_ptr<const std::vector<IntSet>> attack0)
+            : Brancher(home), start(0), white(home, white0), black(home, black0), attack(std::move(attack0)) {
+            home.notice(*this, AP_DISPOSE);
+        }
+        QueenBranch(Space& home, QueenBranch& brancher)
+            : Brancher(home, brancher), start(brancher.start), attack(brancher.attack) {
+            white.update(home, brancher.white);
+            black.update(home, brancher.black);
+        }
+
+    public:
+        bool
+        status(const Space&) const override {
+            for (int i = start; i < white.size(); i++)
+                if (!white[i].assigned()) {
+                    start = i;
+                    return true;
+                }
+            return false;
+        }
+        Gecode::Choice*
+        choice(Space&) override {
+            int maximum = -1, position = -1;
+            for (int i = start; i < white.size(); i++) {
+                if (white[i].assigned())
+                    continue;
+                int size = 0;
+                for (IntSetValues attacked((*attack)[i]); attacked(); ++attacked)
+                    if (!black[attacked.val()].assigned())
+                        size++;
+                if (size > maximum) {
+                    maximum = size;
+                    position = i;
+                }
+            }
+            assert(position != -1);
+            return new Choice(*this, position, true);
+        }
+        Choice*
+        choice(const Space&, Archive& archive) override {
+            int position, value;
+            archive >> position >> value;
+            return new Choice(*this, position, value != 0);
+        }
+        ExecStatus
+        commit(Space& home, const Gecode::Choice& choice0, unsigned int alternative) override {
+            const Choice& choice = down_cast<const Choice&>(choice0);
+            const bool value = alternative == 0 ? choice.value : !choice.value;
+            return me_failed(Int::BoolView(white[choice.position]).eq(home, value)) ? ES_FAILED : ES_OK;
+        }
+        void
+        print(const Space&, const Gecode::Choice& choice0, unsigned int alternative,
+              std::ostream& stream) const override {
+            const Choice& choice = down_cast<const Choice&>(choice0);
+            const bool value = alternative == 0 ? choice.value : !choice.value;
+            stream << "w[" << choice.position << "] = " << value;
+        }
+        Actor*
+        copy(Space& home) override {
+            return new (home) QueenBranch(home, *this);
+        }
+        static void
+        post(Home home, const BoolVarArgs& white, const BoolVarArgs& black,
+             std::shared_ptr<const std::vector<IntSet>> attack) {
+            (void)new (home) QueenBranch(home, white, black, std::move(attack));
+        }
+        size_t
+        dispose(Space& home) override {
+            home.ignore(*this, AP_DISPOSE);
+            this->~QueenBranch();
+            return sizeof(*this);
+        }
+    };
+} // namespace
 
 /**
+ * \file
  * \brief %Example: Peaceable co-existing armies of queens
  *
  * The goal of this problem is to place as many white and black queens
@@ -60,248 +189,73 @@ IntSet* a;
  * optimality.
  *
  * \ingroup Example
- *
  */
-class QueenArmies : public IntMaximizeScript {
-public:
-    const int n;
-    SetVar u,                  ///< Set of un-attacked squares
-        white_positions;       ///< Set of squares occupied by white queens
-    BoolVarArray white_matrix, ///< The placement of the white queens
-        b;                     ///< The placement of the black queens
-    IntVar q;                  ///< The number of white queens placed.
+static Model
+queen_armies(const QueenArmiesOptions& opt) {
+    const int n = opt.size(), count = n * n;
+    const auto attack = attacks(n);
+    Model model;
+    auto unattacked = model.set_aux(IntSet::empty, IntSet(0, count));
+    auto white = model.bool_vars(count);
+    auto black = model.bool_vars(count);
+    auto queens = model.int_var(0, count);
 
-    /// Branching to use for model
-    enum {
-        BRANCH_NAIVE,   ///< Choose variables left to right
-        BRANCH_SPECIFIC ///< Choose variable with problem specific strategy
-    };
-
-    /// Constructor
-    QueenArmies(const SizeOptions& opt)
-        : IntMaximizeScript(opt), n(opt.size()), u(*this, IntSet::empty, IntSet(0, n * n)),
-          white_positions(*this, IntSet::empty, IntSet(0, n * n)), white_matrix(*this, n * n, 0, 1),
-          b(*this, n * n, 0, 1), q(*this, 0, n * n) {
-        // Basic rules of the model
-        for (int i = n * n; i--;) {
-            // w[i] means that no blacks are allowed on A[i]
-            rel(*this, white_matrix[i] == (u || a[i]));
-            // Make sure blacks and whites are disjoint.
-            rel(*this, !white_matrix[i] || !b[i]);
-            // If i in U, then b[i] has a piece.
-            rel(*this, b[i] == (singleton(i) <= u));
-        }
-
-        // Connect optimization variable to number of pieces
-        linear(*this, white_matrix, IRT_EQ, q);
-        linear(*this, b, IRT_GQ, q);
-
-        // Connect cardinality of U to the number of black pieces.
-        IntVar unknowns = expr(*this, cardinality(u));
-        rel(*this, q <= unknowns);
-        linear(*this, b, IRT_EQ, unknowns);
-
-        if (opt.branching() == BRANCH_NAIVE) {
-            branch(*this, white_matrix, BOOL_VAR_NONE(), BOOL_VAL_MAX());
-            branch(*this, b, BOOL_VAR_NONE(), BOOL_VAL_MAX());
-        } else {
-            QueenBranch::post(*this);
-            assign(*this, b, BOOL_ASSIGN_MAX());
-        }
-    }
-    /// Constructor for cloning
-    QueenArmies(QueenArmies& s) : IntMaximizeScript(s), n(s.n) {
-        u.update(*this, s.u);
-        white_positions.update(*this, s.white_positions);
-        white_matrix.update(*this, s.white_matrix);
-        b.update(*this, s.b);
-        q.update(*this, s.q);
-    }
-    /// Return copy during cloning
-    Space*
-    copy() override {
-        return new QueenArmies(*this);
-    }
-    /// Return solution cost
-    IntVar
-    cost() const override {
-        return q;
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << '\t';
-        for (int i = 0; i < n * n; ++i) {
-            if (white_matrix[i].assigned() && white_matrix[i].val())
-                os << "W";
-            else if (b[i].assigned() && b[i].val())
-                os << "B";
-            else if (!white_matrix[i].assigned() && !b[i].assigned())
-                os << " ";
-            else
-                os << ".";
-            if ((i + 1) % n == 0)
-                os << '\n' << (i != (n * n - 1) ? "\t" : "");
-        }
-        os << "Number of white queens: " << q << '\n' << '\n';
+    for (int i = count; i--;) {
+        const BoolRef white_at = white[i];
+        const BoolRef black_at = black[i];
+        const IntSet attacked = (*attack)[i];
+        rel(model, unattacked || attacked, eqv(white_at));
+        clause(model, BOT_OR, {}, {white_at, black_at}, 1);
+        rel(model, Model::SetExpr(IntSet(i, i)) <= unattacked, eqv(black_at));
     }
 
-    /** \brief Custom brancher for Peacable queens
-     *
-     *  Custom brancher that tries to place white queens so that they
-     *  maximise the amount of un-attacked squares that become attacked.
-     *
-     * \relates QueenArmies
-     */
-    class QueenBranch : public Brancher {
-    private:
-        /// Cache of last computed decision
-        mutable int start;
-        /// Choice
-        class Choice : public Gecode::Choice {
-        public:
-            /// Position of variable
-            int pos;
-            /// Value of variable
-            bool val;
-            /** Initialize choice for brancher \a b, position \a pos0,
-             *  and value \a val0.
-             */
-            Choice(const Brancher& b, int pos0, bool val0) : Gecode::Choice(b, 2), pos(pos0), val(val0) {}
-            /// Archive into \a e
-            void
-            archive(Archive& e) const override {
-                Gecode::Choice::archive(e);
-                e << pos << val;
-            }
-        };
+    linear(model, white, IRT_EQ, queens);
+    linear(model, black, IRT_GQ, queens);
+    auto unknowns = expr(model, cardinality(unattacked));
+    rel(model, queens <= unknowns);
+    linear(model, black, IRT_EQ, unknowns);
 
-        /// Construct brancher
-        QueenBranch(Home home) : Brancher(home), start(0) {}
-        /// Constructor for cloning
-        QueenBranch(Space& home, QueenBranch& b) : Brancher(home, b), start(b.start) {}
+    if (opt.branching() == BRANCH_NAIVE) {
+        branch(model, white, BOOL_VAR_NONE(), BOOL_VAL_MAX());
+        branch(model, black, BOOL_VAR_NONE(), BOOL_VAL_MAX());
+    } else {
+        branch(model, "queen-armies specific branch", {{}, Model::BoolExprArgs(white) << black},
+               ModelBrancherCallback([white, black, attack](ModelBrancherContext& context) {
+                   QueenBranch::post(context.home(), context.var(white), context.var(black), attack);
+               }));
+        assign(model, black, BOOL_VAR_NONE(), BOOL_ASSIGN_MAX());
+    }
 
-    public:
-        /// Check status of brancher, return true if alternatives left.
-        bool
-        status(const Space& home) const override {
-            const QueenArmies& q = down_cast<const QueenArmies&>(home);
-            for (int i = start; i < q.n * q.n; ++i)
-                if (!q.white_matrix[i].assigned()) {
-                    start = i;
-                    return true;
-                }
-            // No non-assigned orders left
-            return false;
-        }
-        /// Return choice
-        Gecode::Choice*
-        choice(Space& home) override {
-            const QueenArmies& q = down_cast<const QueenArmies&>(home);
-            int maxsize = -1;
-            int pos = -1;
-
-            for (int i = start; i < q.n * q.n; ++i) {
-                if (q.white_matrix[i].assigned())
-                    continue;
-                IntSetRanges ai(a[i]);
-                SetVarUnknownRanges q_u(q.u);
-                Iter::Ranges::Inter<IntSetRanges, SetVarUnknownRanges> r(ai, q_u);
-                int size = Iter::Ranges::size(r);
-                if (size > maxsize) {
-                    maxsize = size;
-                    pos = i;
-                }
-            }
-
-            assert(pos != -1);
-            return new Choice(*this, pos, true);
-        }
-        /// Return choice
-        Choice*
-        choice(const Space&, Archive& e) override {
-            int pos, val;
-            e >> pos >> val;
-            return new Choice(*this, pos, val);
-        }
-        /** \brief Perform commit for choice \a _c and
-         * alternative \a a.
-         */
-        ExecStatus
-        commit(Space& home, const Gecode::Choice& _c, unsigned int a) override {
-            QueenArmies& q = down_cast<QueenArmies&>(home);
-            const Choice& c = down_cast<const Choice&>(_c);
-            bool val = (a == 0) ? c.val : !c.val;
-            return me_failed(Int::BoolView(q.white_matrix[c.pos]).eq(q, val)) ? ES_FAILED : ES_OK;
-        }
-        /// Print explanation
-        void
-        print(const Space&, const Gecode::Choice& _c, unsigned int a, std::ostream& o) const override {
-            const Choice& c = down_cast<const Choice&>(_c);
-            bool val = (a == 0) ? c.val : !c.val;
-            o << "w[" << c.pos << "] = " << val;
-        }
-        /// Copy brancher during cloning
-        Actor*
-        copy(Space& home) override {
-            return new (home) QueenBranch(home, *this);
-        }
-        /// Post brancher
-        static void
-        post(QueenArmies& home) {
-            (void)new (home) QueenBranch(home);
-        }
-        /// Delete brancher and return its size
-        size_t
-        dispose(Space&) override {
-            return sizeof(*this);
-        }
-    };
-};
-
-/** \brief Position of a piece in a square board. */
-static int
-pos(int i, int j, int n) {
-    return i * n + j;
+    maximize(model, queens);
+    output_callback(model, "queen-armies", {{queens}, Model::BoolExprArgs(white) << black},
+                    [white, black, queens, n](ModelOutputContext& context) {
+                        context.stream() << '\t';
+                        for (int i = 0; i < n * n; i++) {
+                            const BoolVar w = context.var(white[i]);
+                            const BoolVar b = context.var(black[i]);
+                            if (w.assigned() && w.val())
+                                context.stream() << "W";
+                            else if (b.assigned() && b.val())
+                                context.stream() << "B";
+                            else if (!w.assigned() && !b.assigned())
+                                context.stream() << " ";
+                            else
+                                context.stream() << ".";
+                            if ((i + 1) % n == 0)
+                                context.stream() << '\n' << (i != n * n - 1 ? "\t" : "");
+                        }
+                        context.stream() << "Number of white queens: " << context.var(queens) << '\n' << '\n';
+                    });
+    return model;
 }
 
-/** \brief Main-function */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("QueenArmies");
-    opt.size(6);
-    opt.branching(QueenArmies::BRANCH_SPECIFIC);
-    opt.branching(QueenArmies::BRANCH_NAIVE, "naive");
-    opt.branching(QueenArmies::BRANCH_SPECIFIC, "specific");
-    opt.solutions(0);
+    QueenArmiesOptions opt;
     opt.parse(argc, argv);
 
-    // Set up the A-sets
-    // A[i] will contain the values attacked by a queen at position i
-    int n = opt.size();
-    a = new IntSet[n * n];
-    int* p = new int[std::max(n * n, 25)];
-    int pn = 0;
-    for (int i = n; i--;) {
-        for (int j = n; j--;) {
-            int dir[][2] = {{0, 1}, {1, 1}, {1, 0}, {0, -1}, {-1, -1}, {-1, 0}, {1, -1}, {-1, 1}};
-            p[pn++] = pos(i, j, n);
-            for (int k = 8; k--;) {
-                for (int l = 0; l < n && 0 <= (i + l * dir[k][0]) && (i + l * dir[k][0]) < n &&
-                                0 <= (j + l * dir[k][1]) && (j + l * dir[k][1]) < n;
-                     ++l) {
-                    p[pn++] = pos(i + l * dir[k][0], j + l * dir[k][1], n);
-                }
-            }
-
-            a[pos(i, j, n)] = IntSet(p, pn);
-
-            pn = 0;
-        }
-    }
-    delete[] p;
-
-    IntMaximizeScript::run<QueenArmies, BAB, SizeOptions>(opt);
+    Model model = queen_armies(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

@@ -30,101 +30,77 @@
  *
  */
 
-#include <gecode/driver.hh>
-
-#include <gecode/minimodel.hh>
-#include <gecode/float.hh>
-
+#include <gecode/model/driver.hh>
 using namespace Gecode;
 
-/**
- * \brief %Example: Golden spiral
- *
- * The Golden Spiral is a logarithmic spiral whose growth factor
- * is the golden ratio \f$\phi=1,618\f$.
- *
- * It is defined by the polar equation:
- * \f[
- * r = ae^{b\theta}
- * \f]
- * where
- * \f[
- * \operatorname{abs}(b) = \frac{\operatorname{ln}(\phi)}{\frac{\pi}{2}}
- * \f]
- *
- * To get cartesian coordinates, it can be solved for \f$x\f$
- * and \f$y\f$ in terms of \f$r\f$ and \f$\theta\f$.
- * By setting \f$a=1\f$, it yields to the equation:
- *
- * \f[
- * r = e^{0.30649\times\theta}
- * \f]
- * with
- * \f[
- * x=r\operatorname{cos}(\theta), \quad y=r\operatorname{sin}(\theta)
- * \f]
- *
- * The tuple \f$(r,\theta)\f$ is related to the position for
- * \f$x\f$ and \f$y\f$ on the curve.  \f$r\f$ and \f$\theta\f$
- * are positive numbers.
- *
- * To get reasonable interval starting sizes, \f$x\f$ and \f$y\f$
- * are restricted to \f$[-20;20]\f$.
- *
- * \ingroup Example
- */
-class GoldenSpiral : public FloatMaximizeScript {
-protected:
-    /// The numbers
-    FloatVarArray f;
+namespace {
+    /**
+     * \file
+     * \brief %Example: Golden spiral
+     *
+     * The Golden Spiral is a logarithmic spiral whose growth factor
+     * is the golden ratio \f$\phi=1,618\f$.
+     *
+     * It is defined by the polar equation:
+     * \f[
+     * r = ae^{b\theta}
+     * \f]
+     * where
+     * \f[
+     * \operatorname{abs}(b) = \frac{\operatorname{ln}(\phi)}{\frac{\pi}{2}}
+     * \f]
+     *
+     * To get cartesian coordinates, it can be solved for \f$x\f$
+     * and \f$y\f$ in terms of \f$r\f$ and \f$\theta\f$.
+     * By setting \f$a=1\f$, it yields to the equation:
+     *
+     * \f[
+     * r = e^{0.30649\times\theta}
+     * \f]
+     * with
+     * \f[
+     * x=r\operatorname{cos}(\theta), \quad y=r\operatorname{sin}(\theta)
+     * \f]
+     *
+     * The tuple \f$(r,\theta)\f$ is related to the position for
+     * \f$x\f$ and \f$y\f$ on the curve.  \f$r\f$ and \f$\theta\f$
+     * are positive numbers.
+     *
+     * To get reasonable interval starting sizes, \f$x\f$ and \f$y\f$
+     * are restricted to \f$[-20;20]\f$.
+     *
+     * \ingroup Example
+     */
+    Model
+    golden_spiral(const ModelOptions&) {
+        Model model;
+        auto f = model.float_vars(4, -20, 20);
+        FloatRef theta = f[0], x = f[1], y = f[2], r = f[3];
 
-public:
-    /// Actual model
-    GoldenSpiral(const Options& opt) : FloatMaximizeScript(opt), f(*this, 4, -20, 20) {
-        // Post equation
-        FloatVar theta = f[0];
-        FloatVar r = f[3];
-        FloatVar x = f[1];
-        FloatVar y = f[2];
-        rel(*this, theta >= 0);
-        rel(*this, r >= 0);
-        rel(*this, r * cos(theta) == x);
-        rel(*this, r * sin(theta) == y);
-        rel(*this, exp(0.30649 * theta) == r);
+        rel(model, r * cos(theta) == x);
+        rel(model, r * sin(theta) == y);
+        rel(model, exp(0.30649 * theta) == r);
+        rel(model, theta, FRT_GQ, 0.0);
+        rel(model, r, FRT_GQ, 0.0);
+        branch(model, theta, FLOAT_VAL_SPLIT_MIN());
+        maximize(model, theta);
+        ModelDependencies dependencies;
+        dependencies.floats = {x, y};
+        output_callback(model, "golden-spiral", dependencies, [](ModelOutputContext& context) {
+            context.stream() << "XY " << context.float_med(0) << " " << context.float_med(1) << '\n';
+        });
+        return model;
+    }
+} // namespace
 
-        branch(*this, theta, FLOAT_VAL_SPLIT_MIN());
-    }
-    /// Constructor for cloning \a p
-    GoldenSpiral(GoldenSpiral& p) : FloatMaximizeScript(p) {
-        f.update(*this, p.f);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new GoldenSpiral(*this);
-    }
-    /// Cost function
-    FloatVar
-    cost() const override {
-        return f[0];
-    }
-    /// Print solution coordinates
-    void
-    print(std::ostream& os) const override {
-        os << "XY " << f[1].med() << " " << f[2].med() << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates GoldenSpiral
- */
 int
 main(int argc, char* argv[]) {
-    Options opt("GoldenSpiral");
+    ModelOptions opt("GoldenSpiral");
     opt.solutions(0);
     opt.step(0.1);
     opt.parse_strict(argc, argv);
-    FloatMaximizeScript::run<GoldenSpiral, BAB, Options>(opt);
+    Model model = golden_spiral(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
