@@ -509,7 +509,7 @@ namespace Gecode {
    * \brief Value iterator for integer variables
    * \ingroup TaskModelIntVars
    */
-  class IntVarValues : public Iter::Ranges::ToValues<IntVarRanges> {
+  class IntVarValues : public Int::IntVarImpValues {
   public:
     /// \name Constructors and initialization
     //@{

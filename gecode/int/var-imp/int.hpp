@@ -37,188 +37,287 @@
  *
  */
 
+#include <cstring>
+
 namespace Gecode { namespace Int {
 
   /*
-   * Range lists
+   * Inline fixed-width bitset (128 bits = 2 x 64-bit words)
    *
    */
 
-#define GECODE_INT_RL2PI(r) reinterpret_cast<Support::uptrint_t>(r)
-#define GECODE_INT_PI2RL(p) reinterpret_cast<RangeList*>(p)
-
-  forceinline unsigned int
-  range_width(int min, int max) {
-    return static_cast<unsigned int>(max) -
-      static_cast<unsigned int>(min) + 1U;
+  forceinline InlineBits
+  InlineBits::zero(void) {
+    InlineBits r;
+    r.w[0] = 0ULL;
+    r.w[1] = 0ULL;
+    return r;
   }
 
-  forceinline
-  IntVarImp::RangeList::RangeList(void) {}
-
-  forceinline
-  IntVarImp::RangeList::RangeList(int min, int max)
-    : _min(min), _max(max) {}
-
-  forceinline
-  IntVarImp::RangeList::RangeList(int min, int max, RangeList* p, RangeList* n)
-    : _min(min), _max(max) {
-    _next = GECODE_INT_PI2RL(GECODE_INT_RL2PI(p)^GECODE_INT_RL2PI(n));
-  }
-
-  forceinline IntVarImp::RangeList*
-  IntVarImp::RangeList::next(const RangeList* p) const {
-    return GECODE_INT_PI2RL(GECODE_INT_RL2PI(_next)^GECODE_INT_RL2PI(p));
-  }
-  forceinline IntVarImp::RangeList*
-  IntVarImp::RangeList::prev(const RangeList* n) const {
-    return GECODE_INT_PI2RL(GECODE_INT_RL2PI(_next)^GECODE_INT_RL2PI(n));
-  }
-  forceinline void
-  IntVarImp::RangeList::prevnext(RangeList* p, RangeList* n) {
-    _next = GECODE_INT_PI2RL(GECODE_INT_RL2PI(p)^GECODE_INT_RL2PI(n));
-  }
-  forceinline void
-  IntVarImp::RangeList::next(RangeList* o, RangeList* n) {
-    _next = GECODE_INT_PI2RL(GECODE_INT_RL2PI(_next)^
-                             (GECODE_INT_RL2PI(o)^GECODE_INT_RL2PI(n)));
-  }
-  forceinline void
-  IntVarImp::RangeList::prev(RangeList* o, RangeList* n) {
-    _next = GECODE_INT_PI2RL(GECODE_INT_RL2PI(_next)^
-                             (GECODE_INT_RL2PI(o)^GECODE_INT_RL2PI(n)));
-  }
-  forceinline void
-  IntVarImp::RangeList::fix(RangeList* n) {
-    _next = n;
-  }
-
-  forceinline void
-  IntVarImp::RangeList::min(int n) {
-    _min = n;
-  }
-  forceinline void
-  IntVarImp::RangeList::max(int n) {
-    _max = n;
-  }
-
-  forceinline int
-  IntVarImp::RangeList::min(void) const {
-    return _min;
-  }
-  forceinline int
-  IntVarImp::RangeList::max(void) const {
-    return _max;
-  }
-  forceinline unsigned int
-  IntVarImp::RangeList::width(void) const {
-    return range_width(_min,_max);
-  }
-
-
-  forceinline void
-  IntVarImp::RangeList::operator delete(void*) {}
-
-  forceinline void
-  IntVarImp::RangeList::operator delete(void*, Space&) {
-    GECODE_NEVER;
-  }
-  forceinline void
-  IntVarImp::RangeList::operator delete(void*, void*) {
-    GECODE_NEVER;
-  }
-
-  forceinline void*
-  IntVarImp::RangeList::operator new(size_t, Space& home) {
-    return home.fl_alloc<sizeof(RangeList)>();
-  }
-
-  forceinline void*
-  IntVarImp::RangeList::operator new(size_t, void* p) {
-    return p;
-  }
-
-  forceinline void
-  IntVarImp::RangeList::dispose(Space& home, RangeList* p, RangeList* l) {
-    RangeList* c = this;
-    while (c != l) {
-      RangeList* n = c->next(p);
-      c->fix(n);
-      p=c; c=n;
+  forceinline InlineBits
+  InlineBits::interval(unsigned int lo, unsigned int hi) {
+    assert((lo <= hi) && (hi < bits));
+    InlineBits r;
+    if (hi < 64U) {
+      r.w[0] = (~0ULL << lo) & (~0ULL >> (63U - hi));
+      r.w[1] = 0ULL;
+    } else if (lo >= 64U) {
+      r.w[0] = 0ULL;
+      r.w[1] = (~0ULL << (lo - 64U)) & (~0ULL >> (127U - hi));
+    } else {
+      r.w[0] = ~0ULL << lo;
+      r.w[1] = ~0ULL >> (127U - hi);
     }
-    home.fl_dispose<sizeof(RangeList)>(this,l);
+    return r;
+  }
+
+  forceinline bool
+  InlineBits::test(unsigned int o) const {
+    assert(o < bits);
+    return ((w[o >> 6] >> (o & 63U)) & 1ULL) != 0ULL;
   }
 
   forceinline void
-  IntVarImp::RangeList::dispose(Space& home, RangeList* l) {
-    home.fl_dispose<sizeof(RangeList)>(this,l);
+  InlineBits::set(unsigned int o) {
+    assert(o < bits);
+    w[o >> 6] |= 1ULL << (o & 63U);
   }
 
   forceinline void
-  IntVarImp::RangeList::dispose(Space& home) {
-    home.fl_dispose<sizeof(RangeList)>(this,this);
+  InlineBits::clear(unsigned int o) {
+    assert(o < bits);
+    w[o >> 6] &= ~(1ULL << (o & 63U));
   }
 
-#undef GECODE_INT_RL2PI
-#undef GECODE_INT_PI2RL
+  forceinline void
+  InlineBits::set_range(unsigned int lo, unsigned int hi) {
+    InlineBits m = interval(lo, hi);
+    w[0] |= m.w[0];
+    w[1] |= m.w[1];
+  }
+
+  forceinline void
+  InlineBits::clear_below(unsigned int o) {
+    assert(o < bits);
+    if (o < 64U) {
+      w[0] &= ~0ULL << o;
+    } else {
+      w[0] = 0ULL;
+      w[1] &= ~0ULL << (o - 64U);
+    }
+  }
+
+  forceinline void
+  InlineBits::clear_above(unsigned int o) {
+    assert(o < bits);
+    if (o < 64U) {
+      w[0] &= ~0ULL >> (63U - o);
+      w[1] = 0ULL;
+    } else {
+      w[1] &= ~0ULL >> (127U - o);
+    }
+  }
+
+  forceinline bool
+  InlineBits::empty(void) const {
+    return (w[0] | w[1]) == 0ULL;
+  }
+
+  forceinline unsigned int
+  InlineBits::count(void) const {
+    return Support::popcount_64(w[0]) + Support::popcount_64(w[1]);
+  }
+
+  forceinline unsigned int
+  InlineBits::first(void) const {
+    assert(!empty());
+    if (w[0] != 0ULL)
+      return Support::count_trailing_zeros_64_nz(w[0]);
+    return 64U + Support::count_trailing_zeros_64_nz(w[1]);
+  }
+
+  forceinline unsigned int
+  InlineBits::last(void) const {
+    assert(!empty());
+    if (w[1] != 0ULL)
+      return 127U - Support::count_leading_zeros_64_nz(w[1]);
+    return 63U - Support::count_leading_zeros_64_nz(w[0]);
+  }
+
+  forceinline unsigned int
+  InlineBits::next_set(unsigned int o) const {
+    if (o >= bits)
+      return bits;
+    if (o < 64U) {
+      std::uint64_t m = w[0] & (~0ULL << o);
+      if (m != 0ULL)
+        return Support::count_trailing_zeros_64_nz(m);
+      o = 64U;
+    }
+    std::uint64_t m = w[1] & (~0ULL << (o - 64U));
+    return (m != 0ULL) ? (64U + Support::count_trailing_zeros_64_nz(m)) : bits;
+  }
+
+  forceinline unsigned int
+  InlineBits::prev_set(unsigned int o) const {
+    assert(o < bits);
+    if (o >= 64U) {
+      std::uint64_t m = w[1] & (~0ULL >> (127U - o));
+      if (m != 0ULL)
+        return 127U - Support::count_leading_zeros_64_nz(m);
+      o = 63U;
+    }
+    std::uint64_t m = w[0] & (~0ULL >> (63U - o));
+    return (m != 0ULL) ? (63U - Support::count_leading_zeros_64_nz(m)) : bits;
+  }
+
+  forceinline bool
+  InlineBits::operator ==(const InlineBits& b) const {
+    return ((w[0] ^ b.w[0]) | (w[1] ^ b.w[1])) == 0ULL;
+  }
+
+  forceinline InlineBits
+  InlineBits::operator &(const InlineBits& b) const {
+    InlineBits r;
+    r.w[0] = w[0] & b.w[0];
+    r.w[1] = w[1] & b.w[1];
+    return r;
+  }
+
+  forceinline InlineBits
+  InlineBits::and_not(const InlineBits& b) const {
+    InlineBits r;
+    r.w[0] = w[0] & ~b.w[0];
+    r.w[1] = w[1] & ~b.w[1];
+    return r;
+  }
+
 
   /*
-   * Mainitaining range lists for variable domain
+   * RangePair and internal helpers
    *
    */
 
-  forceinline IntVarImp::RangeList*
-  IntVarImp::fst(void) const {
-    return dom.next(nullptr);
+  forceinline
+  IntVarImp::RangePair::RangePair(void) {}
+  forceinline
+  IntVarImp::RangePair::RangePair(int min0, int max0)
+    : min(min0), max(max0) {}
+  forceinline unsigned int
+  IntVarImp::RangePair::width(void) const {
+    return range_width(min, max);
+  }
+
+  forceinline unsigned int
+  IntVarImp::range_width(int min, int max) {
+    assert(min <= max);
+    return offset(max, min) + 1U;
+  }
+
+  forceinline unsigned int
+  IntVarImp::offset(int v, int base) {
+    assert(base <= v);
+    return static_cast<unsigned int>(v) - static_cast<unsigned int>(base);
+  }
+
+  forceinline bool
+  IntVarImp::small(void) const {
+    return offset(_max, _min) < inline_span;
+  }
+
+  forceinline IntVarImp::RangePair*
+  IntVarImp::alloc_pairs(Space& home, unsigned int cap) {
+    assert(cap > 0U);
+#ifdef GECODE_HAS_FAULT_INJECTION
+    Support::FailPoint::check(Support::FailPoint::Phase::IntVarPairBuffer);
+#endif
+    return home.alloc<RangePair>(cap);
   }
 
   forceinline void
-  IntVarImp::fst(IntVarImp::RangeList* f) {
-    dom.prevnext(nullptr,f);
+  IntVarImp::free_pairs(Space& home, RangePair* p, unsigned int cap) {
+    assert(cap > 0U);
+    home.free<RangePair>(p, cap);
   }
 
-  forceinline IntVarImp::RangeList*
-  IntVarImp::lst(void) const {
-    return _lst;
+  forceinline IntVarImp::RangePair*
+  IntVarImp::array_begin(void) const {
+    return _r.first - _lead;
+  }
+
+  forceinline unsigned int
+  IntVarImp::array_cap(void) const {
+    return _lead + _r.cap;
   }
 
   forceinline void
-  IntVarImp::lst(IntVarImp::RangeList* l) {
-    _lst = l;
+  IntVarImp::free_ranges(Space& home) {
+    free_pairs(home, array_begin(), array_cap());
   }
+
+  forceinline void
+  IntVarImp::install_ranges(RangePair* p, unsigned int n, unsigned int cap) {
+    assert(n <= cap);
+    _lead = 0U;
+    _r.first = p;
+    _r.n = n;
+    _r.cap = cap;
+  }
+
+  forceinline void
+  IntVarImp::drop_front(unsigned int k) {
+    assert(k < _r.n);
+    _lead += k;
+    _r.first += k;
+    _r.n -= k;
+    _r.cap -= k;
+  }
+
+  forceinline int
+  IntVarImp::small_base(void) const {
+    return (_holes == 0U) ? _min : _base;
+  }
+
+  forceinline InlineBits
+  IntVarImp::small_domain(void) const {
+    if (_holes == 0U)
+      return InlineBits::interval(0U, offset(_max, _min));
+    return _w;
+  }
+
 
   /*
    * Creation of new variable implementations
    *
    */
 
+  /*
+   * The constructors accept an empty domain: IntVar checks the arguments
+   * after construction and throws VariableEmptyDomain.
+   */
+
   forceinline
   IntVarImp::IntVarImp(Space& home, int min, int max)
-    : IntVarImpBase(home), dom(min,max,nullptr,nullptr), holes(0) {}
+    : IntVarImpBase(home), _min(min), _max(max), _holes(0U) {}
 
   forceinline
   IntVarImp::IntVarImp(Space& home, const IntSet& d)
-    : IntVarImpBase(home), dom(d.min(),d.max()) {
+    : IntVarImpBase(home), _min(d.min()), _max(d.max()), _holes(0U) {
     if (d.ranges() > 1) {
-      int n = d.ranges();
-      assert(n >= 2);
-      RangeList* r = home.alloc<RangeList>(n);
-      fst(r); lst(r+n-1);
-      unsigned int h = range_width(d.min(),d.max());
-      h -= d.width(0);
-      r[0].min(d.min(0)); r[0].max(d.max(0));
-      r[0].prevnext(nullptr,&r[1]);
-      for (int i = 1; i < n-1; i++) {
-        h -= d.width(i);
-        r[i].min(d.min(i)); r[i].max(d.max(i));
-        r[i].prevnext(&r[i-1],&r[i+1]);
+      _holes = width() - d.size();
+      if (small()) {
+        _base = _min;
+        _w = InlineBits::zero();
+        for (IntSetRanges r(d); r(); ++r)
+          _w.set_range(offset(r.min(), _base), offset(r.max(), _base));
+      } else {
+        unsigned int n = static_cast<unsigned int>(d.ranges());
+        RangePair* p = alloc_pairs(home, n);
+        unsigned int i = 0U;
+        for (IntSetRanges r(d); r(); ++r)
+          p[i++] = RangePair(r.min(), r.max());
+        install_ranges(p, n, n);
       }
-      h -= d.width(n-1);
-      r[n-1].min(d.min(n-1)); r[n-1].max(d.max(n-1));
-      r[n-1].prevnext(&r[n-2],nullptr);
-      holes = h;
-    } else {
-      fst(nullptr); holes = 0;
     }
   }
 
@@ -230,97 +329,88 @@ namespace Gecode { namespace Int {
 
   forceinline int
   IntVarImp::min(void) const {
-    return dom.min();
+    return _min;
   }
   forceinline int
   IntVarImp::max(void) const {
-    return dom.max();
+    return _max;
   }
   forceinline int
   IntVarImp::val(void) const {
-    assert(dom.min() == dom.max());
-    return dom.min();
+    assert(assigned());
+    return _min;
+  }
+  forceinline unsigned int
+  IntVarImp::width(void) const {
+    return range_width(_min, _max);
+  }
+  forceinline unsigned int
+  IntVarImp::size(void) const {
+    return width() - _holes;
   }
 
   forceinline bool
   IntVarImp::range(void) const {
-    return fst() == nullptr;
+    return _holes == 0U;
   }
   forceinline bool
   IntVarImp::assigned(void) const {
-    return dom.min() == dom.max();
-  }
-
-
-  forceinline unsigned int
-  IntVarImp::width(void) const {
-    return dom.width();
-  }
-
-  forceinline unsigned int
-  IntVarImp::size(void) const {
-    return dom.width() - holes;
+    return _min == _max;
   }
 
   forceinline unsigned int
   IntVarImp::regret_min(void) const {
-    if (fst() == nullptr) {
-      return (dom.min() == dom.max()) ? 0U : 1U;
-    } else if (dom.min() == fst()->max()) {
-      return static_cast<unsigned int>(fst()->next(nullptr)->min()) -
-        static_cast<unsigned int>(dom.min());
-    } else {
-      return 1U;
+    if (_holes == 0U)
+      return (_min == _max) ? 0U : 1U;
+    if (small()) {
+      unsigned int o = offset(_min, _base);
+      return _w.next_set(o + 1U) - o;
     }
+    if (_r.first[0].min < _r.first[0].max)
+      return 1U;
+    return offset(_r.first[1].min, _r.first[0].min);
   }
   forceinline unsigned int
   IntVarImp::regret_max(void) const {
-    if (fst() == nullptr) {
-      return (dom.min() == dom.max()) ? 0U : 1U;
-    } else if (dom.max() == lst()->min()) {
-      return static_cast<unsigned int>(dom.max()) -
-        static_cast<unsigned int>(lst()->prev(nullptr)->max());
-    } else {
-      return 1U;
+    if (_holes == 0U)
+      return (_min == _max) ? 0U : 1U;
+    if (small()) {
+      unsigned int o = offset(_max, _base);
+      return o - _w.prev_set(o - 1U);
     }
+    const RangePair& last = _r.first[_r.n - 1U];
+    if (last.min < last.max)
+      return 1U;
+    return offset(last.max, _r.first[_r.n - 2U].max);
   }
 
 
-
   /*
-   * Tests
+   * Membership tests
    *
    */
 
   forceinline bool
   IntVarImp::in(int n) const {
-    if ((n < dom.min()) || (n > dom.max()))
+    if ((n < _min) || (n > _max))
       return false;
-    return (fst() == nullptr) || in_full(n);
+    if (_holes == 0U)
+      return true;
+    if (small())
+      return _w.test(offset(n, _base));
+    return in_full(n);
   }
   forceinline bool
   IntVarImp::in(long long int n) const {
-    if ((n < dom.min()) || (n > dom.max()))
+    if ((n < _min) || (n > _max))
       return false;
-    return (fst() == nullptr) || in_full(static_cast<int>(n));
+    if (_holes == 0U)
+      return true;
+    int m = static_cast<int>(n);
+    if (small())
+      return _w.test(offset(m, _base));
+    return in_full(m);
   }
-
-
-  /*
-   * Accessing rangelists for iteration
-   *
-   */
-
-  forceinline const IntVarImp::RangeList*
-  IntVarImp::ranges_fwd(void) const {
-    return (fst() == nullptr) ? &dom : fst();
-  }
-
-  forceinline const IntVarImp::RangeList*
-  IntVarImp::ranges_bwd(void) const {
-    return (fst() == nullptr) ? &dom : lst();
-  }
-
 
 
   /*
@@ -346,15 +436,15 @@ namespace Gecode { namespace Int {
 
 
   /*
-   * Tell operations (to be inlined: performing bounds checks first)
+   * Scalar tell operations (inlined bounds checks)
    *
    */
 
   forceinline ModEvent
   IntVarImp::gq(Space& home, int n) {
-    if (n <= dom.min()) return ME_INT_NONE;
-    if (n > dom.max())  return fail(home);
-    ModEvent me = gq_full(home,n);
+    if (n <= _min) return ME_INT_NONE;
+    if (n > _max)  return fail(home);
+    ModEvent me = gq_full(home, n);
     GECODE_ASSUME((me == ME_INT_FAILED) |
                   (me == ME_INT_VAL) |
                   (me == ME_INT_BND));
@@ -362,9 +452,9 @@ namespace Gecode { namespace Int {
   }
   forceinline ModEvent
   IntVarImp::gq(Space& home, long long int n) {
-    if (n <= dom.min()) return ME_INT_NONE;
-    if (n > dom.max())  return fail(home);
-    ModEvent me = gq_full(home,static_cast<int>(n));
+    if (n <= _min) return ME_INT_NONE;
+    if (n > _max)  return fail(home);
+    ModEvent me = gq_full(home, static_cast<int>(n));
     GECODE_ASSUME((me == ME_INT_FAILED) |
                   (me == ME_INT_VAL) |
                   (me == ME_INT_BND));
@@ -373,9 +463,9 @@ namespace Gecode { namespace Int {
 
   forceinline ModEvent
   IntVarImp::lq(Space& home, int n) {
-    if (n >= dom.max()) return ME_INT_NONE;
-    if (n < dom.min())  return fail(home);
-    ModEvent me = lq_full(home,n);
+    if (n >= _max) return ME_INT_NONE;
+    if (n < _min)  return fail(home);
+    ModEvent me = lq_full(home, n);
     GECODE_ASSUME((me == ME_INT_FAILED) |
                   (me == ME_INT_VAL) |
                   (me == ME_INT_BND));
@@ -383,9 +473,9 @@ namespace Gecode { namespace Int {
   }
   forceinline ModEvent
   IntVarImp::lq(Space& home, long long int n) {
-    if (n >= dom.max()) return ME_INT_NONE;
-    if (n < dom.min())  return fail(home);
-    ModEvent me = lq_full(home,static_cast<int>(n));
+    if (n >= _max) return ME_INT_NONE;
+    if (n < _min)  return fail(home);
+    ModEvent me = lq_full(home, static_cast<int>(n));
     GECODE_ASSUME((me == ME_INT_FAILED) |
                   (me == ME_INT_VAL) |
                   (me == ME_INT_BND));
@@ -394,113 +484,402 @@ namespace Gecode { namespace Int {
 
   forceinline ModEvent
   IntVarImp::eq(Space& home, int n) {
-    if ((n < dom.min()) || (n > dom.max()))
+    if ((n < _min) || (n > _max))
       return fail(home);
-    if ((n == dom.min()) && (n == dom.max()))
+    if ((n == _min) && (n == _max))
       return ME_INT_NONE;
-    ModEvent me = eq_full(home,n);
+    ModEvent me = eq_full(home, n);
     GECODE_ASSUME((me == ME_INT_FAILED) | (me == ME_INT_VAL));
     return me;
   }
   forceinline ModEvent
   IntVarImp::eq(Space& home, long long int m) {
-    if ((m < dom.min()) || (m > dom.max()))
+    if ((m < _min) || (m > _max))
       return fail(home);
     int n = static_cast<int>(m);
-    if ((n == dom.min()) && (n == dom.max()))
+    if ((n == _min) && (n == _max))
       return ME_INT_NONE;
-    ModEvent me = eq_full(home,n);
+    ModEvent me = eq_full(home, n);
     GECODE_ASSUME((me == ME_INT_FAILED) | (me == ME_INT_VAL));
     return me;
   }
 
   forceinline ModEvent
   IntVarImp::nq(Space& home, int n) {
-    if ((n < dom.min()) || (n > dom.max()))
+    if ((n < _min) || (n > _max))
       return ME_INT_NONE;
-    return nq_full(home,n);
+    return nq_full(home, n);
   }
   forceinline ModEvent
   IntVarImp::nq(Space& home, long long int d) {
-    if ((d < dom.min()) || (d > dom.max()))
+    if ((d < _min) || (d > _max))
       return ME_INT_NONE;
-    return nq_full(home,static_cast<int>(d));
+    return nq_full(home, static_cast<int>(d));
   }
 
 
   /*
-   * Forward range iterator for rangelists
+   * Forward range iterator
    *
    */
 
   forceinline
   IntVarImpFwd::IntVarImpFwd(void) {}
   forceinline
-  IntVarImpFwd::IntVarImpFwd(const IntVarImp* x)
-    : p(nullptr), c(x->ranges_fwd()) {}
+  IntVarImpFwd::IntVarImpFwd(const IntVarImp* x) {
+    init(x);
+  }
   forceinline void
   IntVarImpFwd::init(const IntVarImp* x) {
-    p=nullptr; c=x->ranges_fwd();
+    if (x->_holes == 0U) {
+      _min = x->_min;
+      _max = x->_max;
+      _r.left = 0U;
+      _kind = Kind::ranges;
+    } else if (x->small()) {
+      _kind = Kind::bits;
+      int base = x->_base;
+      unsigned int hi = IntVarImp::offset(x->_max, base);
+      if (hi < 64U) {
+        std::uint64_t m = x->_w.w[0];
+        unsigned int lo = IntVarImp::offset(x->_min, base);
+        std::uint64_t t = m + (1ULL << lo);
+        assert(t != 0ULL);
+        _min = x->_min;
+        _max = base + static_cast<int>(63U - Support::count_leading_zeros_64_nz(m & ~t));
+        _base = base;
+        _b.cur = m & t;
+        _b.next = 0ULL;
+        return;
+      }
+      std::uint64_t m = x->_w.w[0];
+      std::uint64_t next = x->_w.w[1];
+      if (GECODE_UNLIKELY(m == 0ULL)) {
+        m = next;
+        next = 0ULL;
+        base += 64;
+      }
+      _base = base;
+      _b.next = next;
+      extract_bits(m, base);
+    } else {
+      const IntVarImp::RangePair* p = x->_r.first;
+      _min = p->min;
+      _max = p->max;
+      _r.p = p + 1;
+      _r.left = x->_r.n - 1U;
+      _kind = Kind::ranges;
+    }
   }
 
   forceinline bool
   IntVarImpFwd::operator ()(void) const {
-    return c != nullptr;
+    return _min <= _max;
   }
+
+  forceinline void
+  IntVarImpFwd::extract_bits(std::uint64_t m, int base) {
+    assert(m != 0ULL);
+    // Adding the lowest set bit carries across the lowest contiguous 1-run:
+    // (m & ~t) isolates that run; (m & t) clears it; t == 0 iff the run
+    // reaches bit 63 and may continue into bit 0 of _b.next.
+    std::uint64_t t = m + (m & (~m + 1ULL));
+    unsigned int lo = Support::count_trailing_zeros_64_nz(m);
+    unsigned int hi = 63U - Support::count_leading_zeros_64_nz(m & ~t);
+    if (GECODE_UNLIKELY(t == 0ULL)) {
+      std::uint64_t next = _b.next;
+      if ((next & 1ULL) != 0ULL) {
+        std::uint64_t inv = ~next;
+        unsigned int ext = (inv != 0ULL) ?
+          Support::count_trailing_zeros_64_nz(inv) : 64U;
+        _min = base + static_cast<int>(lo);
+        _max = base + static_cast<int>(63U + ext);
+        _base = base + 64;
+        _b.cur = (ext < 64U) ? (next & (~0ULL << ext)) : 0ULL;
+        _b.next = 0ULL;
+        return;
+      }
+    }
+    _min = base + static_cast<int>(lo);
+    _max = base + static_cast<int>(hi);
+    _b.cur = m & t;
+  }
+
+  forceinline void
+  IntVarImpFwd::next_bits(void) {
+    std::uint64_t m = _b.cur;
+    int base = _base;
+    if (GECODE_UNLIKELY(m == 0ULL)) {
+      m = _b.next;
+      if (m == 0ULL) {
+        _min = 1;
+        _max = 0;
+        return;
+      }
+      _b.next = 0ULL;
+      base += 64;
+      _base = base;
+    }
+    extract_bits(m, base);
+  }
+
   forceinline void
   IntVarImpFwd::operator ++(void) {
-    const IntVarImp::RangeList* n=c->next(p); p=c; c=n;
+    if (_kind == Kind::bits) {
+      next_bits();
+      return;
+    }
+    if (_r.left == 0U) {
+      _min = 1;
+      _max = 0;
+      return;
+    }
+    _min = _r.p->min;
+    _max = _r.p->max;
+    ++_r.p;
+    --_r.left;
   }
 
   forceinline int
   IntVarImpFwd::min(void) const {
-    return c->min();
+    return _min;
   }
   forceinline int
   IntVarImpFwd::max(void) const {
-    return c->max();
+    return _max;
   }
   forceinline unsigned int
   IntVarImpFwd::width(void) const {
-    return c->width();
+    return IntVarImp::range_width(_min, _max);
   }
 
 
   /*
-   * Backward range iterator for rangelists
+   * Backward range iterator
    *
    */
 
   forceinline
   IntVarImpBwd::IntVarImpBwd(void) {}
   forceinline
-  IntVarImpBwd::IntVarImpBwd(const IntVarImp* x)
-    : n(nullptr), c(x->ranges_bwd()) {}
+  IntVarImpBwd::IntVarImpBwd(const IntVarImp* x) {
+    init(x);
+  }
   forceinline void
   IntVarImpBwd::init(const IntVarImp* x) {
-    n=nullptr; c=x->ranges_bwd();
+    if (x->_holes == 0U) {
+      _min = x->_min;
+      _max = x->_max;
+      _r.left = 0U;
+      _kind = Kind::ranges;
+    } else if (x->small()) {
+      _kind = Kind::bits;
+      int base = x->_base;
+      unsigned int hi = IntVarImp::offset(x->_max, base);
+      if (hi < 64U) {
+        std::uint64_t m = x->_w.w[0];
+        std::uint64_t inv = (~0ULL >> (63U - hi)) & ~m;
+        assert(inv != 0ULL);
+        unsigned int cz = Support::count_leading_zeros_64_nz(inv);
+        _min = base + static_cast<int>(64U - cz);
+        _max = x->_max;
+        _base = base;
+        _b.cur = m & (~0ULL >> cz);
+        _b.next = 0ULL;
+        return;
+      }
+      // The maximum is in the high word, so start there
+      assert(x->_w.w[1] != 0ULL);
+      base += 64;
+      _base = base;
+      _b.next = x->_w.w[0];
+      extract_bits(x->_w.w[1], base);
+    } else {
+      const IntVarImp::RangePair* p = x->_r.first + (x->_r.n - 1U);
+      _min = p->min;
+      _max = p->max;
+      _r.p = p;
+      _r.left = x->_r.n - 1U;
+      _kind = Kind::ranges;
+    }
   }
 
   forceinline bool
   IntVarImpBwd::operator ()(void) const {
-    return c != nullptr;
+    return _min <= _max;
   }
+
+  forceinline void
+  IntVarImpBwd::extract_bits(std::uint64_t m, int base) {
+    assert(m != 0ULL);
+    // Mask off bits above hi and invert m to find the highest 0-bit below hi;
+    // inv == 0 iff the run reaches bit 0 and may continue into bit 63 of _b.next.
+    unsigned int lz = Support::count_leading_zeros_64_nz(m);
+    unsigned int hi = 63U - lz;
+    std::uint64_t inv = (~0ULL >> lz) & ~m;
+    if (inv != 0ULL) {
+      unsigned int cz = Support::count_leading_zeros_64_nz(inv);
+      _min = base + static_cast<int>(64U - cz);
+      _max = base + static_cast<int>(hi);
+      _b.cur = m & (~0ULL >> cz);
+      return;
+    }
+    std::uint64_t next = _b.next;
+    if (GECODE_UNLIKELY((next >> 63) != 0ULL)) {
+      base -= 64;
+      hi += 64U;
+      std::uint64_t inv0 = ~next;
+      unsigned int lo = 0U;
+      std::uint64_t rem = 0ULL;
+      if (inv0 != 0ULL) {
+        unsigned int cz = Support::count_leading_zeros_64_nz(inv0);
+        lo = 64U - cz;
+        rem = next & (~0ULL >> cz);
+      }
+      _min = base + static_cast<int>(lo);
+      _max = base + static_cast<int>(hi);
+      _base = base;
+      _b.cur = rem;
+      _b.next = 0ULL;
+      return;
+    }
+    _min = base;
+    _max = base + static_cast<int>(hi);
+    _b.cur = 0ULL;
+  }
+
+  forceinline void
+  IntVarImpBwd::prev_bits(void) {
+    std::uint64_t m = _b.cur;
+    int base = _base;
+    if (GECODE_UNLIKELY(m == 0ULL)) {
+      m = _b.next;
+      if (m == 0ULL) {
+        _min = 1;
+        _max = 0;
+        return;
+      }
+      _b.next = 0ULL;
+      base -= 64;
+      _base = base;
+    }
+    extract_bits(m, base);
+  }
+
   forceinline void
   IntVarImpBwd::operator ++(void) {
-    const IntVarImp::RangeList* p=c->prev(n); n=c; c=p;
+    if (_kind == Kind::bits) {
+      prev_bits();
+      return;
+    }
+    if (_r.left == 0U) {
+      _min = 1;
+      _max = 0;
+      return;
+    }
+    --_r.p;
+    _min = _r.p->min;
+    _max = _r.p->max;
+    --_r.left;
   }
 
   forceinline int
   IntVarImpBwd::min(void) const {
-    return c->min();
+    return _min;
   }
   forceinline int
   IntVarImpBwd::max(void) const {
-    return c->max();
+    return _max;
   }
   forceinline unsigned int
   IntVarImpBwd::width(void) const {
-    return c->width();
+    return IntVarImp::range_width(_min, _max);
+  }
+
+
+  /*
+   * Forward value iterator
+   *
+   */
+
+  forceinline
+  IntVarImpValues::IntVarImpValues(void) {}
+  forceinline
+  IntVarImpValues::IntVarImpValues(const IntVarImp* x) {
+    init(x);
+  }
+  forceinline void
+  IntVarImpValues::init(const IntVarImp* x) {
+    if (x->_holes == 0U) {
+      _v = x->_min;
+      _limit = x->_max;
+      _r.left = 0U;
+      _kind = Kind::ranges;
+    } else if (x->small()) {
+      // Each member is a range of its own
+      _kind = Kind::bits;
+      if (x->_w.w[0] != 0ULL) {
+        _b.cur = x->_w.w[0];
+        _b.next = x->_w.w[1];
+        _base = x->_base;
+      } else {
+        _b.cur = x->_w.w[1];
+        _b.next = 0ULL;
+        _base = x->_base + 64;
+      }
+      _v = x->_min;
+      _limit = x->_min;
+    } else {
+      const IntVarImp::RangePair* p = x->_r.first;
+      _v = p->min;
+      _limit = p->max;
+      _r.p = p + 1;
+      _r.left = x->_r.n - 1U;
+      _kind = Kind::ranges;
+    }
+  }
+
+  forceinline bool
+  IntVarImpValues::operator ()(void) const {
+    return _v <= _limit;
+  }
+
+  forceinline void
+  IntVarImpValues::operator ++(void) {
+    if (_kind == Kind::bits) {
+      next_bit();
+      return;
+    }
+    ++_v;
+    if ((_v > _limit) && (_r.left != 0U)) {
+      _v = _r.p->min;
+      _limit = _r.p->max;
+      ++_r.p;
+      --_r.left;
+    }
+  }
+
+  forceinline void
+  IntVarImpValues::next_bit(void) {
+    std::uint64_t m = _b.cur & (_b.cur - 1ULL);
+    if (m == 0ULL) {
+      if (_b.next == 0ULL) {
+        // Done: _v passes _limit
+        ++_v;
+        return;
+      }
+      m = _b.next;
+      _b.next = 0ULL;
+      _base += 64;
+    }
+    _b.cur = m;
+    _v = _base + static_cast<int>(Support::count_trailing_zeros_64_nz(m));
+    _limit = _v;
+  }
+
+  forceinline int
+  IntVarImpValues::val(void) const {
+    return _v;
   }
 
 
@@ -508,494 +887,471 @@ namespace Gecode { namespace Int {
    * Iterator-based domain operations
    *
    */
-  template<class I>
-  forceinline ModEvent
-  IntVarImp::narrow_r(Space& home, I& ri, bool depends) {
-    // Is new domain empty?
-    if (!ri())
-      return fail(home);
 
-    int min0 = ri.min();
-    int max0 = ri.max();
-    ++ri;
+  /**
+   * \brief Builds the result ranges of a large iterator tell
+   *
+   * A tell reads the current ranges in order with next() and writes the
+   * result ranges in order with push(). Where the result goes:
+   *  - \b domain: when the iterator does not depend on the variable and the
+   *    domain has at least \a in_place_min ranges, the result overwrites
+   *    the range array from its first slot. A write never passes the read
+   *    position: when one would, the unread ranges move into the free slots
+   *    at the end of the array, or, when there are none, writing continues
+   *    in a new space array while reading continues in the old one.
+   *  - \b stack: otherwise the result goes to a small stack buffer, which
+   *    spills into a space array when it fills.
+   *
+   * commit_edit() installs the result and adopts or frees a space array the
+   * editor allocated. Until then the domain is unchanged, except that in
+   * \b domain mode its ranges already read are overwritten. If allocation
+   * fails during such an edit, the variable is left inconsistent and the
+   * space must be discarded.
+   */
+  class IntVarImp::RangeEditor {
+  public:
+    /// Where the result ranges are written
+    enum class Out : unsigned char {
+      domain, ///< Over the domain's own range array
+      stack,  ///< Into \a stack
+      space   ///< Into an array allocated from the space
+    };
+    /// Capacity of the stack buffer
+    static constexpr unsigned int stack_cap = 64U;
+    /// Fewest ranges for writing in place; a shorter array goes through the
+    /// stack, so that a result with more ranges does not grow it repeatedly
+    static constexpr unsigned int in_place_min = 17U;
+    /// Stack buffer
+    RangePair stack[stack_cap];
+    /// The domain as one range, when it has no range array
+    RangePair single;
+    /// Ranges being read
+    const RangePair* src;
+    /// Index of the next range to read
+    unsigned int read_pos;
+    /// One past the last range to read
+    unsigned int end;
+    /// Array the result is written to
+    RangePair* dst;
+    /// Number of result ranges written
+    unsigned int written;
+    /// Capacity of \a dst
+    unsigned int cap;
+    /// Number of values in the result ranges written
+    unsigned int values;
+    /// Where \a dst is
+    Out out;
+    // Invariant: written <= cap, and in domain mode also
+    // written <= read_pos <= end <= cap
 
-    ModEvent me;
+    /// Prepare to read the domain of \a x; write in place if \a in_place
+    void init_read(IntVarImp& x, bool in_place);
+    /// Prepare to write a new domain for \a x; write in place if \a in_place
+    void init_write(IntVarImp& x, bool in_place);
+    /// Test whether a range is left to read
+    bool more(void) const;
+    /// Read the next range
+    RangePair next(void);
+    /// Write the range [\a lo, \a hi], which follows the previous one
+    void push(Space& home, int lo, int hi);
+    /// Write all ranges left to read
+    void push_rest(Space& home);
+    /// Make room for one more result range
+    GECODE_INT_EXPORT void make_room(Space& home);
+  };
 
-    // Is new domain range?
-    if (!ri()) {
-      // Remove possible rangelist (if it was not a range, the domain
-      // must have been narrowed!)
-      if (fst()) {
-        fst()->dispose(home,nullptr,lst());
-        fst(nullptr); holes = 0;
-      }
-      const int min1 = dom.min(); dom.min(min0);
-      const int max1 = dom.max(); dom.max(max0);
-      if ((min0 == min1) && (max0 == max1))
-        return ME_INT_NONE;
-      me = (min0 == max0) ? ME_INT_VAL : ME_INT_BND;
-      goto notify;
-    }
-
-    if (depends || range()) {
-      // Construct new rangelist
-      RangeList*   f = new (home) RangeList(min0,max0,nullptr,nullptr);
-      RangeList*   l = f;
-      unsigned int s = range_width(min0,max0);
-      do {
-        RangeList* n = new (home) RangeList(ri.min(),ri.max(),l,nullptr);
-        l->next(nullptr,n);
-        l = n;
-        s += ri.width();
-        ++ri;
-      } while (ri());
-      if (fst() != nullptr)
-        fst()->dispose(home,nullptr,lst());
-      fst(f); lst(l);
-
-      // Check for modification
-      if (size() == s)
-        return ME_INT_NONE;
-
-      const int min1 = dom.min(); min0 = f->min(); dom.min(min0);
-      const int max1 = dom.max(); max0 = l->max(); dom.max(max0);
-      holes = width() - s;
-
-      me = ((min0 == min1) && (max0 == max1)) ? ME_INT_DOM : ME_INT_BND;
-      goto notify;
+  forceinline void
+  IntVarImp::RangeEditor::init_read(IntVarImp& x, bool in_place) {
+    written = 0U;
+    values = 0U;
+    if (x._holes == 0U) {
+      single = RangePair(x._min, x._max);
+      src = &single;
+      read_pos = 0U;
+      end = 1U;
+      dst = stack;
+      cap = stack_cap;
+      out = Out::stack;
+    } else if (in_place && (x._r.n >= in_place_min)) {
+      dst = x.array_begin();
+      src = dst;
+      read_pos = x._lead;
+      end = x._lead + x._r.n;
+      cap = x.array_cap();
+      out = Out::domain;
     } else {
-      // Set up two sentinel elements
-      RangeList f, l;
-      // Put all ranges between sentinels
-      f.prevnext(nullptr,fst()); l.prevnext(lst(),nullptr);
-      fst()->prev(nullptr,&f);   lst()->next(nullptr,&l);
+      src = x._r.first;
+      read_pos = 0U;
+      end = x._r.n;
+      dst = stack;
+      cap = stack_cap;
+      out = Out::stack;
+    }
+  }
 
-      // Number of values removed (potential holes)
-      unsigned int h = 0;
-      // The previous range
-      RangeList* p = &f;
-      // The current range
-      RangeList* r = f.next(nullptr);
+  forceinline void
+  IntVarImp::RangeEditor::init_write(IntVarImp& x, bool in_place) {
+    written = 0U;
+    values = 0U;
+    if ((x._holes != 0U) && in_place && (x._r.n >= in_place_min)) {
+      dst = x.array_begin();
+      cap = x.array_cap();
+      out = Out::domain;
+    } else {
+      dst = stack;
+      cap = stack_cap;
+      out = Out::stack;
+    }
+    // Nothing to read: with the read position at the end of the array,
+    // push() makes room exactly when the array is full
+    src = dst;
+    read_pos = cap;
+    end = cap;
+  }
 
-      while (true) {
-        assert((r != &f) && (r != &l));
-        if (r->max() < min0) {
-          // Entire range removed
-          h += r->width();
-          RangeList* n=r->next(p);
-          p->next(r,n); n->prev(r,p);
-          r->dispose(home);
-          r=n;
-          if (r == &l)
-            goto done;
-        } else if ((r->min() == min0) && (r->max() == max0)) {
-          // Range unchanged
-          RangeList* n=r->next(p); p=r; r=n;
-          if (r == &l)
-            goto done;
-          if (!ri())
-            goto done;
-          min0=ri.min(); max0=ri.max(); ++ri;
+  forceinline bool
+  IntVarImp::RangeEditor::more(void) const {
+    return read_pos < end;
+  }
+
+  forceinline IntVarImp::RangePair
+  IntVarImp::RangeEditor::next(void) {
+    assert(more());
+    return src[read_pos++];
+  }
+
+  forceinline void
+  IntVarImp::RangeEditor::push(Space& home, int lo, int hi) {
+    assert(lo <= hi);
+    assert((written == 0U) ||
+           (static_cast<long long int>(dst[written - 1U].max) + 1LL < static_cast<long long int>(lo)));
+    if (GECODE_UNLIKELY(written == ((out == Out::domain) ? read_pos : cap)))
+      make_room(home);
+    dst[written].min = lo;
+    dst[written].max = hi;
+    ++written;
+    values += range_width(lo, hi);
+  }
+
+  forceinline void
+  IntVarImp::RangeEditor::push_rest(Space& home) {
+    if ((out == Out::domain) && (written == read_pos)) {
+      // The unread ranges are already in place
+      for (; read_pos < end; ++read_pos, ++written)
+        values += src[read_pos].width();
+      return;
+    }
+    while (more()) {
+      RangePair p = next();
+      push(home, p.min, p.max);
+    }
+  }
+
+  template<class I>
+  forceinline InlineBits
+  IntVarImp::mask_r(I& i, int base) const {
+    InlineBits m = InlineBits::zero();
+    while (i() && (i.max() < _min))
+      ++i;
+    while (i() && (i.min() <= _max)) {
+      int lo = (i.min() < _min) ? _min : i.min();
+      int hi = (i.max() > _max) ? _max : i.max();
+      m.set_range(offset(lo, base), offset(hi, base));
+      bool done = (i.max() >= _max);
+      ++i;
+      if (done)
+        break;
+    }
+    return m;
+  }
+
+  template<class I>
+  forceinline InlineBits
+  IntVarImp::mask_v(I& i, int base) const {
+    InlineBits m = InlineBits::zero();
+    while (i() && (i.val() < _min))
+      ++i;
+    while (i() && (i.val() <= _max)) {
+      m.set(offset(i.val(), base));
+      ++i;
+    }
+    return m;
+  }
+
+  template<class I>
+  ModEvent
+  IntVarImp::narrow_r_large(Space& home, I& i, bool depends) {
+    if (!i())
+      return fail(home);
+    int lo = i.min();
+    int hi = i.max();
+    ++i;
+    if (!i())
+      return set_bounds(home, lo, hi);
+    RangeEditor e;
+    e.init_write(*this, !depends);
+    e.push(home, lo, hi);
+    do {
+      e.push(home, i.min(), i.max());
+      ++i;
+    } while (i());
+    return commit_edit(home, e);
+  }
+
+  template<class I>
+  ModEvent
+  IntVarImp::inter_r_large(Space& home, I& i, bool depends) {
+    while (i() && (i.max() < _min))
+      ++i;
+    if (!i() || (i.min() > _max))
+      return fail(home);
+    if ((i.min() <= _min) && (i.max() >= _max))
+      return ME_INT_NONE;
+    RangeEditor e;
+    e.init_read(*this, !depends);
+    RangePair s = e.next();
+    for (;;) {
+      if (i.max() < s.min) {
+        ++i;
+        if (!i())
+          break;
+      } else if (s.max < i.min()) {
+        if (!e.more())
+          break;
+        s = e.next();
+      } else {
+        e.push(home, (s.min > i.min()) ? s.min : i.min(),
+               (s.max < i.max()) ? s.max : i.max());
+        if (i.max() <= s.max) {
+          ++i;
+          if (!i())
+            break;
         } else {
-          // Range might have been split into many small ranges
-          assert((r->min() <= min0) && (max0 <= r->max()));
-          h += r->width();
-          int end = r->max();
-          // Copy first range
-          r->min(min0); r->max(max0);
-          assert(h > r->width());
-          h -= r->width();
-          {
-            RangeList* n=r->next(p); p=r; r=n;
-          }
-          while (true) {
-            if (!ri())
-              goto done;
-            min0=ri.min(); max0=ri.max(); ++ri;
-            if (max0 > end)
-              break;
-            unsigned int w = range_width(min0,max0);
-            assert(h > w);
-            h -= w;
-            RangeList* n = new (home) RangeList(min0,max0,p,r);
-            p->next(r,n); r->prev(p,n);
-            p=n;
-          }
-          if (r == &l)
-            goto done;
+          if (!e.more())
+            break;
+          s = e.next();
         }
       }
-    done:
-
-      // Remove remaining ranges
-      while (r != &l) {
-        h += r->width();
-        RangeList* n=r->next(p);
-        p->next(r,n); n->prev(r,p);
-        r->dispose(home);
-        r=n;
-      }
-
-      assert((r == &l) && !ri());
-
-      // New first and last ranges
-      RangeList* fn = f.next(nullptr);
-      RangeList* ln = l.prev(nullptr);
-
-      // All ranges pruned?
-      assert(fn != &l);
-
-      // Only a single range left?
-      assert(fn != ln);
-
-      // The number of removed values
-      holes += h;
-      // Unlink sentinel ranges
-      fn->prev(&f,nullptr); ln->next(&l,nullptr);
-      // How many values where removed at the bounds
-      unsigned int b = (static_cast<unsigned int>(fn->min()) -
-                        static_cast<unsigned int>(dom.min()) +
-                        static_cast<unsigned int>(dom.max()) -
-                        static_cast<unsigned int>(ln->max()));
-      // Set new first and last ranges
-      fst(fn); lst(ln);
-
-      if (b > 0) {
-        assert((dom.min() != fn->min()) || (dom.max() != ln->max()));
-        dom.min(fn->min()); dom.max(ln->max());
-        holes -= b;
-        me = ME_INT_BND; goto notify;
-      }
-
-      if (h > 0) {
-        assert((dom.min() == fn->min()) && (dom.max() == ln->max()));
-        me = ME_INT_DOM; goto notify;
-      }
-      return ME_INT_NONE;
     }
-  notify:
-    IntDelta d;
-    return notify(home,me,d);
+    return commit_edit(home, e);
+  }
+
+  template<class I>
+  ModEvent
+  IntVarImp::minus_r_large(Space& home, I& i, int rmin, int rmax, bool depends) {
+    RangeEditor e;
+    e.init_read(*this, !depends);
+    // The current domain range, without the values removed so far
+    RangePair s = e.next();
+    for (;;) {
+      if (rmax < s.min) {
+        if (!i())
+          break;
+        rmin = i.min();
+        rmax = i.max();
+        ++i;
+      } else if (s.max < rmin) {
+        e.push(home, s.min, s.max);
+        if (!e.more())
+          return commit_edit(home, e);
+        s = e.next();
+      } else {
+        if (s.min < rmin)
+          e.push(home, s.min, rmin - 1);
+        if (rmax < s.max) {
+          s.min = rmax + 1;
+        } else {
+          if (!e.more())
+            return commit_edit(home, e);
+          s = e.next();
+        }
+      }
+    }
+    e.push(home, s.min, s.max);
+    e.push_rest(home);
+    return commit_edit(home, e);
   }
 
   template<class I>
   forceinline ModEvent
-  IntVarImp::inter_r(Space& home, I& i, bool) {
-    IntVarImpFwd j(this);
-    Iter::Ranges::Inter<I,IntVarImpFwd> ij(i,j);
-    return narrow_r(home,ij,true);
+  IntVarImp::narrow_r(Space& home, I& i, bool depends) {
+    if (small()) {
+      int base = small_base();
+      InlineBits cur = small_domain();
+      InlineBits res = mask_r(i, base);
+      assert(res.and_not(cur).empty());
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
+    }
+    return narrow_r_large(home, i, depends);
+  }
+
+  template<class I>
+  forceinline ModEvent
+  IntVarImp::inter_r(Space& home, I& i, bool depends) {
+    if (small()) {
+      int base = small_base();
+      InlineBits cur = small_domain();
+      InlineBits res = cur & mask_r(i, base);
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
+    }
+    return inter_r_large(home, i, depends);
+  }
+
+  forceinline ModEvent
+  IntVarImp::minus_range(Space& home, int rmin, int rmax) {
+    assert((rmin <= _max) && (rmax >= _min));
+    if (rmin <= _min)
+      return (rmax >= _max) ? fail(home) : gq_full(home, rmax + 1);
+    if (rmax >= _max)
+      return lq_full(home, rmin - 1);
+    return minus_interior(home, rmin, rmax);
   }
 
   template<class I>
   forceinline ModEvent
   IntVarImp::minus_r(Space& home, I& i, bool depends) {
-    if (depends) {
-      IntVarImpFwd j(this);
-      Iter::Ranges::Diff<IntVarImpFwd,I> ij(j,i);
-      return narrow_r(home,ij,true);
-    }
-
-    // Skip all ranges that are too small
-    while (i() && (i.max() < dom.min()))
+    while (i() && (i.max() < _min))
       ++i;
-
-    // Is there no range left or all are too large?
-    if (!i() || (i.min() > dom.max()))
+    if (!i() || (i.min() > _max))
       return ME_INT_NONE;
-
-    int i_min = i.min();
-    int i_max = i.max();
+    int rmin = i.min();
+    int rmax = i.max();
     ++i;
-
-    if ((i_min <= dom.min()) && (i_max >= dom.max()))
-      return fail(home);
-
-    if ((i_min > dom.min()) && (i_max >= dom.max()))
-      return lq(home,i_min-1);
-
-    if ((i_min <= dom.min()) && (i_max < dom.max()) &&
-        (!i() || (i.min() > dom.max())))
-      return gq(home,i_max+1);
-
-    // Set up two sentinel elements
-    RangeList f, l;
-    // Put all ranges between sentinels
-    if (range()) {
-      // Create a new rangelist just for simplicity
-      RangeList* n = new (home) RangeList(min(),max(),&f,&l);
-      f.prevnext(nullptr,n); l.prevnext(n,nullptr);
-    } else {
-      // Link the two sentinel elements
-      f.prevnext(nullptr,fst()); l.prevnext(lst(),nullptr);
-      fst()->prev(nullptr,&f);   lst()->next(nullptr,&l);
+    if (!i() || (i.min() > _max))
+      return minus_range(home, rmin, rmax);
+    // Another range follows within the domain, so rmax < _max
+    if (small()) {
+      int base = small_base();
+      InlineBits m = mask_r(i, base);
+      int lo = (rmin < _min) ? _min : rmin;
+      int hi = (rmax > _max) ? _max : rmax;
+      m.set_range(offset(lo, base), offset(hi, base));
+      InlineBits cur = small_domain();
+      InlineBits res = cur.and_not(m);
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
     }
+    return minus_r_large(home, i, rmin, rmax, depends);
+  }
 
-    // Number of values removed (potential holes)
-    unsigned int h = 0;
-    // The previous range
-    RangeList* p = &f;
-    // The current range
-    RangeList* r = f.next(nullptr);
+  /**
+   * \brief Values of a value iterator up to a bound
+   *
+   * Lets Iter::Values::ToRanges stop at the domain maximum instead of
+   * reading a long run of values to its end.
+   */
+  template<class I>
+  class IntVarImp::ValuesUpTo {
+  private:
+    /// The values
+    I& i;
+    /// The bound
+    int last;
+  public:
+    /// Initialize with the values of \a i0 up to \a last0
+    ValuesUpTo(I& i0, int last0);
+    /// Test whether a value is left
+    bool operator ()(void) const;
+    /// Move to the next value
+    void operator ++(void);
+    /// The current value
+    int val(void) const;
+  };
 
-    while (true) {
-      assert((r != &f) && (r != &l));
-      if (i_min > r->max()) {
-        RangeList* n=r->next(p); p=r; r=n;
-        if (r == &l)
-          break;
-      } else if (i_max < r->min()) {
-        if (!i())
-          break;
-        i_min = i.min();
-        i_max = i.max();
-        ++i;
-      } else if ((i_min <= r->min()) && (r->max() <= i_max)) {
-        // r is included in i: remove entire range r
-        h += r->width();
-        RangeList* n=r->next(p);
-        p->next(r,n); n->prev(r,p);
-        r->dispose(home);
-        r=n;
-        if (r == &l)
-          break;
-      } else if ((i_min > r->min()) && (i_max < r->max())) {
-        // i is included in r: create new range before the current one
-        h += range_width(i_min,i_max);
-        RangeList* n = new (home) RangeList(r->min(),i_min-1,p,r);
-        r->min(i_max+1);
-        p->next(r,n); r->prev(p,n);
-        p=n;
-        if (!i())
-          break;
-        i_min = i.min();
-        i_max = i.max();
-        ++i;
-      } else if (i_max < r->max()) {
-        assert(i_min <= r->min());
-        // i ends before r: adjust minimum of r
-        h += range_width(r->min(),i_max);
-        r->min(i_max+1);
-        if (!i())
-          break;
-        i_min = i.min();
-        i_max = i.max();
-        ++i;
-      } else {
-        assert((i_max >= r->max()) && (r->min() < i_min));
-        // r ends before i: adjust maximum of r
-        h += range_width(i_min,r->max());
-        r->max(i_min-1);
-        RangeList* n=r->next(p); p=r; r=n;
-        if (r == &l)
-          break;
-      }
-    }
+  template<class I>
+  forceinline
+  IntVarImp::ValuesUpTo<I>::ValuesUpTo(I& i0, int last0)
+    : i(i0), last(last0) {}
 
-    // New first and last ranges
-    RangeList* fn = f.next(nullptr);
-    RangeList* ln = l.prev(nullptr);
+  template<class I>
+  forceinline bool
+  IntVarImp::ValuesUpTo<I>::operator ()(void) const {
+    return i() && (i.val() <= last);
+  }
 
-    // All ranges pruned?
-    if (fn == &l) {
-      fst(nullptr); lst(nullptr); holes=0;
-      return fail(home);
-    }
+  template<class I>
+  forceinline void
+  IntVarImp::ValuesUpTo<I>::operator ++(void) {
+    ++i;
+  }
 
-    ModEvent me;
-    unsigned int b;
-
-    // Only a single range left?
-    if (fn == ln) {
-      assert(h > 0);
-      dom.min(fn->min()); dom.max(fn->max());
-      fn->dispose(home);
-      fst(nullptr); lst(nullptr);
-      holes = 0;
-      me = assigned() ? ME_INT_VAL : ME_INT_BND;
-      goto notify;
-    }
-
-    // The number of removed values
-    holes += h;
-    // Unlink sentinel ranges
-    fn->prev(&f,nullptr); ln->next(&l,nullptr);
-    // How many values where removed at the bounds
-    b = (static_cast<unsigned int>(fn->min()) -
-         static_cast<unsigned int>(dom.min()) +
-         static_cast<unsigned int>(dom.max()) -
-         static_cast<unsigned int>(ln->max()));
-    // Set new first and last ranges
-    fst(fn); lst(ln);
-
-    if (b > 0) {
-      assert((dom.min() != fn->min()) || (dom.max() != ln->max()));
-      dom.min(fn->min()); dom.max(ln->max());
-      holes -= b;
-      me = ME_INT_BND; goto notify;
-    }
-
-    if (h > 0) {
-      assert((dom.min() == fn->min()) && (dom.max() == ln->max()));
-      me = ME_INT_DOM; goto notify;
-    }
-
-    return ME_INT_NONE;
-  notify:
-    IntDelta d;
-    return notify(home,me,d);
+  template<class I>
+  forceinline int
+  IntVarImp::ValuesUpTo<I>::val(void) const {
+    return i.val();
   }
 
   template<class I>
   forceinline ModEvent
   IntVarImp::narrow_v(Space& home, I& i, bool depends) {
+    if (small()) {
+      int base = small_base();
+      InlineBits cur = small_domain();
+      InlineBits res = mask_v(i, base);
+      assert(res.and_not(cur).empty());
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
+    }
     Iter::Values::ToRanges<I> r(i);
-    return narrow_r(home,r,depends);
+    return narrow_r_large(home, r, depends);
   }
 
   template<class I>
   forceinline ModEvent
   IntVarImp::inter_v(Space& home, I& i, bool depends) {
-    Iter::Values::ToRanges<I> r(i);
-    return inter_r(home,r,depends);
+    if (small()) {
+      int base = small_base();
+      InlineBits cur = small_domain();
+      InlineBits res = cur & mask_v(i, base);
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
+    }
+    ValuesUpTo<I> in_domain(i, _max);
+    Iter::Values::ToRanges<ValuesUpTo<I>> r(in_domain);
+    return inter_r_large(home, r, depends);
   }
 
   template<class I>
   forceinline ModEvent
   IntVarImp::minus_v(Space& home, I& i, bool depends) {
-    if (depends) {
-      Iter::Values::ToRanges<I> r(i);
-      return minus_r(home, r, true);
-    }
-
-    // Skip all values that are too small
-    while (i() && (i.val() < dom.min()))
+    while (i() && (i.val() < _min))
       ++i;
-
-    // Is there no value left or all are too large?
-    if (!i() || (i.val() > dom.max()))
+    if (!i() || (i.val() > _max))
       return ME_INT_NONE;
-
-    int v = i.val();
-    // Skip values that are the same
+    int v0 = i.val();
     do {
       ++i;
-    } while (i() && (i.val() == v));
-
-    // Is there only a single value to be pruned?
-    if (!i() || (i.val() > dom.max()))
-      return nq_full(home,v);
-
-    // Set up two sentinel elements
-    RangeList f, l;
-    // Put all ranges between sentinels
-    if (range()) {
-      // Create a new rangelist just for simplicity
-      RangeList* n = new (home) RangeList(min(),max(),&f,&l);
-      f.prevnext(nullptr,n); l.prevnext(n,nullptr);
-    } else {
-      // Link the two sentinel elements
-      f.prevnext(nullptr,fst()); l.prevnext(lst(),nullptr);
-      fst()->prev(nullptr,&f);   lst()->next(nullptr,&l);
+    } while (i() && (i.val() == v0));
+    if (!i() || (i.val() > _max))
+      return nq_full(home, v0);
+    if (small()) {
+      int base = small_base();
+      InlineBits m = mask_v(i, base);
+      m.set(offset(v0, base));
+      InlineBits cur = small_domain();
+      InlineBits res = cur.and_not(m);
+      if (res == cur)
+        return ME_INT_NONE;
+      return small_tell(home, res, base);
     }
-
-    // Number of values removed (potential holes)
-    unsigned int h = 0;
-    // The previous range
-    RangeList* p = &f;
-    // The current range
-    RangeList* r = f.next(nullptr);
-
-    while (true) {
-      assert((r != &f) && (r != &l));
-      if (v > r->max()) {
-        // Move to next range
-        RangeList* n=r->next(p); p=r; r=n;
-        if (r == &l)
-          break;
-      } else {
-        if ((v == r->min()) && (v == r->max())) {
-          // Remove range
-          h++;
-          RangeList* n=r->next(p);
-          p->next(r,n); n->prev(r,p);
-          r->dispose(home);
-          r=n;
-          if (r == &l)
-            break;
-        } else if (v == r->min()) {
-          h++; r->min(v+1);
-        } else if (v == r->max()) {
-          h++; r->max(v-1);
-          RangeList* n=r->next(p); p=r; r=n;
-          if (r == &l)
-            break;
-        } else if (v > r->min()) {
-          // Create new range before the current one
-          assert(v < r->max());
-          h++;
-          RangeList* n = new (home) RangeList(r->min(),v-1,p,r);
-          r->min(v+1);
-          p->next(r,n); r->prev(p,n);
-          p=n;
-        }
-        if (!i())
-          break;
-        // Move to next value
-        v = i.val(); ++i;
-      }
+    // Extend v0 to a run [v0, v1], scanning no further than the domain
+    int v1 = v0;
+    while (i() && (v1 < _max) && (i.val() <= v1 + 1)) {
+      v1 = i.val();
+      ++i;
     }
-    assert((r == &l) || !i());
-
-    // New first and last ranges
-    RangeList* fn = f.next(nullptr);
-    RangeList* ln = l.prev(nullptr);
-
-    // All ranges pruned?
-    if (fn == &l) {
-      fst(nullptr); lst(nullptr); holes=0;
-      return fail(home);
-    }
-
-    IntDelta d;
-
-    // Only a single range left?
-    if (fn == ln) {
-      assert(h > 0);
-      dom.min(fn->min()); dom.max(fn->max());
-      fn->dispose(home);
-      fst(nullptr); lst(nullptr);
-      holes = 0;
-      if (assigned())
-        return notify(home,ME_INT_VAL,d);
-      else
-        return notify(home,ME_INT_BND,d);
-    }
-
-    // The number of removed values
-    holes += h;
-    // Unlink sentinel ranges
-    fn->prev(&f,nullptr); ln->next(&l,nullptr);
-    // How many values where removed at the bounds
-    unsigned int b = (static_cast<unsigned int>(fn->min()) -
-                      static_cast<unsigned int>(dom.min()) +
-                      static_cast<unsigned int>(dom.max()) -
-                      static_cast<unsigned int>(ln->max()));
-    // Set new first and last ranges
-    fst(fn); lst(ln);
-
-    if (b > 0) {
-      assert((dom.min() != fn->min()) || (dom.max() != ln->max()));
-      dom.min(fn->min()); dom.max(ln->max());
-      holes -= b;
-      return notify(home,ME_INT_BND,d);
-    }
-
-    if (h > 0) {
-      assert((dom.min() == fn->min()) && (dom.max() == ln->max()));
-      return notify(home,ME_INT_DOM,d);
-    }
-
-    return ME_INT_NONE;
+    if (!i() || (v1 == _max) || (i.val() > _max))
+      return minus_range(home, v0, v1);
+    ValuesUpTo<I> in_domain(i, _max);
+    Iter::Values::ToRanges<ValuesUpTo<I>> r(in_domain);
+    return minus_r_large(home, r, v0, v1, depends);
   }
 
 
@@ -1009,7 +1365,6 @@ namespace Gecode { namespace Int {
     return copied() ? static_cast<IntVarImp*>(forward())
       : perform_copy(home);
   }
-
 
   forceinline ModEventDelta
   IntVarImp::med(ModEvent me) {

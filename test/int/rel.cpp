@@ -570,6 +570,101 @@ namespace Test { namespace Int {
        }
      };
 
+     const int sr[4][2] = {
+       {-6,-5},{-2,-1},{1,1},{4,6}
+     };
+     Gecode::IntSet sd(sr,4);
+
+     /// %Test for sparse relation involving integer variable and integer constant
+     class SparseIntInt : public Test {
+     protected:
+       Gecode::IntRelType irt;
+       int c;
+     public:
+       SparseIntInt(Gecode::IntRelType irt0, int n, int c0)
+         : Test("Rel::Int::Sparse::Int::"+str(irt0)+"::"+str(n)+"::"+str(c0),
+                n,sd,n==1),
+           irt(irt0), c(c0) {}
+       virtual bool solution(const Assignment& x) const {
+         if (x.size() == 1)
+           return cmp(x[0],irt,c);
+         else
+           return cmp(x[0],irt,c) && cmp(x[1],irt,c);
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         using namespace Gecode;
+         if (x.size() == 1)
+           rel(home, x[0], irt, c);
+         else
+           rel(home, x, irt, c);
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x,
+                         Gecode::Reify r) {
+         assert(x.size() == 1);
+         Gecode::rel(home, x[0], irt, c, r);
+       }
+     };
+
+     /// %Test for sparse equality relation between integer variables
+     class SparseIntVarXYEq : public Test {
+     public:
+       SparseIntVarXYEq(int n)
+         : Test("Rel::Int::Sparse::Var::XY::"+str(Gecode::IRT_EQ)+
+                "::"+str(Gecode::IPL_DOM)+"::"+str(n),
+                n+1,sd,n==1,Gecode::IPL_DOM) {
+         contest = CTL_DOMAIN;
+       }
+       virtual bool solution(const Assignment& x) const {
+         if (x.size() == 2) {
+           return cmp(x[0],Gecode::IRT_EQ,x[1]);
+         } else {
+           return cmp(x[0],Gecode::IRT_EQ,x[2]) &&
+             cmp(x[1],Gecode::IRT_EQ,x[2]);
+         }
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         using namespace Gecode;
+         if (x.size() == 2) {
+           rel(home, x[0], IRT_EQ, x[1], IPL_DOM);
+         } else {
+           IntVarArgs y(2);
+           y[0]=x[0]; y[1]=x[1];
+           rel(home, y, IRT_EQ, x[2], IPL_DOM);
+         }
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x,
+                         Gecode::Reify r) {
+         assert(x.size() == 2);
+         Gecode::rel(home, x[0], Gecode::IRT_EQ, x[1], r, Gecode::IPL_DOM);
+       }
+     };
+
+     /// %Test for sparse shared equality sequence
+     class SparseIntSharedSeqEq : public Test {
+     public:
+       SparseIntSharedSeqEq(int n)
+         : Test("Rel::Int::Seq::Sparse::Shared::"+str(n)+"::"+
+                str(Gecode::IRT_EQ)+"::"+str(Gecode::IPL_DOM),
+                n,sd,false,Gecode::IPL_DOM) {
+         contest = CTL_DOMAIN;
+       }
+       virtual bool solution(const Assignment& x) const {
+         int n = x.size();
+         for (int i=0; i<2*n-1; i++)
+           if (!cmp(x[i % n],Gecode::IRT_EQ,x[(i+1) % n]))
+             return false;
+         return true;
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         using namespace Gecode;
+         int n = x.size();
+         IntVarArgs y(2*n);
+         for (int i=n; i--; )
+           y[i] = y[n+i] = x[i];
+         rel(home, y, IRT_EQ, IPL_DOM);
+       }
+     };
+
      /// Help class to create and register tests
      class Create {
      public:
@@ -606,6 +701,11 @@ namespace Test { namespace Int {
              (void) new IntInt(irts.irt(),1,c);
              (void) new IntInt(irts.irt(),2,c);
            }
+           if ((irts.irt() == IRT_EQ) || (irts.irt() == IRT_NQ) ||
+               (irts.irt() == IRT_LQ) || (irts.irt() == IRT_GQ)) {
+             for (int c=-7; c<=7; c++)
+               (void) new SparseIntInt(irts.irt(),1,c);
+           }
            for (int c=0; c<=1; c++) {
              (void) new BoolInt(irts.irt(),1,c);
              (void) new BoolInt(irts.irt(),2,c);
@@ -617,6 +717,9 @@ namespace Test { namespace Int {
            (void) new BoolArrayVar(irts.irt());
            (void) new BoolArrayInt(irts.irt());
          }
+         (void) new SparseIntVarXYEq(1);
+         (void) new SparseIntVarXYEq(2);
+         (void) new SparseIntSharedSeqEq(4);
        }
      };
 

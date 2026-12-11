@@ -198,12 +198,39 @@ namespace Test { namespace Int {
        }
      };
 
+     /// %Test for range restriction on an already sparse domain
+     class DomRangeSparse : public Test {
+     public:
+       DomRangeSparse(int n)
+         : Test("Dom::Range::Sparse::"+str(n),n,d,n == 1,
+                Gecode::IPL_DOM) {}
+       virtual bool solution(const Assignment& x) const {
+         for (int i=x.size(); i--; )
+           if ((x[i] < -2) || (x[i] > 2) || (x[i] == 0))
+             return false;
+         return true;
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         if (x.size() == 1)
+           Gecode::dom(home,x[0],-2,2);
+         else
+           Gecode::dom(home,x,-2,2);
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x,
+                         Gecode::Reify r) {
+         assert(x.size() == 1);
+         Gecode::dom(home,x[0],-2,2,r);
+       }
+     };
+
      DomInt di1(1);
      DomInt di3(3);
      DomRange dr1(1);
      DomRange dr3(3);
      DomDom dd1(1);
      DomDom dd3(3);
+     DomRangeSparse drs1(1);
+     DomRangeSparse drs3(3);
      DomRangeEmpty dre;
      //@}
 
