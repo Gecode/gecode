@@ -147,8 +147,8 @@ namespace Test::FlatZinc {
         }
 
         /// Verify that a relative step skips improvements of a few ulps.
-        FlatZincTest float_rel_step("Float::RelStep", few_ulps_model, "x = 1.0;\n----------\n==========\n", true,
-                                    {"-rel-step", "1e-6"});
+        FlatZincTest float_rel_step("Float::RelStep", few_ulps_model,
+                                    "x = 1.0000000000000007;\n----------\n==========\n", true, {"-rel-step", "1e-6"});
         /// Verify that both steps at 0, the default, keep exact optimization.
         FlatZincTest float_step_zero_exact("Float::StepZeroExact", few_ulps_model, "", true, {}, several_solutions);
 

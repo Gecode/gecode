@@ -37,6 +37,8 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <gecode/flatzinc.hh>
 #include <gecode/flatzinc/blackbox.hh>
 #include <gecode/flatzinc/registry.hh>
@@ -49,6 +51,7 @@
 #include <utility>
 #include <vector>
 #include <string>
+#include <string_view>
 #include <sstream>
 #include <limits>
 #include <cmath>
@@ -2803,13 +2806,15 @@ namespace Gecode::FlatZinc {
                     v = vv.max();
                 else
                     v = vv.min();
-                std::ostringstream oss;
-                // oss << std::scientific;
-                oss << std::setprecision(std::numeric_limits<double>::digits10);
-                oss << v;
-                if (!oss.str().contains('.'))
-                    oss << ".0";
-                out << oss.str();
+                // Print the shortest text that reads back as the same double.
+                std::array<char, 32> buf;
+                std::to_chars_result r = std::to_chars(buf.data(), buf.data() + buf.size(), v);
+                assert(r.ec == std::errc());
+                std::string_view s(buf.data(), r.ptr);
+                out << s;
+                // Keep integral values float literals: 2 becomes 2.0, 1e+20 stays.
+                if (s.find_first_of(".en") == std::string_view::npos)
+                    out << ".0";
             } else {
                 out << fv[ai->get_float_var()];
             }
