@@ -80,6 +80,13 @@ namespace Gecode {
         return _store ? _store->bool_domains.size() : 0;
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    std::size_t
+    CompiledModel::set_var_count() const noexcept {
+        return _store && _store->sets ? _store->sets->domains.size() : 0;
+    }
+#endif
+
     std::size_t
     CompiledModel::operation_count() const noexcept {
         return _store ? _store->operations.size() : 0;
@@ -149,7 +156,11 @@ namespace Gecode {
     std::vector<ModelVariableGroup>
     CompiledModel::variable_groups() const {
         std::vector<ModelVariableGroup> result;
-        if (!_store || (!_store->variable_metadata && _store->int_branches.empty() && _store->bool_branches.empty()))
+        if (!_store || (!_store->variable_metadata && _store->int_branches.empty() && _store->bool_branches.empty()
+#ifdef GECODE_HAS_SET_VARS
+                        && (!_store->sets || _store->sets->branches.empty())
+#endif
+                            ))
             return result;
         // Compilation lists the groups before it attaches the descriptor, and
         // its handle map caches them without an owner.
@@ -165,6 +176,11 @@ namespace Gecode {
                                _store->int_branch_variables);
         lister.append_branches("branch-bool-", ModelVariableType::Boolean, _store->bool_branches,
                                _store->bool_branch_variables);
+#ifdef GECODE_HAS_SET_VARS
+        if (_store->sets)
+            lister.append_branches("branch-set-", ModelVariableType::Set, _store->sets->branches,
+                                   _store->sets->branch_variables);
+#endif
         return result;
     }
 

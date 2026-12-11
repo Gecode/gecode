@@ -59,6 +59,9 @@ namespace Gecode {
             offsetof(Record, count) == offsetof(IntBranchRecord, count) &&
             offsetof(Record, value_selection) == offsetof(IntBranchRecord, value_selection);
         static_assert(same_branch_layout<BoolBranchRecord>);
+#ifdef GECODE_HAS_SET_VARS
+        static_assert(same_branch_layout<ModelDetail::SetBranchRecord>);
+#endif
 
         /// Return the field of type \a T at \a offset of the branch record at
         /// \a record, whatever its variable type.
@@ -90,6 +93,13 @@ namespace Gecode {
     ModelBoolBranch::records(const ModelPassContext& context) {
         return pass_records<ModelBranchRecord>(context, PassView::BoolBranch);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    ModelPassRecords<ModelBranchRecord>
+    ModelSetBranch::records(const ModelPassContext& context) {
+        return pass_records<ModelBranchRecord>(context, PassView::SetBranch);
+    }
+#endif
 
     // Packing assignments
 
@@ -141,6 +151,13 @@ namespace Gecode {
     ModelCustomRecord::bool_count() const noexcept {
         return stored<CustomRecord>(_record).bool_count;
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    std::size_t
+    ModelCustomRecord::set_count() const noexcept {
+        return stored<CustomRecord>(_record).set_count;
+    }
+#endif
 
     bool
     ModelBranchObjectRecord::boolean() const noexcept {

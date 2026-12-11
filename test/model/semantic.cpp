@@ -169,6 +169,10 @@ namespace Test::Model::Semantic {
                 variables.bools.push_back(model.bool_var());
             if (is_reified(shape))
                 variables.control = model.bool_var();
+#ifdef GECODE_HAS_SET_VARS
+            for (int i = 0; i < shape.sets.count; i++)
+                variables.sets.push_back(model.set_var(IntSet::empty, IntSet(shape.sets.min, shape.sets.max)));
+#endif
             return variables;
         }
 
@@ -203,6 +207,10 @@ namespace Test::Model::Semantic {
                 resolved.bools << root.var(b);
             if (is_reified(shape))
                 resolved.control = root.var(variables.control);
+#ifdef GECODE_HAS_SET_VARS
+            for (SetRef x : variables.sets)
+                resolved.sets << root.var(x);
+#endif
             return resolved;
         }
 
@@ -219,6 +227,14 @@ namespace Test::Model::Semantic {
                 a.bools.push_back(bool_var.val());
             if (is_reified(shape))
                 a.control = variables.control.val();
+#ifdef GECODE_HAS_SET_VARS
+            for (auto set_var : variables.sets) {
+                std::vector<int> elements;
+                for (SetVarGlbValues i(set_var); i(); ++i)
+                    elements.push_back(i.val());
+                a.sets.push_back(std::move(elements));
+            }
+#endif
             return a;
         }
 
@@ -246,6 +262,14 @@ namespace Test::Model::Semantic {
             }
             return boxes;
         }
+
+#ifdef GECODE_HAS_SET_VARS
+        /// Branch on the shape sets of \a home, whose search enumerates them
+        void
+        branch_on_sets(Space& home, const NativeVariables& variables) {
+            branch(home, variables.sets, SET_VAR_NONE(), SET_VAL_MIN_INC());
+        }
+#endif
 
         /// Restrict the shape floats of \a home to the boxes, or the \a points, starting at \a box
         void
@@ -292,6 +316,9 @@ namespace Test::Model::Semantic {
         std::vector<Assignment>
         model_solutions(const CompiledModel& compiled, const ModelVariables& variables, const Shape& shape) {
             std::unique_ptr<ModelSpace> root = compiled.root(complete_plan(compiled));
+#ifdef GECODE_HAS_SET_VARS
+            branch_on_sets(*root, root_variables(*root, variables, shape));
+#endif
             return box_solutions(
                 *root, [&](const ModelSpace& space) { return root_variables(space, variables, shape); }, shape);
         }
@@ -300,19 +327,32 @@ namespace Test::Model::Semantic {
         class NativeSpace : public Space {
             IntVarArray _ints;
             BoolVarArray _bools;
+#ifdef GECODE_HAS_SET_VARS
+            SetVarArray _sets;
+#endif
             Shape _shape;
 
         public:
             NativeSpace(const Shape& shape, const NativePost& post, const Posting& posting)
                 : _ints(*this, shape.ints, shape.min, shape.max),
-                  _bools(*this, shape.bools + (is_reified(shape) ? 1 : 0), 0, 1), _shape(shape) {
+                  _bools(*this, shape.bools + (is_reified(shape) ? 1 : 0), 0, 1),
+#ifdef GECODE_HAS_SET_VARS
+                  _sets(*this, shape.sets.count, IntSet::empty, shape.sets.min, shape.sets.max),
+#endif
+                  _shape(shape) {
                 post(*this, variables(), posting);
                 branch(*this, _ints, INT_VAR_NONE(), INT_VAL_MIN());
                 branch(*this, _bools, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+#ifdef GECODE_HAS_SET_VARS
+                branch_on_sets(*this, variables());
+#endif
             }
             NativeSpace(NativeSpace& source) : Space(source), _shape(source._shape) {
                 _ints.update(*this, source._ints);
                 _bools.update(*this, source._bools);
+#ifdef GECODE_HAS_SET_VARS
+                _sets.update(*this, source._sets);
+#endif
             }
             Space*
             copy() override {
@@ -326,6 +366,9 @@ namespace Test::Model::Semantic {
                     v.bools << _bools[i];
                 if (is_reified(_shape))
                     v.control = _bools[_shape.bools];
+#ifdef GECODE_HAS_SET_VARS
+                v.sets = SetVarArgs(_sets);
+#endif
                 return v;
             }
         };
@@ -477,6 +520,28 @@ namespace Test::Model::Semantic {
             return values;
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        /**
+         * Append the domain lists of \a s over the shape universe to
+         * \a values: the upper bound, the values outside the lower bound and
+         * the cardinality range. Each list only shrinks as \a s is pruned.
+         */
+        void
+        append_set_domain(SetVar s, const SetShape& shape, std::vector<std::vector<int>>& values) {
+            std::vector<int> upper, outside_lower, cardinalities;
+            for (SetVarLubValues i(s); i(); ++i)
+                upper.push_back(i.val());
+            for (int v = shape.min; v <= shape.max; v++)
+                if (!s.contains(v))
+                    outside_lower.push_back(v);
+            for (unsigned int c = s.card_min(); c <= s.card_max(); c++)
+                cardinalities.push_back(static_cast<int>(c));
+            values.push_back(std::move(upper));
+            values.push_back(std::move(outside_lower));
+            values.push_back(std::move(cardinalities));
+        }
+#endif
+
         /// Apply \a probe to \a variables of \a home, propagate, and read the domains
         RootDomains
         probe_domains(Space& home, const NativeVariables& variables, const Probe& probe, const Shape& shape) {
@@ -486,6 +551,12 @@ namespace Test::Model::Semantic {
                 rel(home, variables.bools[static_cast<int>(i)], IRT_GQ, probe.bools[i].min());
                 rel(home, variables.bools[static_cast<int>(i)], IRT_LQ, probe.bools[i].max());
             }
+#ifdef GECODE_HAS_SET_VARS
+            for (std::size_t i = 0; i < probe.sets.size(); i++) {
+                dom(home, variables.sets[static_cast<int>(i)], SRT_SUP, probe.sets[i].glb);
+                dom(home, variables.sets[static_cast<int>(i)], SRT_SUB, probe.sets[i].lub);
+            }
+#endif
             if (home.status() == SS_FAILED)
                 return {RootStatus::Failed, {}};
             RootDomains domains{RootStatus::Propagated, {}};
@@ -495,6 +566,10 @@ namespace Test::Model::Semantic {
                 domains.values.push_back(values_of(bool_var));
             if (is_reified(shape))
                 domains.values.push_back(values_of(variables.control));
+#ifdef GECODE_HAS_SET_VARS
+            for (auto set_var : variables.sets)
+                append_set_domain(set_var, shape.sets, domains.values);
+#endif
             return domains;
         }
 
@@ -591,6 +666,16 @@ namespace Test::Model::Semantic {
         return args;
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    Gecode::Model::SetExprArgs
+    ModelVariables::set_args(int first, int n) const {
+        Gecode::Model::SetExprArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = sets[static_cast<std::size_t>(first) + i];
+        return args;
+    }
+#endif
+
     Reify
     NativeVariables::reify(ReifyMode mode) const {
         return Reify(control, mode);
@@ -611,6 +696,16 @@ namespace Test::Model::Semantic {
             args[i] = bools[first + i];
         return args;
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    SetVarArgs
+    NativeVariables::set_args(int first, int n) const {
+        SetVarArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = sets[first + i];
+        return args;
+    }
+#endif
 
     std::vector<IntPropLevel>
     all_levels() {

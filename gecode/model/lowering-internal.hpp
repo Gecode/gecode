@@ -77,6 +77,9 @@ namespace Gecode::ModelDetail {
         /// The compiled variables of \a home
         const IntVarArray& ints;
         const BoolVarArray& bools;
+#ifdef GECODE_HAS_SET_VARS
+        const SetVarArray& sets;
+#endif
         /// The FlatZinc-seeded generator shared by random branchings, or null.
         const Rnd* random;
         /// Conflict bins by packing record; lower_packing writes, lower_packing_assign reads
@@ -89,7 +92,12 @@ namespace Gecode::ModelDetail {
         bool has_root_only = false;
         Lowering(ModelSpace& home0, const CompiledStore& store0, const Rnd* random0)
             : home(home0), store(store0), ints(family_variables<IntFamily>(home0)),
-              bools(family_variables<BoolFamily>(home0)), random(random0) {}
+              bools(family_variables<BoolFamily>(home0)),
+#ifdef GECODE_HAS_SET_VARS
+              sets(family_variables<SetFamily>(home0)),
+#endif
+              random(random0) {
+        }
         /// Return \a home posting into root_only.
         Home
         root_only_home() {
@@ -135,6 +143,14 @@ namespace Gecode::ModelDetail {
     void lower_packing(Lowering& lowering, std::uint32_t index);
     void lower_packing_assign(Lowering& lowering, std::uint32_t index);
 
+#ifdef GECODE_HAS_SET_VARS
+    void lower_set(Lowering& lowering, std::uint32_t index);
+    void lower_set_array(Lowering& lowering, std::uint32_t index);
+    void lower_set_channel(Lowering& lowering, std::uint32_t index);
+    void lower_set_branch(Lowering& lowering, std::uint32_t index);
+    /// Post the set ordering \a record, which lower_order dispatches.
+    void lower_set_order(Lowering& lowering, const OrderRecord& record);
+#endif
     //@}
 
     /**
@@ -321,6 +337,42 @@ namespace Gecode::ModelDetail {
             return relation;
         }
     }
+
+#if defined(GECODE_HAS_SET_VARS) || defined(GECODE_HAS_FLOAT_VARS)
+    /// Whether a lexicographic order admits equal sequences.
+    enum class LexOrder { Strict, NonStrict };
+
+    /**
+     * Post \a x before \a y in lexicographic order with relations \a less
+     * and \a equal: some prefix of equal entries precedes a smaller entry,
+     * or a non-strict prefix covers the shorter sequence.
+     */
+    template <class VarArgs, class RelType>
+    void
+    post_lex(Space& home, const VarArgs& x, const VarArgs& y, LexOrder order, RelType less, RelType equal,
+             IntPropLevel ipl) {
+        const int n = std::min(x.size(), y.size());
+        const bool accept = x.size() < y.size() || (x.size() == y.size() && order == LexOrder::NonStrict);
+        if (n == 0 && !accept) {
+            home.fail();
+            return;
+        }
+        BoolVar prefix(home, 1, 1);
+        BoolVarArgs terms(n + (accept ? 1 : 0));
+        for (int i = 0; i < n; i++) {
+            BoolVar is_less(home, 0, 1), is_equal(home, 0, 1), next(home, 0, 1);
+            terms[i] = BoolVar(home, 0, 1);
+            rel(home, x[i], less, y[i], Reify(is_less, RM_EQV));
+            rel(home, prefix, BOT_AND, is_less, terms[i]);
+            rel(home, x[i], equal, y[i], Reify(is_equal, RM_EQV));
+            rel(home, prefix, BOT_AND, is_equal, next);
+            prefix = next;
+        }
+        if (accept)
+            terms[n] = prefix;
+        rel(home, BOT_OR, terms, 1, ipl);
+    }
+#endif
 
 } // namespace Gecode::ModelDetail
 

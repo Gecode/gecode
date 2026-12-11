@@ -162,6 +162,17 @@ namespace Test::Model { namespace {
             };
             const auto integers = model.int_vars(12, 0, 11);
             const auto booleans = model.bool_vars(12);
+#ifdef GECODE_HAS_SET_VARS
+            const auto sets = model.set_vars(12, IntSet::empty, IntSet(0, 3));
+            if (!check(model.matrix(sets, 4, 3), other.matrix(other.set_vars(12, IntSet::empty, IntSet(0, 3)), 4, 3),
+                       model.matrix(sets, 3, 4)))
+                return false;
+            const auto set_auxiliaries = model.set_auxs(12, IntSet::empty, IntSet(0, 3));
+            if (!check(model.matrix(set_auxiliaries, 4, 3),
+                       other.matrix(other.set_auxs(12, IntSet::empty, IntSet(0, 3)), 4, 3),
+                       model.matrix(set_auxiliaries, 3, 4)))
+                return false;
+#endif
             const auto integer_auxiliaries = model.int_auxs(12, 0, 11);
             const auto boolean_auxiliaries = model.bool_auxs(12);
             return check(model.matrix(integers, 4, 3), other.matrix(other.int_vars(12, 0, 11), 4, 3),
@@ -174,6 +185,68 @@ namespace Test::Model { namespace {
                          model.matrix(boolean_auxiliaries, 3, 4));
         }
     } matrix_iterator_lifetime;
+#if defined(GECODE_HAS_SET_VARS) || defined(GECODE_HAS_FLOAT_VARS)
+
+    class MatrixSelections : public Test::Base {
+        /// Return the first solution of a depth-first search of \a model.
+        static std::unique_ptr<ModelSpace>
+        first_solution(const Gecode::Model& model) {
+            const std::unique_ptr<ModelSpace> root = model.compile(ModelCompileLevel::Direct).root();
+            DFS<ModelSpace> search(root.get());
+            return std::unique_ptr<ModelSpace>(search.next());
+        }
+        /// Whether \a model rejects viewing \a variables as a 3x2 matrix.
+        template <class Array>
+        static bool
+        rejects_mismatched_shape(const Gecode::Model& model, Array variables) {
+            try {
+                (void)model.matrix(variables, 3, 2);
+                return false;
+            } catch (const ModelInvalidArgument&) {
+                return true;
+            }
+        }
+#ifdef GECODE_HAS_SET_VARS
+        /// Whether set constraints posted on a row, a column and a slice
+        /// solve to the values they force.
+        static bool
+        posts_set_selections() {
+            Gecode::Model model;
+            const auto sets = model.set_vars(4, IntSet::empty, IntSet(1, 4));
+            const auto grid = model.matrix(sets, 2, 2);
+            const SetRef full = model.set_var(IntSet(1, 4), IntSet(1, 4));
+            rel(model, grid(0, 0) == IntSet(1, 2));
+            rel(model, SOT_UNION, grid.row(0), full);
+            disjoint(model, grid.row(0));
+            rel(model, grid.column(1), SRT_EQ);
+            rel(model, SOT_UNION, grid.slice(0, 2, 1, 2), full);
+            disjoint(model, grid.slice(0, 2, 1, 2));
+            branch(model, grid, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            if (!rejects_mismatched_shape(model, sets))
+                return false;
+            const auto solution = first_solution(model);
+            if (!solution)
+                return false;
+            const std::vector<IntSet> values = solution->values(grid);
+            const std::vector<IntSet> column = solution->values(grid.column(0));
+            return values.size() == 4U && values[0].min() == 1 && values[0].max() == 2 && values[1].min() == 3 &&
+                   values[1].max() == 4 && values[2].min() == 1 && values[2].max() == 2 && values[3].min() == 3 &&
+                   values[3].max() == 4 && values[3].size() == 2U && column.size() == 2U && column[1].max() == 2;
+        }
+#endif
+
+    public:
+        MatrixSelections() : Test::Base("Model::Runtime::Output::MatrixSelections") {}
+        bool
+        run() override {
+#ifdef GECODE_HAS_SET_VARS
+            return check(posts_set_selections(), "set matrix selections");
+#else
+            return true;
+#endif
+        }
+    } matrix_selections;
+#endif
 
     class AuxMatrixSelections : public Test::Base {
     public:
@@ -439,12 +512,22 @@ namespace Test::Model { namespace {
             for (int i = 0; i < 6; i++)
                 rel(model, flags[i], IRT_EQ, i % 2);
             output(model, model.matrix(flags, 3, 2).slice(1, 3, 0, 2), format);
+#ifdef GECODE_HAS_SET_VARS
+            auto sets = model.set_vars(4, IntSet::empty, IntSet(0, 3));
+            for (int i = 0; i < 4; i++)
+                rel(model, sets[i] == IntSet(i, i));
+            output_text(model, "|");
+            output(model, model.matrix(sets, 2, 2).column(1), format);
+#endif
             auto compiled = model.compile();
             auto root = compiled.root();
             if (root->status() != SS_SOLVED)
                 return false;
             std::ostringstream expected, rendered;
             expected << "1,0; 0,1";
+#ifdef GECODE_HAS_SET_VARS
+            expected << '|' << root->var(sets[1]) << "; " << root->var(sets[3]);
+#endif
             compiled.render(rendered, *root);
             return check(rendered.str() == expected.str(), "family matrix output");
         }
@@ -587,6 +670,59 @@ namespace Test::Model { namespace {
             return true;
         }
     } partial_output;
+#ifdef GECODE_HAS_SET_VARS
+
+    class PartialSetOutput : public Test::Base {
+    public:
+        PartialSetOutput() : Test::Base("Model::Runtime::Output::PartialSet") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            SetRef fixed = model.set_var(IntSet(1, 1), IntSet(1, 1), 1, 1);
+            auto values = model.set_vars(2, IntSet::empty, IntSet(1, 2), 0, 2);
+            rel(model, values[0], SRT_EQ, fixed);
+            output(model, fixed);
+            output_text(model, "/");
+            ModelOutputFormat format;
+            format.separator = " <> ";
+            output(model, values, format);
+            ModelDependencies dependencies;
+            dependencies.sets = {values[1]};
+            output_callback(model, "set-domain", dependencies, [fixed, values](ModelOutputContext& context) {
+                try {
+                    (void)context.var(fixed);
+                    throw std::logic_error("undeclared set was accessible");
+                } catch (const ModelInvalidHandle&) {
+                    // Expected
+                }
+                try {
+                    (void)context.set_value(0);
+                    throw std::logic_error("unassigned set value was accessible");
+                } catch (const ModelInvalidState&) {
+                    // Expected
+                }
+                context.stream() << '/' << context.var(values[1]);
+            });
+            auto compiled = model.compile();
+            auto root = compiled.root();
+            if (root->status() == SS_FAILED || !root->var(values[0]).assigned() || root->var(values[1]).assigned())
+                return false;
+            std::ostringstream expected, rendered;
+            expected << root->var(fixed) << '/' << root->var(values[0]) << " <> " << root->var(values[1]) << '/'
+                     << root->var(values[1]);
+            compiled.render(rendered, *root);
+            if (rendered.str() != expected.str())
+                return false;
+            try {
+                (void)root->values({values[1]});
+                return false;
+            } catch (const ModelInvalidState&) {
+                // Expected
+            }
+            return true;
+        }
+    } partial_set_output;
+#endif
 
     class LargeTypedArray : public Test::Base {
     public:

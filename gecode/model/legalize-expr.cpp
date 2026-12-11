@@ -215,6 +215,68 @@ namespace Gecode::ModelDetail {
         }
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /**
+     * Return the relation r for which native rel(x, r, s) states \a relation
+     * between {x} and s, with {x} on the left when \a singleton_left, for
+     * the relations of set expressions. Native rel(x, r, s) states s r {x}
+     * for the lexicographic orders, so they have none.
+     */
+    static std::optional<SetRelType>
+    member_relation(SetRelType relation, bool singleton_left) noexcept {
+        switch (relation) {
+        case SRT_SUB:
+            return singleton_left ? SRT_SUB : SRT_SUP;
+        case SRT_SUP:
+            return singleton_left ? SRT_SUP : SRT_SUB;
+        case SRT_EQ:
+        case SRT_NQ:
+        case SRT_DISJOINT:
+            return relation;
+        default:
+            return std::nullopt;
+        }
+    }
+
+    /// Bounds on the cardinality of a set.
+    struct CardinalityBounds {
+        unsigned int min, max;
+    };
+
+    /**
+     * Return the bounds that the cardinality of a set meets exactly when it
+     * is in \a relation to \a c, or nothing for IRT_NQ and for an empty range.
+     */
+    static std::optional<CardinalityBounds>
+    cardinality_bounds(IntRelType relation, std::int64_t c) noexcept {
+        std::int64_t min = 0, max = Set::Limits::card;
+        switch (relation) {
+        case IRT_EQ:
+            min = max = c;
+            break;
+        case IRT_LQ:
+            max = c;
+            break;
+        case IRT_LT:
+            max = c - 1;
+            break;
+        case IRT_GQ:
+            min = c;
+            break;
+        case IRT_GR:
+            min = c + 1;
+            break;
+        default:
+            return std::nullopt;
+        }
+        min = std::max<std::int64_t>(min, 0);
+        max = std::min<std::int64_t>(max, Set::Limits::card);
+        if (min > max)
+            return std::nullopt;
+        return CardinalityBounds{static_cast<unsigned int>(min), static_cast<unsigned int>(max)};
+    }
+#endif
+
     struct ExpressionLowering {
         Model& model;
         ModelExprPropLevels levels;
@@ -227,6 +289,9 @@ namespace Gecode::ModelDetail {
         NodeUses uses;
         /// The signs in the literal set of the connective being lowered.
         LiteralSigns signs;
+#ifdef GECODE_HAS_SET_VARS
+        PointerMap<SetExpressionNode, SetRef> sets;
+#endif
         /// The recursion depth of the walk over expression nodes.
         unsigned depth = 0;
 
@@ -240,6 +305,9 @@ namespace Gecode::ModelDetail {
             integers = {};
             booleans = {};
             uses = {};
+#ifdef GECODE_HAS_SET_VARS
+            sets = {};
+#endif
         }
 
         /// Map \a node to \a value in \a memo unless it is mapped already.
@@ -258,6 +326,10 @@ namespace Gecode::ModelDetail {
                 return integers.find(static_cast<const IntExpressionNode*>(operand.node())) != nullptr;
             case ExpressionFamily::Boolean:
                 return booleans.find(static_cast<const BoolExpressionNode*>(operand.node())) != nullptr;
+#ifdef GECODE_HAS_SET_VARS
+            case ExpressionFamily::Set:
+                return sets.find(static_cast<const SetExpressionNode*>(operand.node())) != nullptr;
+#endif
             default:
                 GECODE_NEVER;
                 return false;
@@ -274,6 +346,11 @@ namespace Gecode::ModelDetail {
             case ExpressionFamily::Boolean:
                 (void)boolean(operand.boolean());
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case ExpressionFamily::Set:
+                (void)set(operand.set());
+                break;
+#endif
             default:
                 GECODE_NEVER;
             }
@@ -407,6 +484,19 @@ namespace Gecode::ModelDetail {
                 append_ite(condition, yes, no, output);
                 break;
             }
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetCardinality:
+            case Kind::SetMin:
+            case Kind::SetMax: {
+                const SetRef input = set(node->set);
+                const IntRef output = IntIdentity::require(result, "Model::compile");
+                if (node->kind == Kind::SetCardinality)
+                    cardinality(model, input, output);
+                else
+                    post_set_extremum(model, input, output, node->kind == Kind::SetMin);
+                break;
+            }
+#endif
             }
             remember(integers, node, result);
             return result;
@@ -564,6 +654,160 @@ namespace Gecode::ModelDetail {
                 return IntIdentity::from_id(expr(model, lowered, levels).id());
             return IntIdentity::require(lowered, "Model::compile");
         }
+
+#ifdef GECODE_HAS_SET_VARS
+        SetRef
+        set(const Model::SetExpr& value, std::uint64_t desired = 0) {
+            if (!Access::node(value)) {
+                const SetRef identity = SetIdentity::from_id(value.id());
+                if (!desired)
+                    return identity;
+                rel(model, identity, SRT_EQ, SetIdentity::from_id(desired));
+                return SetIdentity::from_id(desired);
+            }
+            const auto* node = Access::node(value).get();
+            if (const SetRef* found = sets.find(node)) {
+                const SetRef known = *found;
+                if (!desired)
+                    return known;
+                rel(model, known, SRT_EQ, SetIdentity::from_id(desired));
+                return SetIdentity::from_id(desired);
+            }
+            lower_deep_operands(ExpressionOperand(value));
+            DepthScope scope(depth);
+            using Kind = SetExpressionNode::Kind;
+            if (node->kind == Kind::Constant) {
+                const SetRef fixed = SetIdentity::from_id(
+                    model.set_aux(node->constant, node->constant, node->constant.size(), node->constant.size()).id());
+                if (!desired) {
+                    remember(sets, node, fixed);
+                    return fixed;
+                }
+                const SetRef target = SetIdentity::from_id(desired);
+                rel(model, fixed, SRT_EQ, target);
+                remember(sets, node, target);
+                return target;
+            }
+            const SetRef result = desired
+                                      ? SetIdentity::from_id(desired)
+                                      : SetIdentity::from_id(model.set_aux(Set::Limits::min, Set::Limits::max).id());
+            switch (node->kind) {
+            case Kind::Constant:
+                GECODE_NEVER;
+                break;
+            case Kind::Singleton:
+                post_set_singleton(model, integer_variable(node->integer), result);
+                break;
+            case Kind::Complement: {
+                const SetRef universe = SetIdentity::from_id(model
+                                                                 .set_aux(IntSet(Set::Limits::min, Set::Limits::max),
+                                                                          IntSet(Set::Limits::min, Set::Limits::max),
+                                                                          Set::Limits::card, Set::Limits::card)
+                                                                 .id());
+                post_set_algebra(model, universe, SOT_MINUS, set(node->left), result);
+                break;
+            }
+            default: {
+                const SetRef left = set(node->left);
+                const SetRef right = set(node->right);
+                const SetOpType operation = node->kind == Kind::Intersection    ? SOT_INTERSECTION
+                                            : node->kind == Kind::Union         ? SOT_UNION
+                                            : node->kind == Kind::DisjointUnion ? SOT_DISJOINT_UNION
+                                                                                : SOT_MINUS;
+                post_set_algebra(model, left, operation, right, result);
+                break;
+            }
+            }
+            remember(sets, node, result);
+            return result;
+        }
+
+        /// Return \a value as a singleton node that is not lowered yet, or null.
+        const SetExpressionNode*
+        unlowered_singleton(const Model::SetExpr& value) {
+            const SetExpressionNode* node = Access::node(value).get();
+            if (node == nullptr || node->kind != SetExpressionNode::Kind::Singleton || sets.find(node) != nullptr)
+                return nullptr;
+            return node;
+        }
+
+        /**
+         * Post \a left \a relation \a right, reified by \a reification when
+         * given, as MiniModel does when a side is a singleton {x}: as a native
+         * relation between x and the other side, with no set for {x}. Return
+         * whether it posted.
+         */
+        bool
+        post_singleton_relation(const Model::SetExpr& left, SetRelType relation, const Model::SetExpr& right,
+                                const Model::Reify* reification) {
+            const SetExpressionNode* singleton = unlowered_singleton(left);
+            const bool singleton_left = singleton != nullptr;
+            if (!singleton_left)
+                singleton = unlowered_singleton(right);
+            if (singleton == nullptr)
+                return false;
+            const std::optional<SetRelType> native = member_relation(relation, singleton_left);
+            if (!native)
+                return false;
+            const IntRef element = integer_variable(singleton->integer);
+            const SetRef other = set(singleton_left ? right : left);
+            if (reification)
+                rel(model, element, *native, other, *reification);
+            else
+                rel(model, element, *native, other);
+            return true;
+        }
+
+        /// Return \a value as a set cardinality node, or null.
+        static const IntExpressionNode*
+        cardinality_node(const Model::IntExpr& value) noexcept {
+            if (!Access::compound(value))
+                return nullptr;
+            const IntExpressionNode* node = Access::spill(value)->node.get();
+            return node->kind == IntExpressionNode::Kind::SetCardinality ? node : nullptr;
+        }
+
+        /// Whether \a value is a constant.
+        static bool
+        is_constant(const Model::IntExpr& value) noexcept {
+            return !Access::compound(value) && Access::size(value) == 0;
+        }
+
+        /**
+         * Post \a left \a relation \a right as MiniModel does when a side is
+         * the cardinality of a set and the other a constant: as bounds on the
+         * cardinality of the set. Return whether it posted. A compound set is
+         * lowered into an auxiliary with these bounds, so that no propagator
+         * enforces them.
+         */
+        bool
+        post_cardinality_bounds(const Model::IntExpr& left, IntRelType relation, const Model::IntExpr& right) {
+            const IntExpressionNode* node = nullptr;
+            std::int64_t c = 0;
+            if (cardinality_node(left) != nullptr && is_constant(right)) {
+                node = cardinality_node(left);
+                c = Access::constant(right);
+            } else if (cardinality_node(right) != nullptr && is_constant(left)) {
+                node = cardinality_node(right);
+                c = Access::constant(left);
+                relation = swap(relation);
+            } else {
+                return false;
+            }
+            const std::optional<CardinalityBounds> bounds = cardinality_bounds(relation, c);
+            if (!bounds)
+                return false;
+            const SetExpressionNode* operand = Access::node(node->set).get();
+            if (operand != nullptr && operand->kind != SetExpressionNode::Kind::Constant &&
+                sets.find(operand) == nullptr) {
+                (void)set(node->set, model.set_aux(Set::Limits::min, Set::Limits::max, bounds->min, bounds->max).id());
+                return true;
+            }
+            cardinality(model, set(node->set),
+                        model.int_aux(static_cast<int>(bounds->min), static_cast<int>(bounds->max)));
+            return true;
+        }
+#endif
 
         /// Post that \a result is the equivalence or nonequivalence \a node.
         void
@@ -853,6 +1097,27 @@ namespace Gecode::ModelDetail {
             const Model::BoolRef result = desired ? ref(desired) : ref(model.bool_aux().id());
             using Kind = BoolExpressionNode::Kind;
             switch (node->kind) {
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetRelation: {
+                const auto& relation = node->as<BoolSetRelationNode>().relation;
+                const Model::Reify reification = eqv(result);
+                if (!post_singleton_relation(Access::left(relation), Access::relation(relation),
+                                             Access::right(relation), &reification))
+                    rel(model, set(Access::left(relation)), Access::relation(relation), set(Access::right(relation)),
+                        reification);
+                break;
+            }
+            case Kind::SetDomain: {
+                const auto& domain = node->as<BoolSetDomainNode>();
+                post_set_domain(model, set(domain.set), domain.relation, domain.domain, result);
+                break;
+            }
+            case Kind::SetMixed: {
+                const auto& mixed = node->as<BoolSetMixedNode>();
+                post_set_mixed(model, set(mixed.set), mixed.relation, integer_variable(mixed.integer), result);
+                break;
+            }
+#endif
             case Kind::IntRelation:
                 int_relation(node->as<BoolIntRelationNode>(), false, result);
                 break;
@@ -917,6 +1182,9 @@ namespace Gecode::ModelDetail {
         switch (kind) {
         case OperationKind::BoolExpression:
         case OperationKind::IntExpression:
+#ifdef GECODE_HAS_SET_VARS
+        case OperationKind::SetExpression:
+#endif
             return true;
         default:
             return false;
@@ -956,6 +1224,11 @@ namespace Gecode::ModelDetail {
             if (record.use == IntExpressionUse::Materialize) {
                 (void)lower.integer(record.left, local_handle(s, ModelVariableType::Integer, record.result));
             } else {
+#ifdef GECODE_HAS_SET_VARS
+                if (record.use == IntExpressionUse::Relation &&
+                    lower.post_cardinality_bounds(record.left, record.relation, record.right))
+                    break;
+#endif
                 const auto [left, right] = lower.relation_sides(record.left, record.right);
                 const Model::IntRelation relation = Access::make<Model::IntRelation>(left, record.relation, right);
                 if (record.use == IntExpressionUse::Relation) {
@@ -966,6 +1239,42 @@ namespace Gecode::ModelDetail {
             }
             break;
         }
+#ifdef GECODE_HAS_SET_VARS
+        case OperationKind::SetExpression: {
+            const auto& record = s.sets->expressions[operation.index];
+            lower.levels = record.levels;
+            count_uses(ExpressionOperand(record.left), lower.uses);
+            count_uses(ExpressionOperand(record.right), lower.uses);
+            if (record.use == SetExpressionUse::Relation && record.relation == SRT_EQ) {
+                if (record.left.id() != 0 && record.right.id() == 0) {
+                    (void)lower.set(record.right, record.left.id());
+                } else {
+                    const SetRef right = lower.set(record.right);
+                    (void)lower.set(record.left, right.id());
+                }
+                break;
+            }
+            if (record.use != SetExpressionUse::Materialize) {
+                const std::optional<Model::Reify> reification = record.use == SetExpressionUse::Reify
+                                                                    ? std::optional(recorded_reification(s, record))
+                                                                    : std::nullopt;
+                if (lower.post_singleton_relation(record.left, record.relation, record.right,
+                                                  reification ? &*reification : nullptr))
+                    break;
+            }
+            const SetRef left = lower.set(record.left, record.use == SetExpressionUse::Materialize
+                                                           ? local_handle(s, ModelVariableType::Set, record.result)
+                                                           : 0);
+            if (record.use != SetExpressionUse::Materialize) {
+                const SetRef right = lower.set(record.right);
+                if (record.use == SetExpressionUse::Relation)
+                    rel(model, left, record.relation, right);
+                else
+                    rel(model, left, record.relation, right, recorded_reification(s, record));
+            }
+            break;
+        }
+#endif
         default:
             GECODE_NEVER;
         }
@@ -1005,6 +1314,10 @@ namespace Gecode::ModelDetail {
             s.core->bool_expressions = Pool<BoolExpressionRecord>();
             s.core->int_expressions = Pool<IntExpressionRecord>();
         }
+#ifdef GECODE_HAS_SET_VARS
+        if (s.sets)
+            s.sets->expressions = Pool<SetExpressionRecord>();
+#endif
     }
 
     /*

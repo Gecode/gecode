@@ -227,6 +227,13 @@ namespace Gecode {
             return objective;
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        void
+        validate_set(const ModelDetail::Store& s, std::uint64_t id, const char* where) {
+            ModelDetail::construction_validate<ModelDetail::SetFamily>(s, id, where);
+        }
+#endif
+
         /// Retain the auxiliary variable \a id of family \a F and return its reference.
         template <class F>
         F::Ref
@@ -263,6 +270,12 @@ namespace Gecode {
         dependency_id(const Model::BoolExpr& expression, const char* location) {
             return ModelDetail::BoolIdentity::extract(expression, location).id();
         }
+#ifdef GECODE_HAS_SET_VARS
+        std::uint64_t
+        dependency_id(const Model::SetExpr& expression, const char* location) {
+            return ModelDetail::SetIdentity::extract(expression, location).id();
+        }
+#endif
 
         /// Throw unless every entry of \a dependencies is a variable of \a s.
         void
@@ -272,6 +285,10 @@ namespace Gecode {
                 validate_int(s, dependency_id(expression, location), location);
             for (const Model::BoolExpr& expression : dependencies.booleans)
                 validate_bool(s, dependency_id(expression, location), location);
+#ifdef GECODE_HAS_SET_VARS
+            for (const Model::SetExpr& expression : dependencies.sets)
+                validate_set(s, dependency_id(expression, location), location);
+#endif
         }
 
         /// Throw unless \a s retains every entry of \a dependencies, which
@@ -288,6 +305,9 @@ namespace Gecode {
             };
             require(s.int_retained, dependencies.integers, "integer");
             require(s.bool_retained, dependencies.booleans, "Boolean");
+#ifdef GECODE_HAS_SET_VARS
+            require(s.set_retained, dependencies.sets, "set");
+#endif
         }
 
         /// Return the number of entries of a dependency family.
@@ -335,12 +355,20 @@ namespace Gecode {
             append_dependencies(edit, custom.int_dependencies, dependencies.integers, location);
         const std::uint32_t bool_first =
             append_dependencies(edit, custom.bool_dependencies, dependencies.booleans, location);
+#ifdef GECODE_HAS_SET_VARS
+        const std::uint32_t set_first = append_dependencies(edit, custom.set_dependencies, dependencies.sets, location);
+#endif
         (void)edit.reserve(custom.callbacks, 1);
         custom.callbacks.push_back(std::move(callback));
         const std::uint32_t record = edit.reserve(custom.records, 1);
         custom.records.push_back({int_first, bool_first,
                                   static_cast<std::uint32_t>(dependency_count(dependencies.integers)),
-                                  static_cast<std::uint32_t>(dependency_count(dependencies.booleans))});
+                                  static_cast<std::uint32_t>(dependency_count(dependencies.booleans))
+#ifdef GECODE_HAS_SET_VARS
+                                      ,
+                                  set_first, static_cast<std::uint32_t>(dependency_count(dependencies.sets))
+#endif
+        });
         (void)edit.append_operation(kind, record);
         edit.commit();
     }
@@ -458,6 +486,12 @@ namespace Gecode {
                     return "BoolRef";
                 else if constexpr (std::is_same_v<Handle, Model::BoolAux>)
                     return "BoolAux";
+#ifdef GECODE_HAS_SET_VARS
+                else if constexpr (std::is_same_v<Handle, Model::SetRef>)
+                    return "SetRef";
+                else if constexpr (std::is_same_v<Handle, Model::SetAux>)
+                    return "SetAux";
+#endif
             }
 
             /// Throw ModelOutOfRange from \a operation of an array or matrix of \a Handle.
@@ -541,6 +575,12 @@ namespace Gecode {
         template class HandleMatrix<Model::IntAux>;
         template class HandleMatrix<Model::BoolRef>;
         template class HandleMatrix<Model::BoolAux>;
+#ifdef GECODE_HAS_SET_VARS
+        template class HandleArray<Model::SetRef>;
+        template class HandleArray<Model::SetAux>;
+        template class HandleMatrix<Model::SetRef>;
+        template class HandleMatrix<Model::SetAux>;
+#endif
 
     } // namespace ModelDetail
 
@@ -678,16 +718,43 @@ namespace Gecode {
     ModelDetail::BoolIntDomainNode::~BoolIntDomainNode() {
         ExpressionRelease::release(integer);
     }
+#ifdef GECODE_HAS_SET_VARS
+    ModelDetail::BoolSetRelationNode::~BoolSetRelationNode() {
+        ExpressionRelease::release(Access::left(relation));
+        ExpressionRelease::release(Access::right(relation));
+    }
+    ModelDetail::BoolSetDomainNode::~BoolSetDomainNode() {
+        ExpressionRelease::release(set);
+    }
+    ModelDetail::BoolSetMixedNode::~BoolSetMixedNode() {
+        ExpressionRelease::release(set);
+        ExpressionRelease::release(integer);
+    }
+#endif
     ModelDetail::IntExpressionNode::~IntExpressionNode() {
         ExpressionRelease::release(inputs);
         ExpressionRelease::release(condition);
+#ifdef GECODE_HAS_SET_VARS
+        ExpressionRelease::release(set);
+#endif
     }
+#ifdef GECODE_HAS_SET_VARS
+    ModelDetail::SetExpressionNode::~SetExpressionNode() {
+        ExpressionRelease::release(left);
+        ExpressionRelease::release(right);
+        ExpressionRelease::release(integer);
+    }
+#endif
 
     Model::BoolExpr::BoolExpr(std::shared_ptr<const ModelDetail::BoolExpressionNode> node)
         : _id(0), _node(std::move(node)) {}
 
     Model::BoolExpr::BoolExpr(const IntRelation& relation)
         : BoolExpr(ModelDetail::BoolExpressionBuilder::relation(relation)) {}
+#ifdef GECODE_HAS_SET_VARS
+    Model::BoolExpr::BoolExpr(const SetRelation& relation)
+        : BoolExpr(ModelDetail::BoolExpressionBuilder::set_relation(relation)) {}
+#endif
 
     Model::BoolExpr
     ModelDetail::BoolExpressionBuilder::negation(Model::BoolExpr value) {
@@ -715,6 +782,40 @@ namespace Gecode {
     ModelDetail::BoolExpressionBuilder::element(Pool<Model::BoolExpr> choices, Model::IntExpr index) {
         return make<BoolElementNode>(std::move(choices), std::move(index));
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::set_relation(const Model::SetRelation& relation) {
+        return make<BoolSetRelationNode>(relation);
+    }
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::set_domain(Model::SetExpr set, SetRelType relation, const IntSet& domain) {
+        return make<BoolSetDomainNode>(std::move(set), relation, domain);
+    }
+    Model::BoolExpr
+    ModelDetail::BoolExpressionBuilder::set_mixed(Model::SetExpr set, IntRelType relation, Model::IntExpr integer) {
+        return make<BoolSetMixedNode>(std::move(set), relation, std::move(integer));
+    }
+
+    Model::BoolExpr
+    dom(Model::SetExpr value, SetRelType relation, const IntSet& domain) {
+        return ModelDetail::BoolExpressionBuilder::set_domain(std::move(value), relation, domain);
+    }
+#define GECODE_MODEL_MIXED(OP, FORWARD, REVERSE)                                                                       \
+    Model::BoolExpr operator OP(Model::SetExpr set, Model::IntExpr integer) {                                          \
+        return ModelDetail::BoolExpressionBuilder::set_mixed(std::move(set), FORWARD, std::move(integer));             \
+    }                                                                                                                  \
+    Model::BoolExpr operator OP(Model::IntExpr integer, Model::SetExpr set) {                                          \
+        return ModelDetail::BoolExpressionBuilder::set_mixed(std::move(set), REVERSE, std::move(integer));             \
+    }
+    GECODE_MODEL_MIXED(==, IRT_EQ, IRT_EQ)
+    GECODE_MODEL_MIXED(!=, IRT_NQ, IRT_NQ)
+    GECODE_MODEL_MIXED(<, IRT_LT, IRT_GR)
+    GECODE_MODEL_MIXED(<=, IRT_LQ, IRT_GQ)
+    GECODE_MODEL_MIXED(>, IRT_GR, IRT_LT)
+    GECODE_MODEL_MIXED(>=, IRT_GQ, IRT_LQ)
+#undef GECODE_MODEL_MIXED
+#endif
 
     Model::IntExpr
     ModelDetail::IntExpressionBuilder::make(IntExpressionNode::Kind kind, Pool<Model::IntExpr> inputs, Pool<int> values,
@@ -753,6 +854,141 @@ namespace Gecode {
             IntExpressionNode::Kind::Sum, std::move(inputs), Pool<int>(), std::move(weights), Model::BoolExpr(), 0);
         return expression;
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    Model::SetExpr::SetExpr(std::shared_ptr<const ModelDetail::SetExpressionNode> node)
+        : _id(0), _node(std::move(node)) {}
+
+    Model::SetExpr::SetExpr(const IntSet& value) : SetExpr(ModelDetail::SetExpressionBuilder::constant(value)) {}
+
+    Model::SetExpr
+    ModelDetail::SetExpressionBuilder::constant(const IntSet& value) {
+        return Access::make<Model::SetExpr>(std::make_shared<const SetExpressionNode>(
+            SetExpressionNode::Kind::Constant, Model::SetExpr(), Model::SetExpr(), Model::IntExpr(), value));
+    }
+    Model::SetExpr
+    ModelDetail::SetExpressionBuilder::singleton(Model::IntExpr value) {
+        return Access::make<Model::SetExpr>(std::make_shared<const SetExpressionNode>(
+            SetExpressionNode::Kind::Singleton, Model::SetExpr(), Model::SetExpr(), std::move(value), IntSet()));
+    }
+    Model::SetExpr
+    ModelDetail::SetExpressionBuilder::unary(SetExpressionNode::Kind kind, Model::SetExpr value) {
+        return Access::make<Model::SetExpr>(std::make_shared<const SetExpressionNode>(
+            kind, std::move(value), Model::SetExpr(), Model::IntExpr(), IntSet()));
+    }
+    Model::SetExpr
+    ModelDetail::SetExpressionBuilder::binary(SetExpressionNode::Kind kind, Model::SetExpr left, Model::SetExpr right) {
+        return Access::make<Model::SetExpr>(std::make_shared<const SetExpressionNode>(
+            kind, std::move(left), std::move(right), Model::IntExpr(), IntSet()));
+    }
+
+    Model::SetExpr
+    singleton(Model::IntExpr value) {
+        return ModelDetail::SetExpressionBuilder::singleton(std::move(value));
+    }
+    Model::SetExpr
+    operator-(Model::SetExpr value) {
+        return ModelDetail::SetExpressionBuilder::unary(ModelDetail::SetExpressionNode::Kind::Complement,
+                                                        std::move(value));
+    }
+#define GECODE_MODEL_SET_BINARY(OP, KIND)                                                                              \
+    Model::SetExpr operator OP(Model::SetExpr left, Model::SetExpr right) {                                            \
+        return ModelDetail::SetExpressionBuilder::binary(ModelDetail::SetExpressionNode::Kind::KIND, std::move(left),  \
+                                                         std::move(right));                                            \
+    }
+    GECODE_MODEL_SET_BINARY(&, Intersection)
+    GECODE_MODEL_SET_BINARY(|, Union)
+    GECODE_MODEL_SET_BINARY(+, DisjointUnion)
+    GECODE_MODEL_SET_BINARY(-, Difference)
+#undef GECODE_MODEL_SET_BINARY
+
+    Model::SetExpr
+    inter(const Model::SetExprArgs& values) {
+        if (values.size() == 0)
+            return Model::SetExpr(IntSet(Set::Limits::min, Set::Limits::max));
+        Model::SetExpr result = values[0];
+        for (int i = 1; i < values.size(); ++i)
+            result = result & values[i];
+        return result;
+    }
+    Model::SetExpr
+    set_union(const Model::SetExprArgs& values) {
+        if (values.size() == 0)
+            return Model::SetExpr(IntSet::empty);
+        Model::SetExpr result = values[0];
+        for (int i = 1; i < values.size(); ++i)
+            result = result | values[i];
+        return result;
+    }
+    Model::SetExpr
+    set_disjoint_union(const Model::SetExprArgs& values) {
+        if (values.size() == 0)
+            return Model::SetExpr(IntSet::empty);
+        Model::SetExpr result = values[0];
+        for (int i = 1; i < values.size(); ++i)
+            result = result + values[i];
+        return result;
+    }
+
+    Model::IntExpr
+    ModelDetail::IntExpressionBuilder::set_result(IntExpressionNode::Kind kind, Model::SetExpr value) {
+        Model::IntExpr expression;
+        Access::spill(expression) = std::make_shared<IntExpressionStorage>();
+        auto node = std::make_shared<IntExpressionNode>(kind, Pool<Model::IntExpr>(), Pool<int>(), Pool<int>(),
+                                                        Model::BoolExpr(), 0);
+        node->set = std::move(value);
+        Access::spill(expression)->node = std::move(node);
+        return expression;
+    }
+    Model::IntExpr
+    cardinality(Model::SetExpr value) {
+        return ModelDetail::IntExpressionBuilder::set_result(ModelDetail::IntExpressionNode::Kind::SetCardinality,
+                                                             std::move(value));
+    }
+    Model::IntExpr
+    min(Model::SetExpr value) {
+        return ModelDetail::IntExpressionBuilder::set_result(ModelDetail::IntExpressionNode::Kind::SetMin,
+                                                             std::move(value));
+    }
+    Model::IntExpr
+    max(Model::SetExpr value) {
+        return ModelDetail::IntExpressionBuilder::set_result(ModelDetail::IntExpressionNode::Kind::SetMax,
+                                                             std::move(value));
+    }
+
+    Model::SetRelation
+    operator==(Model::SetExpr left, Model::SetExpr right) {
+        return {std::move(left), SRT_EQ, std::move(right)};
+    }
+    Model::SetRelation
+    operator!=(Model::SetExpr left, Model::SetExpr right) {
+        return {std::move(left), SRT_NQ, std::move(right)};
+    }
+    Model::SetRelation
+    operator||(Model::SetExpr left, Model::SetExpr right) {
+        return {std::move(left), SRT_DISJOINT, std::move(right)};
+    }
+    Model::SetComparison
+    operator<=(Model::SetExpr left, Model::SetExpr right) {
+        return {std::move(left), SRT_SUB, std::move(right)};
+    }
+    Model::SetComparison
+    operator>=(Model::SetExpr left, Model::SetExpr right) {
+        return {std::move(left), SRT_SUP, std::move(right)};
+    }
+    Model::SetComparison::
+    operator Model::BoolExpr() const {
+        return BoolExpr(_relation);
+    }
+    Model::BoolExpr
+    operator<=(Model::SetComparison first, Model::SetExpr last) {
+        return Model::BoolExpr(Access::relation(first)) && Model::BoolExpr(Access::right(first) <= std::move(last));
+    }
+    Model::BoolExpr
+    operator>=(Model::SetComparison first, Model::SetExpr last) {
+        return Model::BoolExpr(Access::relation(first)) && Model::BoolExpr(Access::right(first) >= std::move(last));
+    }
+#endif
 
     Model::BoolExpr
     operator!(Model::BoolExpr value) {
@@ -1276,6 +1512,9 @@ namespace Gecode {
             };
             select(variables.integers, ModelVariableType::Integer);
             select(variables.booleans, ModelVariableType::Boolean);
+#ifdef GECODE_HAS_SET_VARS
+            select(variables.sets, ModelVariableType::Set);
+#endif
             if (families > 1)
                 throw ModelInvalidArgument(std::string(location) + ": group mixes variable families");
             return type;
@@ -1317,6 +1556,11 @@ namespace Gecode {
         case ModelVariableType::Boolean:
             indexes = group_indexes(variables.booleans, location);
             break;
+#ifdef GECODE_HAS_SET_VARS
+        case ModelVariableType::Set:
+            indexes = group_indexes(variables.sets, location);
+            break;
+#endif
         default:
             GECODE_NEVER;
         }
@@ -1327,6 +1571,95 @@ namespace Gecode {
         edit.commit();
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    Model::SetRefMatrix
+    Model::matrix(SetRefArray variables, std::size_t columns, std::size_t rows) const {
+        return matrix_view<SetRefMatrix>(_store, ModelVariableType::Set, variables, columns, rows);
+    }
+
+    Model::SetAuxMatrix
+    Model::matrix(SetAuxArray variables, std::size_t columns, std::size_t rows) const {
+        return matrix_view<SetAuxMatrix>(_store, ModelVariableType::Set, variables, columns, rows);
+    }
+
+    Model::SetRef
+    Model::set_var(int min, int max, unsigned int cmin, unsigned int cmax) {
+        return set_var(IntSet(), IntSet(min, max), cmin, cmax);
+    }
+    Model::SetRef
+    Model::set_var(const IntSet& glb, const IntSet& lub, unsigned int cmin, unsigned int cmax) {
+        return set_vars(1, glb, lub, cmin, cmax)[0];
+    }
+    Model::SetRefArray
+    Model::set_vars(std::size_t n, const IntSet& glb, const IntSet& lub, unsigned int cmin, unsigned int cmax) {
+        return set_vars_impl(n, glb, lub, cmin, cmax, true, "Model::set_vars");
+    }
+    Model::SetAux
+    Model::set_aux(int min, int max, unsigned int cmin, unsigned int cmax) {
+        return set_aux(IntSet(), IntSet(min, max), cmin, cmax);
+    }
+    Model::SetAux
+    Model::set_aux(const IntSet& glb, const IntSet& lub, unsigned int cmin, unsigned int cmax) {
+        return set_auxs(1, glb, lub, cmin, cmax)[0];
+    }
+    Model::SetAuxArray
+    Model::set_auxs(std::size_t n, const IntSet& glb, const IntSet& lub, unsigned int cmin, unsigned int cmax) {
+        const SetRefArray variables = set_vars_impl(n, glb, lub, cmin, cmax, false, "Model::set_auxs");
+        return Access::make<SetAuxArray>(Access::origin(variables), Access::first(variables), Access::size(variables));
+    }
+    Model::SetRefArray
+    Model::set_vars_impl(std::size_t n, const IntSet& glb, const IntSet& lub, unsigned int cmin, unsigned int cmax,
+                         bool retained, const char* where) {
+        ModelDetail::Store& s = ModelDetail::construction_store(_store, where);
+        Set::Limits::check(glb, where);
+        Set::Limits::check(lub, where);
+        Set::Limits::check(cmax, where);
+        if (cmin > cmax || cmax > Set::Limits::card || cmin > lub.size() || cmax < glb.size())
+            throw Set::VariableEmptyDomain(where);
+        cmin = std::max(cmin, glb.size());
+        cmax = std::min(cmax, lub.size());
+        IntSetRanges glbr(glb);
+        IntSetRanges lubr(lub);
+        if (!Iter::Ranges::subset(glbr, lubr))
+            throw Set::VariableEmptyDomain(where);
+        if (!n)
+            return Access::make<SetRefArray>(s.origin, static_cast<std::uint32_t>(s.sets ? s.sets->domains.size() : 0),
+                                             0);
+        const std::size_t growth = ModelDetail::checked_set_bound_growth(s.sets ? s.sets->bounds.size() : 0,
+                                                                         glb.ranges(), lub.ranges(), n, where);
+        ModelDetail::Pool<int> bounds;
+        bounds.reserve(growth / n);
+        for (IntSetRanges r(glb); r(); ++r) {
+            bounds.push_back(r.min());
+            bounds.push_back(r.max());
+        }
+        for (IntSetRanges r(lub); r(); ++r) {
+            bounds.push_back(r.min());
+            bounds.push_back(r.max());
+        }
+        const std::uint32_t gr = static_cast<std::uint32_t>(glb.ranges());
+        const std::uint32_t lr = static_cast<std::uint32_t>(lub.ranges());
+        ModelDetail::StoreEdit edit(s, where);
+        ModelDetail::SetModule& sets = edit.family(s.sets);
+        const std::uint32_t first = edit.reserve(sets.domains, n);
+        std::uint32_t bound = edit.reserve(sets.bounds, growth);
+        ModelDetail::BitPool* flags = edit.reserve_retention(s.set_retained, first, n, retained);
+        for (std::size_t i = 0; i < n; i++) {
+            sets.bounds.append(bounds.begin(), bounds.end());
+            sets.domains.push_back({bound, gr, lr, cmin, cmax});
+            bound += static_cast<std::uint32_t>(bounds.size());
+        }
+        if (flags)
+            flags->resize(first + n, retained);
+        edit.commit();
+        return Access::make<SetRefArray>(s.origin, first, static_cast<std::uint32_t>(n));
+    }
+    Model::SetRef
+    Model::keep(SetAux variable) {
+        return keep_variable<ModelDetail::SetFamily>(_store, variable.id());
+    }
+#endif
+
     std::size_t
     Model::int_var_count() const noexcept {
         return _store ? _store->int_domains.size() : 0;
@@ -1335,6 +1668,12 @@ namespace Gecode {
     Model::bool_var_count() const noexcept {
         return _store ? _store->bool_domains.size() : 0;
     }
+#ifdef GECODE_HAS_SET_VARS
+    std::size_t
+    Model::set_var_count() const noexcept {
+        return _store && _store->sets ? _store->sets->domains.size() : 0;
+    }
+#endif
     std::size_t
     Model::operation_count() const noexcept {
         return _store ? _store->operations.size() : 0;
@@ -1468,6 +1807,9 @@ namespace Gecode {
         validate_dependencies(s, dependencies, location);
         auto custom = std::make_shared<const ModelDetail::CustomObjective>(
             dependency_indexes(dependencies.integers, location), dependency_indexes(dependencies.booleans, location),
+#ifdef GECODE_HAS_SET_VARS
+            dependency_indexes(dependencies.sets, location),
+#endif
             std::move(prune), std::move(compare));
         // A custom objective has no direction; the default sense is unused.
         ModelDetail::Objective objective = new_objective(s, ModelDetail::ObjectiveKind::Custom, Sense::Minimize);
@@ -1479,6 +1821,11 @@ namespace Gecode {
         if (s.bool_retained)
             for (std::uint32_t index : custom->booleans)
                 s.bool_retained->set(index, true);
+#ifdef GECODE_HAS_SET_VARS
+        if (s.set_retained)
+            for (std::uint32_t index : custom->sets)
+                s.set_retained->set(index, true);
+#endif
         objective.custom = std::move(custom);
         s.objective = std::move(objective);
     }
@@ -1531,6 +1878,27 @@ namespace Gecode {
         record_output_descriptor(s, ModelOutputKind::BoolScalar, handle_index(variable.id()), 1, 1, 1, format,
                                  "output(Model, BoolRef)");
     }
+#ifdef GECODE_HAS_SET_VARS
+    void
+    output(Model& model, SetRef variable, const ModelOutputFormat& format) {
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), "output(Model, SetRef)");
+        validate_set(s, variable.id(), "output(Model, SetRef)");
+        record_output_descriptor(s, ModelOutputKind::SetScalar, handle_index(variable.id()), 1, 1, 1, format,
+                                 "output(Model, SetRef)");
+    }
+
+    void
+    output(Model& model, Model::SetRefArray variables, const ModelOutputFormat& format) {
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), "output(Model, SetRefArray)");
+        const std::uint32_t first = variables.empty() ? 0 : handle_index(variables[0].id());
+        if (!variables.empty()) {
+            validate_set(s, variables[0].id(), "output(Model, SetRefArray)");
+            validate_set(s, variables[variables.size() - 1].id(), "output(Model, SetRefArray)");
+        }
+        record_output_descriptor(s, ModelOutputKind::SetArray, first, 1, 1,
+                                 static_cast<std::uint32_t>(variables.size()), format, "output(Model, SetRefArray)");
+    }
+#endif
 
     void
     output(Model& model, Model::IntRefArray variables, const ModelOutputFormat& format) {
@@ -1580,6 +1948,19 @@ namespace Gecode {
         record_output_rows(s, variables, ModelOutputKind::BoolArray, format, location);
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    void
+    output(Model& model, Model::SetRefMatrix variables, const ModelOutputFormat& format) {
+        const char* location = "output(Model, SetRefMatrix)";
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), location);
+        if (!variables.empty()) {
+            validate_set(s, make_handle(Access::origin(variables), Access::first(variables)), location);
+            validate_set(s, last_cell(variables), location);
+        }
+        record_output_rows(s, variables, ModelOutputKind::SetArray, format, location);
+    }
+#endif
+
     void
     output_callback(Model& model, std::string name, const ModelDependencies& dependencies,
                     ModelOutputCallback callback) {
@@ -1597,12 +1978,20 @@ namespace Gecode {
         auto& indexes = output.callback_dependencies;
         const std::uint32_t int_first = append_dependencies(edit, indexes, dependencies.integers, location);
         const std::uint32_t bool_first = append_dependencies(edit, indexes, dependencies.booleans, location);
+#ifdef GECODE_HAS_SET_VARS
+        const std::uint32_t set_first = append_dependencies(edit, indexes, dependencies.sets, location);
+#endif
         (void)edit.reserve(output.callbacks, 1);
         output.callbacks.push_back(std::move(owned));
         const std::uint32_t record = edit.reserve(output.callback_records, 1);
         output.callback_records.push_back({int_first, bool_first,
                                            static_cast<std::uint32_t>(dependency_count(dependencies.integers)),
-                                           static_cast<std::uint32_t>(dependency_count(dependencies.booleans))});
+                                           static_cast<std::uint32_t>(dependency_count(dependencies.booleans))
+#ifdef GECODE_HAS_SET_VARS
+                                               ,
+                                           set_first, static_cast<std::uint32_t>(dependency_count(dependencies.sets))
+#endif
+        });
         (void)edit.reserve(output.segments, 1);
         output.segments.push_back({record, 0, 0, 0, ModelOutputKind::Callback, ModelOutputFormat()});
         edit.commit();
@@ -1709,6 +2098,9 @@ namespace Gecode {
         std::size_t
         dependency_total(const ModelDependencies& dependencies) noexcept {
             std::size_t total = dependency_count(dependencies.integers) + dependency_count(dependencies.booleans);
+#ifdef GECODE_HAS_SET_VARS
+            total += dependency_count(dependencies.sets);
+#endif
             return total;
         }
 
@@ -1726,6 +2118,10 @@ namespace Gecode {
                 return append_dependencies(edit, custom.int_dependencies, variables.integers, location);
             case TraceKind::Boolean:
                 return append_dependencies(edit, custom.bool_dependencies, variables.booleans, location);
+#ifdef GECODE_HAS_SET_VARS
+            case TraceKind::Set:
+                return append_dependencies(edit, custom.set_dependencies, variables.sets, location);
+#endif
             case TraceKind::General:
                 break;
             }
@@ -1775,6 +2171,15 @@ namespace Gecode {
     trace(Model& model, const Model::BoolExprArgs& x, int te, BoolTracer& t) {
         record_variable_trace(model, {{}, x}, ModelDetail::TraceKind::Boolean, te, t);
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    void
+    trace(Model& model, const Model::SetExprArgs& x, int te, SetTracer& t) {
+        ModelDependencies variables;
+        variables.sets = x;
+        record_variable_trace(model, variables, ModelDetail::TraceKind::Set, te, t);
+    }
+#endif
 
     void
     trace(Model& model, int te, Tracer& t) {

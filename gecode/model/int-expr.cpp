@@ -395,6 +395,11 @@ namespace Gecode {
         case ExpressionFamily::Boolean:
             boolean(operand.boolean());
             break;
+#ifdef GECODE_HAS_SET_VARS
+        case ExpressionFamily::Set:
+            set(operand.set());
+            break;
+#endif
         default:
             GECODE_NEVER;
         }
@@ -480,6 +485,13 @@ namespace Gecode {
                 throw Int::ArgumentSizeMismatch(where);
             boolean(node.condition);
             break;
+#ifdef GECODE_HAS_SET_VARS
+        case Kind::SetCardinality:
+        case Kind::SetMin:
+        case Kind::SetMax:
+            set(node.set);
+            break;
+#endif
         default:
             break;
         }
@@ -607,6 +619,52 @@ namespace Gecode {
             materialized_integer(element.index);
             break;
         }
+#ifdef GECODE_HAS_SET_VARS
+        case Kind::SetRelation: {
+            const auto& relation = node.as<BoolSetRelationNode>().relation;
+            set(Access::left(relation));
+            set(Access::right(relation));
+            switch (Access::relation(relation)) {
+            case SRT_EQ:
+            case SRT_NQ:
+            case SRT_SUB:
+            case SRT_SUP:
+            case SRT_DISJOINT:
+                break;
+            default:
+                throw ModelInvalidArgument(std::string(where) + ": unsupported set relation");
+            }
+            break;
+        }
+        case Kind::SetDomain: {
+            const auto& domain = node.as<BoolSetDomainNode>();
+            set(domain.set);
+            Set::Limits::check(domain.domain, where);
+            switch (domain.relation) {
+            case SRT_EQ:
+            case SRT_NQ:
+            case SRT_SUB:
+            case SRT_SUP:
+            case SRT_DISJOINT:
+            case SRT_COMPLEMENT:
+            case SRT_LQ:
+            case SRT_LT:
+            case SRT_GQ:
+            case SRT_GR:
+                break;
+            default:
+                throw ModelInvalidArgument(std::string(where) + ": unsupported set domain relation");
+            }
+            break;
+        }
+        case Kind::SetMixed: {
+            const auto& mixed = node.as<BoolSetMixedNode>();
+            set(mixed.set);
+            materialized_integer(mixed.integer);
+            validate_relation(mixed.relation, where);
+            break;
+        }
+#endif
         }
         seen.insert(identity, true);
     }

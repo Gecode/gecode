@@ -363,6 +363,18 @@ namespace Test::Model { namespace {
                 !diagnostic([&] { element(child, IntArgs({0, 1}), Gecode::Model::IntExpr(IntRef()), 0, integer); },
                             "element(Model): index", "invalid", false))
                 return false;
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model set_model;
+            auto set = set_model.set_var(IntSet(), IntSet(0, 1));
+            auto result = set_model.int_var(0, 2);
+            if (!diagnostic([&] { cardinality(set_model, set | set, result); }, "cardinality(Model): set", "identity",
+                            true) ||
+                !diagnostic([&] { cardinality(set_model, set, result + 1); }, "cardinality(Model): result", "identity",
+                            true) ||
+                !diagnostic([&] { cardinality(set_model, Gecode::Model::SetExpr(), result); },
+                            "cardinality(Model): set", "invalid", false))
+                return false;
+#endif
             return Inspector::revision(child) == revision && child.operation_count() == operations &&
                    child.bool_var_count() == variables;
         }
@@ -607,9 +619,69 @@ namespace Test::Model { namespace {
         rel(home, !b[2] == (x[1] == x[2]), levels);
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_singleton_subset(Home& home, const Ints& x, const Bools&, const Sets& s, const Levels& levels) {
+        rel(home, singleton(x[0]) <= s[0], levels);
+    }
+
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_singleton_superset(Home& home, const Ints& x, const Bools&, const Sets& s, const Levels& levels) {
+        rel(home, s[0] >= singleton(x[1]), levels);
+    }
+
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_singleton_disjoint(Home& home, const Ints& x, const Bools&, const Sets& s, const Levels& levels) {
+        rel(home, singleton(x[0]) || s[1], levels);
+    }
+
+    /*
+     * Model posts b == e as e reified by b. b >> e posts a clause in both
+     * MiniModel and Model, so the half-reified shape gives its control.
+     */
+
+    void
+    post_reified_singleton(Space& home, const IntVarArray& x, const BoolVarArray& b, const SetVarArray& s,
+                           const IntPropLevels&) {
+        rel(home, x[0], SRT_SUB, s[0], eqv(b[0]));
+        rel(home, x[1], SRT_DISJOINT, s[1], imp(b[1]));
+    }
+    void
+    post_reified_singleton(Gecode::Model& home, const IntRefArray& x, const BoolRefArray& b, const SetRefArray& s,
+                           const ModelExprPropLevels& levels) {
+        rel(home, b[0] == (singleton(x[0]) <= s[0]), levels);
+        rel(home, Gecode::Model::SetExpr(s[1]) || singleton(x[1]), imp(b[1]), levels);
+    }
+
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_equivalent_set_relation(Home& home, const Ints&, const Bools& b, const Sets& s, const Levels& levels) {
+        rel(home, b[2] == (s[0] <= s[1]), levels);
+    }
+
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_intersection_cardinality(Home& home, const Ints&, const Bools&, const Sets& s, const Levels& levels) {
+        rel(home, cardinality(s[0] & s[1]) <= 1, levels);
+    }
+
+    template <class Home, class Ints, class Bools, class Sets, class Levels>
+    void
+    post_union_cardinality(Home& home, const Ints&, const Bools&, const Sets& s, const Levels& levels) {
+        rel(home, 1 < cardinality(s[0] | s[1]), levels);
+    }
+
+    using NativeSets = SetVarArray;
+    using ModelSets = SetRefArray;
+    using ShapeSetArgs = SetVarArgs;
+#else
     using NativeSets = int;
     using ModelSets = int;
     using ShapeSetArgs = int;
+#endif
 
     /*
      * A half-reified equivalence keeps its mode: b[1] implies, or is implied
@@ -645,10 +717,17 @@ namespace Test::Model { namespace {
         IntVarArray x;
         BoolVarArray b;
         NativeSets s;
+#ifdef GECODE_HAS_SET_VARS
+        NativeShapeSpace() : x(*this, 3, 0, 3), b(*this, 3, 0, 1), s(*this, 2, IntSet::empty, IntSet(0, 2)) {}
+#else
         NativeShapeSpace() : x(*this, 3, 0, 3), b(*this, 3, 0, 1), s(0) {}
+#endif
         NativeShapeSpace(NativeShapeSpace& other) : Space(other), s(other.s) {
             x.update(*this, other.x);
             b.update(*this, other.b);
+#ifdef GECODE_HAS_SET_VARS
+            s.update(*this, other.s);
+#endif
         }
         Space*
         copy() override {
@@ -678,7 +757,16 @@ namespace Test::Model { namespace {
             solution.push_back(integer.val());
         for (const BoolVar& boolean : b)
             solution.push_back(boolean.val());
+#ifdef GECODE_HAS_SET_VARS
+        for (const SetVar& set : s) {
+            int mask = 0;
+            for (SetVarGlbValues value(set); value(); ++value)
+                mask |= 1 << value.val();
+            solution.push_back(mask);
+        }
+#else
         (void)s;
+#endif
     }
 
     /// Branch on \a x, \a b, and \a s in \a home.
@@ -686,7 +774,11 @@ namespace Test::Model { namespace {
     branch_on(Space& home, const IntVarArgs& x, const BoolVarArgs& b, const ShapeSetArgs& s) {
         branch(home, x, INT_VAR_NONE(), INT_VAL_MIN());
         branch(home, b, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+#ifdef GECODE_HAS_SET_VARS
+        branch(home, s, SET_VAR_NONE(), SET_VAL_MIN_INC());
+#else
         (void)s;
+#endif
     }
 
     /// The variables of \a home.
@@ -694,7 +786,11 @@ namespace Test::Model { namespace {
         IntVarArgs x;
         BoolVarArgs b;
         ShapeSetArgs s{};
-        explicit NativeShapeVariables(const NativeShapeSpace& home) : x(home.x), b(home.b) {}
+        explicit NativeShapeVariables(const NativeShapeSpace& home) : x(home.x), b(home.b) {
+#ifdef GECODE_HAS_SET_VARS
+            s = SetVarArgs(home.s);
+#endif
+        }
     };
 
     /// The variables of \a home for \a x, \a b, and \a s.
@@ -708,7 +804,12 @@ namespace Test::Model { namespace {
                 x << home.var(integer);
             for (BoolRef boolean : booleans)
                 b << home.var(boolean);
+#ifdef GECODE_HAS_SET_VARS
+            for (SetRef set : sets)
+                s << home.var(set);
+#else
             (void)sets;
+#endif
         }
     };
 
@@ -727,7 +828,11 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             const IntRefArray x = model.int_vars(3, 0, 3);
             const BoolRefArray b = model.bool_vars(3, 0, 1);
+#ifdef GECODE_HAS_SET_VARS
+            const ModelSets s = model.set_vars(2, IntSet::empty, IntSet(0, 2));
+#else
             const ModelSets s = 0;
+#endif
             shape.model(model, x, b, s, ModelExprPropLevels(ipl));
             const std::unique_ptr<ModelSpace> root = model.compile(level).root();
             const NativeShapeVariables native_variables(native);
@@ -753,6 +858,15 @@ namespace Test::Model { namespace {
             for (int i = 0; i < native_variables.b.size(); i++)
                 if (!check(same_domain(model_variables.b[i], native_variables.b[i]), "Boolean domains match MiniModel"))
                     return false;
+#ifdef GECODE_HAS_SET_VARS
+            for (int i = 0; i < native_variables.s.size(); i++) {
+                const SetVar m = model_variables.s[i], n = native_variables.s[i];
+                if (!check(m.glb_size() == n.glb_size() && m.lub_size() == n.lub_size() &&
+                               m.card_min() == n.card_min() && m.card_max() == n.card_max(),
+                           "set domains match MiniModel"))
+                    return false;
+            }
+#endif
             return fixed >= 0 || ipl != IPL_DEF ||
                    check(native_solutions(native) == model_solutions(*root, x, b, s), "solutions match MiniModel");
         }
@@ -795,6 +909,16 @@ namespace Test::Model { namespace {
                 {"negated equivalence", post_negated_equivalence, post_negated_equivalence, ShapeCount::Same},
                 {"implied equivalence", post_implied_equivalence, post_implied_equivalence, ShapeCount::Same},
                 {"implying equivalence", post_implying_equivalence, post_implying_equivalence, ShapeCount::Same},
+#ifdef GECODE_HAS_SET_VARS
+                {"singleton subset", post_singleton_subset, post_singleton_subset},
+                {"singleton superset", post_singleton_superset, post_singleton_superset},
+                {"singleton disjoint", post_singleton_disjoint, post_singleton_disjoint},
+                {"reified singleton", post_reified_singleton, post_reified_singleton, ShapeCount::Same},
+                {"equivalent set relation", post_equivalent_set_relation, post_equivalent_set_relation,
+                 ShapeCount::Same},
+                {"intersection cardinality", post_intersection_cardinality, post_intersection_cardinality},
+                {"union cardinality", post_union_cardinality, post_union_cardinality},
+#endif
             };
             const std::pair<int, int> fixings[] = {{-1, 0}, {0, 1}, {1, 3}, {2, 0}};
             for (const NativeShape& shape : shapes)
@@ -807,6 +931,304 @@ namespace Test::Model { namespace {
             return true;
         }
     } native_shape_parity;
+
+#ifdef GECODE_HAS_SET_VARS
+    /*
+     * Chains of one associative set operation over the sets x[0..3] with
+     * result x[4], all in {}..{0,1}. From O1, normalization merges a chain
+     * into the one n-ary propagator that MiniModel posts; O0 keeps one binary
+     * propagator per operation. A joining set that is observed apart from the
+     * chain keeps the binary operations at every level.
+     */
+
+    /// The sets that a chain shape posts on, natively.
+    class SetChainSpace : public Space {
+    public:
+        SetVarArray x;
+        SetChainSpace() : x(*this, 5, IntSet::empty, IntSet(0, 1)) {}
+        SetChainSpace(SetChainSpace& other) : Space(other) {
+            x.update(*this, other.x);
+        }
+        Space*
+        copy() override {
+            return new SetChainSpace(*this);
+        }
+    };
+
+    /// The operands of a chain over \a x.
+    SetVarArgs
+    chain_operands(const SetVarArray& x) {
+        return {x[0], x[1], x[2], x[3]};
+    }
+    Gecode::Model::SetExprArgs
+    chain_operands(const SetRefArray& x) {
+        return {x[0], x[1], x[2], x[3]};
+    }
+
+    template <class Home, class Sets>
+    void
+    post_disjoint_union_chain(Home& home, const Sets& x) {
+        rel(home, set_disjoint_union(chain_operands(x)) == x[4]);
+    }
+
+    template <class Home, class Sets>
+    void
+    post_union_chain(Home& home, const Sets& x) {
+        rel(home, set_union(chain_operands(x)) == x[4]);
+    }
+
+    template <class Home, class Sets>
+    void
+    post_intersection_chain(Home& home, const Sets& x) {
+        rel(home, inter(chain_operands(x)) == x[4]);
+    }
+
+    template <class Home, class Sets>
+    void
+    post_union_tree(Home& home, const Sets& x) {
+        rel(home, ((x[0] | x[1]) | (x[2] | x[3])) == x[4]);
+    }
+
+    void
+    post_auxiliary_union(Space& home, const SetVarArray& x) {
+        post_union_chain(home, x);
+    }
+    /// A union whose first operation an unretained auxiliary holds.
+    void
+    post_auxiliary_union(Gecode::Model& model, const SetRefArray& x) {
+        const Gecode::Model::SetAux first = expr(model, x[0] | x[1]);
+        rel(model, set_union({first, x[2], x[3]}) == x[4]);
+    }
+
+    /// The shape of the operations of a chain.
+    enum class ChainTree { LeftDeep, Balanced };
+
+    /// Return a set with the domain of a Model auxiliary.
+    SetVar
+    free_set(Space& home) {
+        return SetVar(home, IntSet::empty, IntSet(Set::Limits::min, Set::Limits::max));
+    }
+
+    /// Return a free set that is \a x \a op \a y.
+    SetVar
+    post_binary(Space& home, SetVar x, SetOpType op, SetVar y) {
+        SetVar z = free_set(home);
+        rel(home, x, op, y, SRT_EQ, z);
+        return z;
+    }
+
+    /// Post the chain of \a op over \a x in the shape of \a tree, one binary
+    /// operation at a time.
+    void
+    post_binary_chain(Space& home, const SetVarArray& x, SetOpType op, ChainTree tree) {
+        if (tree == ChainTree::LeftDeep)
+            rel(home, post_binary(home, post_binary(home, x[0], op, x[1]), op, x[2]), op, x[3], SRT_EQ, x[4]);
+        else
+            rel(home, post_binary(home, x[0], op, x[1]), op, post_binary(home, x[2], op, x[3]), SRT_EQ, x[4]);
+    }
+
+    /// A chain with its MiniModel and Model posting and its binary shape.
+    struct SetChainShape {
+        const char* name;
+        void (*native)(Space&, const SetVarArray&);
+        void (*model)(Gecode::Model&, const SetRefArray&);
+        SetOpType operation;
+        ChainTree tree;
+    };
+
+    /// The set values of a solution of \a x.
+    ShapeSolution
+    set_values(const SetVarArgs& x) {
+        ShapeSolution solution;
+        append_values(solution, IntVarArgs(), BoolVarArgs(), x);
+        return solution;
+    }
+
+    /// The sets of \a home for \a x.
+    SetVarArgs
+    model_sets(const ModelSpace& home, const SetRefArray& x) {
+        SetVarArgs sets;
+        for (SetRef set : x)
+            sets << home.var(set);
+        return sets;
+    }
+
+    /// Return the sorted solutions of \a home over its sets.
+    std::vector<ShapeSolution>
+    chain_solutions(SetChainSpace& home) {
+        branch_on(home, IntVarArgs(), BoolVarArgs(), home.x);
+        DFS<SetChainSpace> search(&home);
+        std::vector<ShapeSolution> solutions;
+        while (std::unique_ptr<SetChainSpace> solution{search.next()})
+            solutions.push_back(set_values(solution->x));
+        std::ranges::sort(solutions);
+        return solutions;
+    }
+
+    /// Return the sorted solutions of \a home over the sets \a x.
+    std::vector<ShapeSolution>
+    chain_solutions(ModelSpace& home, const SetRefArray& x) {
+        branch_on(home, IntVarArgs(), BoolVarArgs(), model_sets(home, x));
+        DFS<ModelSpace> search(&home);
+        std::vector<ShapeSolution> solutions;
+        while (std::unique_ptr<ModelSpace> solution{search.next()})
+            solutions.push_back(set_values(model_sets(*solution, x)));
+        std::ranges::sort(solutions);
+        return solutions;
+    }
+
+    /// The four compile levels.
+    constexpr ModelCompileLevel compile_levels[] = {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                                    ModelCompileLevel::Advanced, ModelCompileLevel::Full};
+
+    class SetChainParity : public Test::Base {
+    public:
+        SetChainParity() : Test::Base("Model::Compile::Legalize::Expression::SetChainParity") {}
+        /// Whether \a shape at \a level posts the propagators of MiniModel,
+        /// or of the binary chain at O0, and has the solutions of MiniModel.
+        static bool
+        same_chain(const SetChainShape& shape, ModelCompileLevel level) {
+            SetChainSpace native, binary;
+            shape.native(native, native.x);
+            post_binary_chain(binary, binary.x, shape.operation, shape.tree);
+            Gecode::Model model;
+            const SetRefArray x = model.set_vars(5, IntSet::empty, IntSet(0, 1));
+            shape.model(model, x);
+            const std::unique_ptr<ModelSpace> root = model.compile(level).root();
+            const unsigned int merged = PropagatorGroup::all.size(native);
+            const unsigned int unmerged = PropagatorGroup::all.size(binary);
+            const unsigned int posted = PropagatorGroup::all.size(*root);
+            return check(merged < unmerged, "the binary chain posts more propagators") &&
+                   check(posted == (level == ModelCompileLevel::Direct ? unmerged : merged),
+                         "O0 posts the binary chain and O1-O3 the propagators of MiniModel") &&
+                   check(chain_solutions(native) == chain_solutions(*root, x), "solutions match MiniModel");
+        }
+        bool
+        run() override {
+            const SetChainShape shapes[] = {
+                {"disjoint union chain", post_disjoint_union_chain, post_disjoint_union_chain, SOT_DISJOINT_UNION,
+                 ChainTree::LeftDeep},
+                {"union chain", post_union_chain, post_union_chain, SOT_UNION, ChainTree::LeftDeep},
+                {"intersection chain", post_intersection_chain, post_intersection_chain, SOT_INTERSECTION,
+                 ChainTree::LeftDeep},
+                {"union tree", post_union_tree, post_union_tree, SOT_UNION, ChainTree::Balanced},
+                {"auxiliary union", post_auxiliary_union, post_auxiliary_union, SOT_UNION, ChainTree::LeftDeep},
+            };
+            for (const SetChainShape& shape : shapes)
+                for (ModelCompileLevel level : compile_levels)
+                    if (!check(same_chain(shape, level), shape.name))
+                        return false;
+            return true;
+        }
+    } set_chain_parity;
+
+    /*
+     * Unions x[4] = (x[0] | x[1]) | x[2] whose joining set t is observed
+     * apart from the chain or crosses a rewrite barrier, posted natively
+     * with t and with Model.
+     */
+
+    void
+    post_kept_link(Space& home, const SetVarArray& x) {
+        rel(home, post_binary(home, x[0], SOT_UNION, x[1]), SOT_UNION, x[2], SRT_EQ, x[4]);
+    }
+    void
+    post_kept_link(Gecode::Model& model, const SetRefArray& x) {
+        const SetRef link = model.keep(expr(model, x[0] | x[1]));
+        rel(model, (link | x[2]) == x[4]);
+    }
+
+    void
+    post_branched_link(Space& home, const SetVarArray& x) {
+        const SetVar link = post_binary(home, x[0], SOT_UNION, x[1]);
+        branch(home, link, SET_VAL_MIN_INC());
+        rel(home, link, SOT_UNION, x[2], SRT_EQ, x[4]);
+    }
+    void
+    post_branched_link(Gecode::Model& model, const SetRefArray& x) {
+        const Gecode::Model::SetAux link = expr(model, x[0] | x[1]);
+        branch(model, link, SET_VAL_MIN_INC());
+        rel(model, (link | x[2]) == x[4]);
+    }
+
+    void
+    post_shared_link(Space& home, const SetVarArray& x) {
+        const SetVar link = post_binary(home, x[0], SOT_UNION, x[1]);
+        rel(home, link, SRT_NQ, x[3]);
+        rel(home, link, SOT_UNION, x[2], SRT_EQ, x[4]);
+    }
+    void
+    post_shared_link(Gecode::Model& model, const SetRefArray& x) {
+        const Gecode::Model::SetAux link = expr(model, x[0] | x[1]);
+        rel(model, link, SRT_NQ, x[3]);
+        rel(model, (link | x[2]) == x[4]);
+    }
+
+    void
+    post_bounded_link(Space& home, const SetVarArray& x) {
+        SetVar link(home, IntSet::empty, IntSet(0, 0));
+        rel(home, x[0], SOT_UNION, x[1], SRT_EQ, link);
+        rel(home, link, SOT_UNION, x[2], SRT_EQ, x[4]);
+    }
+    void
+    post_bounded_link(Gecode::Model& model, const SetRefArray& x) {
+        const Gecode::Model::SetAux link = model.set_aux(IntSet::empty, IntSet(0, 0));
+        rel(model, x[0], SOT_UNION, x[1], SRT_EQ, link);
+        rel(model, (link | x[2]) == x[4]);
+    }
+
+    void
+    post_barrier_link(Space& home, const SetVarArray& x) {
+        post_kept_link(home, x);
+    }
+    void
+    post_barrier_link(Gecode::Model& model, const SetRefArray& x) {
+        const Gecode::Model::SetAux link = expr(model, x[0] | x[1]);
+        post(model, "barrier", {}, ModelPropagatorCallback([](ModelPropagatorContext&) {}));
+        rel(model, (link | x[2]) == x[4]);
+    }
+
+    /// A union with an observed joining set, posted natively and with Model.
+    struct SetLinkShape {
+        const char* name;
+        void (*native)(Space&, const SetVarArray&);
+        void (*model)(Gecode::Model&, const SetRefArray&);
+    };
+
+    class SetChainLinks : public Test::Base {
+    public:
+        SetChainLinks() : Test::Base("Model::Compile::Legalize::Expression::SetChainParity::ObservedLinks") {}
+        /// Whether \a shape at \a level posts the propagators and has the
+        /// solutions of its native posting.
+        static bool
+        same_link(const SetLinkShape& shape, ModelCompileLevel level) {
+            SetChainSpace native;
+            shape.native(native, native.x);
+            Gecode::Model model;
+            const SetRefArray x = model.set_vars(5, IntSet::empty, IntSet(0, 1));
+            shape.model(model, x);
+            const std::unique_ptr<ModelSpace> root = model.compile(level).root();
+            return check(PropagatorGroup::all.size(*root) == PropagatorGroup::all.size(native),
+                         "the joining set keeps its binary operations") &&
+                   check(chain_solutions(native) == chain_solutions(*root, x), "solutions match the native posting");
+        }
+        bool
+        run() override {
+            const SetLinkShape shapes[] = {
+                {"kept link", post_kept_link, post_kept_link},
+                {"branched link", post_branched_link, post_branched_link},
+                {"shared link", post_shared_link, post_shared_link},
+                {"bounded link", post_bounded_link, post_bounded_link},
+                {"barrier link", post_barrier_link, post_barrier_link},
+            };
+            for (const SetLinkShape& shape : shapes)
+                for (ModelCompileLevel level : compile_levels)
+                    if (!check(same_link(shape, level), shape.name))
+                        return false;
+            return true;
+        }
+    } set_chain_links;
+#endif
 
     /*
      * Connectives with shared operands. Lowering a shared operand once keeps
@@ -1394,11 +1816,31 @@ namespace Test::Model { namespace {
             }
             return check(count == 27, "every assignment of x has one solution");
         }
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        sets(ModelCompileLevel level) {
+            using Expr = Gecode::Model::SetExpr;
+            Gecode::Model model;
+            SetRef s = model.set_var(IntSet(0, 0), IntSet(0, 0));
+            SetRef t = model.set_var(IntSet(3, 3), IntSet(3, 3));
+            BoolRef compound = model.bool_var();
+            BoolRef constant = model.bool_var();
+            rel(model, dom(Expr(s) | t, SRT_SUB, IntSet(0, 2)) == compound);
+            rel(model, dom(Expr(IntSet(1, 2)), SRT_SUB, IntSet(0, 2)) == constant);
+            const std::unique_ptr<ModelSpace> root = model.compile(level).root();
+            return check(root->status() != SS_FAILED, "the set model is satisfiable") &&
+                   check(root->var(compound).val() == 0 && root->var(constant).val() == 1, "dom over set compounds");
+        }
+#endif
         bool
         run() override {
             for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic}) {
                 if (!integers(level))
                     return false;
+#ifdef GECODE_HAS_SET_VARS
+                if (!sets(level))
+                    return false;
+#endif
             }
             return true;
         }
@@ -1423,6 +1865,16 @@ namespace Test::Model { namespace {
             Gecode::Model::IntExpr mixed = shared;
             for (int i = 0; i < 24; ++i)
                 mixed = ite((mixed == 1) && booleans, mixed, mixed);
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model::SetExpr sets = source.set_var(IntSet(1, 1), IntSet(1, 1));
+            for (int i = 0; i < 32; ++i)
+                sets = sets | sets;
+            sets = sets | singleton(mixed);
+            for (int i = 0; i < 24; ++i) {
+                mixed = ite(sets == sets, cardinality(sets), cardinality(sets));
+                sets = singleton(mixed);
+            }
+#endif
             auto accepted = [&](Gecode::Model& model) {
                 auto integer = model.keep(expr(model, shared));
                 auto boolean = model.keep(expr(model, booleans));
@@ -1433,6 +1885,10 @@ namespace Test::Model { namespace {
                 rel(model, shared == shared);
                 rel(model, booleans);
                 rel(model, booleans);
+#ifdef GECODE_HAS_SET_VARS
+                (void)expr(model, sets);
+                rel(model, sets == sets);
+#endif
                 auto root = model.compile(ModelCompileLevel::Basic).root();
                 return root->status() != SS_FAILED && root->var(integer).val() == 1 && root->var(boolean).val() == 1 &&
                        root->var(result).val() == 1;
@@ -1461,6 +1917,9 @@ namespace Test::Model { namespace {
                 const auto operations = model->operation_count();
                 const auto integers = model->int_var_count();
                 const auto bools = model->bool_var_count();
+#ifdef GECODE_HAS_SET_VARS
+                const auto set_count = model->set_var_count();
+#endif
                 auto rejected = [&](auto operation) {
                     try {
                         operation();
@@ -1469,7 +1928,11 @@ namespace Test::Model { namespace {
                         // Expected
                     }
                     return Inspector::revision(*model) == revision && model->operation_count() == operations &&
-                           model->int_var_count() == integers && model->bool_var_count() == bools;
+                           model->int_var_count() == integers && model->bool_var_count() == bools
+#ifdef GECODE_HAS_SET_VARS
+                           && model->set_var_count() == set_count
+#endif
+                        ;
                 };
                 if (!rejected([&] { (void)expr(*model, shared); }) ||
                     // NOLINTNEXTLINE(misc-redundant-expression): a self-relation is the case under test
@@ -1478,6 +1941,10 @@ namespace Test::Model { namespace {
                     !rejected([&] { (void)expr(*model, mixed); }) || !rejected([&] { minimize(*model, mixed); }) ||
                     !rejected([&] { maximize(*model, std::vector<Gecode::Model::IntExpr>{shared, mixed, shared}); }))
                     return false;
+#ifdef GECODE_HAS_SET_VARS
+                if (!rejected([&] { (void)expr(*model, sets); }) || !rejected([&] { rel(*model, sets == sets); }))
+                    return false;
+#endif
             }
             return true;
         }
@@ -1509,6 +1976,15 @@ namespace Test::Model { namespace {
             chain = chain && (link == ChainLink::Leaf ? Gecode::Model::BoolExpr(leaves[i % leaves.size()]) : chain);
         return chain;
     }
+#ifdef GECODE_HAS_SET_VARS
+    /// Return \a chain extended by \a links unions.
+    Gecode::Model::SetExpr
+    extend_set_chain(Gecode::Model::SetExpr chain, const std::vector<SetRef>& leaves, int links, ChainLink link) {
+        for (int i = 0; i < links; ++i)
+            chain = chain | (link == ChainLink::Leaf ? Gecode::Model::SetExpr(leaves[i % leaves.size()]) : chain);
+        return chain;
+    }
+#endif
 
     /// Integer leaves fixed to 0 to \a n-1.
     std::vector<IntRef>
@@ -1528,6 +2004,17 @@ namespace Test::Model { namespace {
             leaves.push_back(model.bool_var(1, 1));
         return leaves;
     }
+#ifdef GECODE_HAS_SET_VARS
+    /// Set leaves fixed to {0} to {n-1}.
+    std::vector<SetRef>
+    singleton_set_leaves(Gecode::Model& model, int n) {
+        std::vector<SetRef> leaves;
+        leaves.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            leaves.push_back(model.set_var(IntSet(i, i), IntSet(i, i)));
+        return leaves;
+    }
+#endif
 
     /// Whether \a model roots at O0 and at O1 with \a holds true of each root.
     template <class Holds>
@@ -1595,6 +2082,24 @@ namespace Test::Model { namespace {
         }
     } deep_bool_expression_chain;
 
+#ifdef GECODE_HAS_SET_VARS
+    class DeepSetExpressionChain : public Test::Base {
+    public:
+        DeepSetExpressionChain() : Test::Base("Model::Compile::Legalize::Expression::DeepChains::Set") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            const auto leaves = singleton_set_leaves(model, 5);
+            const SetRef result =
+                model.keep(expr(model, extend_set_chain(leaves[0], leaves, deep_chain_links, ChainLink::Leaf)));
+            return roots_at_o0_and_o1(model, [&](ModelSpace& root) {
+                const SetVar value = root.var(result);
+                return value.assigned() && value.glb_size() == 5 && value.glb_min() == 0 && value.glb_max() == 4;
+            });
+        }
+    } deep_set_expression_chain;
+#endif
+
     class DeepExpressionChainDestruction : public Test::Base {
     public:
         DeepExpressionChainDestruction()
@@ -1616,9 +2121,17 @@ namespace Test::Model { namespace {
         alternating_chain(Gecode::Model& model, int rounds) {
             const IntRef zero = model.int_var(0, 0);
             Gecode::Model::BoolExpr condition = model.bool_var(1, 1);
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model::SetExpr set = model.set_var(IntSet(0, 0), IntSet(0, 0));
+#endif
             Gecode::Model::IntExpr integer = zero;
             for (int i = 0; i < rounds; ++i) {
+#ifdef GECODE_HAS_SET_VARS
+                integer = cardinality(set);
+                set = set | singleton(ite(condition, zero, integer));
+#else
                 integer = ite(condition, zero, max(integer, Gecode::Model::IntExpr(zero)));
+#endif
                 condition = condition && (integer >= 0);
             }
             return condition;
@@ -1628,6 +2141,9 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             destroy_chains<Gecode::Model::IntExpr>(fixed_int_leaves(model, 7), extend_int_chain);
             destroy_chains<Gecode::Model::BoolExpr>(true_bool_leaves(model, 7), extend_bool_chain);
+#ifdef GECODE_HAS_SET_VARS
+            destroy_chains<Gecode::Model::SetExpr>(singleton_set_leaves(model, 5), extend_set_chain);
+#endif
             (void)alternating_chain(model, alternating_rounds);
             Gecode::Model posted;
             rel(posted, alternating_chain(posted, alternating_rounds));
@@ -1677,6 +2193,24 @@ namespace Test::Model { namespace {
                    roots_after_editing_pass(bools, [&](ModelSpace& root) { return root.var(bool_result).val() == 1; });
         }
     } deep_expression_chain_pass;
+
+#ifdef GECODE_HAS_SET_VARS
+    class DeepSetExpressionChainPass : public Test::Base {
+    public:
+        DeepSetExpressionChainPass() : Test::Base("Model::Compile::Legalize::Expression::DeepChains::Pass::Set") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            const auto leaves = singleton_set_leaves(model, 5);
+            const SetRef result =
+                model.keep(expr(model, extend_set_chain(leaves[0], leaves, deep_chain_links, ChainLink::Leaf)));
+            return roots_after_editing_pass(model, [&](ModelSpace& root) {
+                const SetVar value = root.var(result);
+                return value.assigned() && value.glb_size() == 5 && value.glb_min() == 0 && value.glb_max() == 4;
+            });
+        }
+    } deep_set_expression_chain_pass;
+#endif
 
     class NativeComposite : public Space {
     public:

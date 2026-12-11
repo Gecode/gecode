@@ -109,6 +109,12 @@ namespace Gecode::ModelDetail {
             if (enum_representation(relation) > static_cast<unsigned int>(IRT_GR))
                 throw ModelInvalidArgument(std::string(location) + ": unsupported relation type");
         }
+#ifdef GECODE_HAS_SET_VARS
+        inline void
+        validate_set(const ModelDetail::Store& s, std::uint64_t id, const char* location) {
+            ModelDetail::construction_validate<ModelDetail::SetFamily>(s, id, location);
+        }
+#endif
 
         /**
          * Throw Int::OutOfLimits unless the \a count indices starting at
@@ -168,6 +174,23 @@ namespace Gecode::ModelDetail {
             static constexpr BoolAssign::Select last = BoolAssign::SEL_VAL_COMMIT;
             using Unknown = Int::UnknownBranching;
         };
+#ifdef GECODE_HAS_SET_VARS
+        template <>
+        struct SelectorTraits<SetVarBranch> {
+            static constexpr SetVarBranch::Select last = SetVarBranch::SEL_CHB_SIZE_MAX;
+            using Unknown = Set::UnknownBranching;
+        };
+        template <>
+        struct SelectorTraits<SetValBranch> {
+            static constexpr SetValBranch::Select last = SetValBranch::SEL_SOLUTION_RND_EXC;
+            using Unknown = Set::UnknownBranching;
+        };
+        template <>
+        struct SelectorTraits<SetAssign> {
+            static constexpr SetAssign::Select last = SetAssign::SEL_VAL_COMMIT;
+            using Unknown = Set::UnknownBranching;
+        };
+#endif
 
         /// Throw what native posting throws unless it knows the selection
         /// code of \a branch, before any narrowing of the code.
@@ -391,6 +414,11 @@ namespace Gecode::ModelDetail {
         std::shared_ptr<const ModelDetail::BranchSymmetries>
         resolve_branch_symmetries(const ModelDetail::Store& s, const Model::BoolExprArgs& variables,
                                   const ModelSymmetries& symmetries, const char* where);
+#ifdef GECODE_HAS_SET_VARS
+        std::shared_ptr<const ModelDetail::BranchSymmetries>
+        resolve_branch_symmetries(const ModelDetail::Store& s, const Model::SetExprArgs& variables,
+                                  const ModelSymmetries& symmetries, const char* where);
+#endif
 
         /// Copy the selection codes of \a variables to \a selections.
         inline void
@@ -426,6 +454,10 @@ namespace Gecode::ModelDetail {
                 family.branch_variables.push_back(handle_index(identity(variable, where)));
             const std::uint32_t record = edit.reserve(family.branches, 1);
             record_branch_functions(edit, s, record, std::move(functions));
+#ifdef GECODE_HAS_SET_VARS
+            if constexpr (std::is_same_v<Var, SetVar>)
+                record_branch_symmetries<Var>(edit, s, record, symmetries);
+#endif
             typename std::remove_reference_t<decltype(family.branches)>::value_type r{};
             r.first = first;
             r.count = static_cast<std::uint32_t>(size);
@@ -468,12 +500,20 @@ namespace Gecode::ModelDetail {
                     validate_int(s, v.id(), where);
                 else if constexpr (std::is_same_v<V, BoolRef>)
                     validate_bool(s, v.id(), where);
+#ifdef GECODE_HAS_SET_VARS
+                else
+                    validate_set(s, v.id(), where);
+#endif
             }
             for (const auto& v : b) {
                 if constexpr (std::is_same_v<V, IntRef>)
                     validate_int(s, v.id(), where);
                 else if constexpr (std::is_same_v<V, BoolRef>)
                     validate_bool(s, v.id(), where);
+#ifdef GECODE_HAS_SET_VARS
+                else
+                    validate_set(s, v.id(), where);
+#endif
             }
             for (const auto& v : presence)
                 validate_bool(s, v.id(), where);

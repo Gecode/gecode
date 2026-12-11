@@ -490,10 +490,20 @@ namespace Test::Model { namespace {
             variable_group(model, "integers", {{integers[1], integers[0], integers[1], integers[2]}});
             variable_group(model, "boolean", {{}, std::vector<BoolRef>{boolean}});
             variable_group(model, "empty", {});
+#ifdef GECODE_HAS_SET_VARS
+            auto set = model.set_var(IntSet(2, 2), IntSet(2, 2), 1, 1);
+            ModelDependencies set_group;
+            set_group.sets = std::vector<SetRef>{set};
+            variable_group(model, "set", set_group);
+#endif
             for (unsigned int level = 0; level < 4; level++) {
                 const CompiledModel compiled = model.compile(static_cast<ModelCompileLevel>(level));
                 const auto groups = compiled.variable_groups();
-                const std::size_t expected = 3U;
+                const std::size_t expected = 3U
+#ifdef GECODE_HAS_SET_VARS
+                                             + 1U
+#endif
+                    ;
                 if (groups.size() != expected || groups[0].name != "integers" ||
                     groups[0].type != ModelVariableType::Integer ||
                     groups[0].source != ModelVariableGroupSource::Explicit ||
@@ -508,6 +518,11 @@ namespace Test::Model { namespace {
                 if (!root->var(integers[0]).assigned() || !root->var(integers[1]).assigned() ||
                     root->var(integers[2]).val() != 7 || !root->var(boolean).assigned())
                     return false;
+#ifdef GECODE_HAS_SET_VARS
+                if (groups[3].type != ModelVariableType::Set || groups[3].variables.size() != 1U ||
+                    !root->var(set).assigned())
+                    return false;
+#endif
             }
 
             Gecode::Model source;

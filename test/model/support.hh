@@ -138,6 +138,13 @@ namespace Test::ModelSupport {
         retained_bools(const ModelSpace& space) {
             return family_variables<BoolFamily>(space);
         }
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the set variables that \a space keeps
+        static const SetVarArray&
+        retained_sets(const ModelSpace& space) {
+            return family_variables<SetFamily>(space);
+        }
+#endif
         struct ImplicationRow {
             std::uint32_t antecedent, consequent;
             BoolConnectiveOpcode opcode;

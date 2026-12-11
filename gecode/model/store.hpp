@@ -47,6 +47,7 @@
 #include <gecode/model/records/graph.hh>
 #include <gecode/model/records/scheduling.hh>
 #include <gecode/model/records/packing.hh>
+#include <gecode/model/records/set.hh>
 #include <gecode/model/records/branching.hh>
 #include <gecode/model/pool.hpp>
 
@@ -129,6 +130,12 @@ namespace Gecode::ModelDetail {
     static_assert(std::to_underlying(BoolVarBranch::SEL_CHB_MAX) == std::to_underlying(IntVarBranch::SEL_CHB_MAX));
     static_assert(std::to_underlying(BoolVarBranch::SEL_MERIT_MIN) == std::to_underlying(IntVarBranch::SEL_MERIT_MIN));
     static_assert(std::to_underlying(BoolVarBranch::SEL_MERIT_MAX) == std::to_underlying(IntVarBranch::SEL_MERIT_MAX));
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(std::to_underlying(SetVarBranch::SEL_CHB_SIZE_MAX) ==
+                  std::to_underlying(IntVarBranch::SEL_CHB_SIZE_MAX));
+    static_assert(std::to_underlying(SetVarBranch::SEL_MERIT_MIN) == std::to_underlying(IntVarBranch::SEL_MERIT_MIN));
+    static_assert(std::to_underlying(SetVarBranch::SEL_MERIT_MAX) == std::to_underlying(IntVarBranch::SEL_MERIT_MAX));
+#endif
 
     /// Value-selection flag of an assignment branch record.
     constexpr unsigned char assign_flag = 0x80;
@@ -144,6 +151,11 @@ namespace Gecode::ModelDetail {
     }
     static_assert(std::to_underlying(BoolAssign::SEL_RND) == std::to_underlying(BoolValBranch::SEL_RND));
     static_assert(std::to_underlying(BoolAssign::SEL_VAL_COMMIT) == std::to_underlying(BoolValBranch::SEL_VAL_COMMIT));
+#ifdef GECODE_HAS_SET_VARS
+    static_assert(std::to_underlying(SetAssign::SEL_RND_INC) == std::to_underlying(SetValBranch::SEL_RND_INC));
+    static_assert(std::to_underlying(SetAssign::SEL_RND_EXC) == std::to_underlying(SetValBranch::SEL_RND_EXC));
+    static_assert(std::to_underlying(SetAssign::SEL_VAL_COMMIT) == std::to_underlying(SetValBranch::SEL_VAL_COMMIT));
+#endif
     //@}
 
     struct CompileDiagnostics {
@@ -171,6 +183,150 @@ namespace Gecode::ModelDetail {
     // enumerators; a storage-only change needs a separate ModelDetail type.
     using IntDomain = ModelIntDomain;
     using BoolDomain = ModelBoolDomain;
+#ifdef GECODE_HAS_SET_VARS
+    struct SetDomain {
+        std::uint32_t first, glb_ranges, lub_ranges, card_min, card_max;
+    };
+    /**
+     * The operation of a SetRecord. Ite keeps its result set in control and
+     * its Boolean condition in auxiliary.
+     */
+    using SetOpcode = ModelSetOpcode;
+    /// The kind of a SetArrayRecord. A Union record whose op is SOT_DISJOINT_UNION
+    /// is a disjoint union; AtmostOne keeps its cardinality in a.
+    using SetArrayKind = ModelSetArrayKind;
+    using SetChannelKind = ModelSetChannelKind;
+    using RootsSizing = ModelRootsSizing;
+    struct SetChannelRecord {
+        std::uint32_t first, first_count, second, second_count, selector, result;
+        int first_offset, second_offset;
+        SetChannelKind kind;
+        unsigned char ipl;
+        /// Native for every kind but Roots.
+        RootsSizing sizing;
+        unsigned char padding;
+    };
+    /// Bits of SetArrayRecord::flags.
+    namespace SetArrayFlag {
+        /// The selector is a set variable.
+        constexpr unsigned char set_selector = 1;
+        /// The result is a set variable.
+        constexpr unsigned char set_result = 2;
+        /// The selector is an integer variable.
+        constexpr unsigned char int_selector = 4;
+        /// A matrix element: selector2 is the integer row selector.
+        constexpr unsigned char row_selector = 8;
+        /// Each set has a presence literal in the presence pool.
+        constexpr unsigned char optional = 16;
+    } // namespace SetArrayFlag
+    struct SetArrayRecord {
+        std::uint32_t first, count, literal_first, literal_count, presence_first, presence_count, selector, selector2,
+            result, width, height;
+        int offset, offset2, a, b;
+        SetArrayKind kind;
+        /// flags holds SetArrayFlag bits.
+        unsigned char op, ipl, flags;
+    };
+    /// The relation of a SetOpcode::Algebra record that posts the symmetric
+    /// difference, which has no SetOpType.
+    constexpr unsigned char symmetric_difference_relation = 255;
+    /// Bits of SetRecord::flags.
+    namespace SetFlag {
+        /// The relation is reified by control or by literal.
+        constexpr unsigned char reified = 1;
+    } // namespace SetFlag
+    struct SetRecord {
+        std::uint32_t left, right, control, auxiliary;
+        SetOpcode opcode;
+        /// flags holds SetFlag bits.
+        unsigned char relation, mode, ipl, flags, literal;
+    };
+    struct SetBranchRecord {
+        std::uint32_t first, count, state_index;
+        unsigned char variable_selections[max_tiebreak_selectors];
+        unsigned char variable_count, value_selection, completion;
+        // Whether the user retained every member; marked at compile entry.
+        unsigned char readable;
+    };
+    static_assert(sizeof(SetBranchRecord) == 20, "set branch records must remain compact");
+    /// Return the state that set value selection \a selection keeps.
+    constexpr BranchStateKind
+    set_value_state(unsigned char selection) {
+        const unsigned char code = value_code(selection);
+        return code == std::to_underlying(SetValBranch::SEL_RND_INC) ||
+                       code == std::to_underlying(SetValBranch::SEL_RND_EXC) ||
+                       code == std::to_underlying(SetValBranch::SEL_SOLUTION_RND_INC) ||
+                       code == std::to_underlying(SetValBranch::SEL_SOLUTION_RND_EXC)
+                   ? BranchStateKind::Seed
+                   : BranchStateKind::None;
+    }
+    /// Whether \a select follows stored solution values.
+    constexpr bool
+    is_solution_selection(SetValBranch::Select select) {
+        return select >= SetValBranch::SEL_SOLUTION_MIN_INC;
+    }
+    /// Return the fallback of the solution-guided selection \a select.
+    constexpr SetValBranch::Select
+    solution_fallback(SetValBranch::Select select) {
+        return static_cast<SetValBranch::Select>(std::to_underlying(select) -
+                                                 std::to_underlying(SetValBranch::SEL_SOLUTION_MIN_INC));
+    }
+    using SetGlobalKind = ModelSetGlobalKind;
+    /// Bits of SetGlobalRecord::flags.
+    namespace SetGlobalFlag {
+        /// The global is reified by control or by literal.
+        constexpr unsigned char reified = 1;
+        /// The reification is a literal, not a control variable.
+        constexpr unsigned char control_literal = 2;
+        /// A count compares against constant sets.
+        constexpr unsigned char constant_sets = 4;
+        /// A count has a constant result.
+        constexpr unsigned char constant_result = 8;
+        /// A cardinality global is closed over its cover values.
+        constexpr unsigned char closed = 16;
+        /// The value of a literal reification, 1 for false and 2 for true, in
+        /// the two bits from control_literal_value_shift; 0 without a literal.
+        constexpr unsigned char control_literal_value = 96;
+        constexpr unsigned int control_literal_value_shift = 5;
+    } // namespace SetGlobalFlag
+    struct SetGlobalRecord {
+        std::uint32_t set_first, set_count, int_first, int_count;
+        std::uint32_t value_first, value_count, bound_first, bound_count;
+        std::uint32_t control;
+        SetGlobalKind kind;
+        /// flags holds SetGlobalFlag bits.
+        unsigned char relation, mode, flags, ipl;
+    };
+    static_assert(sizeof(SetGlobalRecord) == 44, "set-global records must remain compact");
+    /// The pools of set-global records; set-global-legalization drops them.
+    struct SetGlobalPools {
+        Pool<std::uint32_t> sets, integers;
+        Pool<int> values, bounds;
+        Pool<SetGlobalRecord> records;
+    };
+    using SetExpressionUse = ModelSetExpressionUse;
+    struct SetExpressionRecord {
+        Model::SetExpr left, right;
+        /// Local indexes of the Materialize result and non-literal Reify control
+        std::uint32_t result, control;
+        SetExpressionUse use;
+        SetRelType relation;
+        unsigned char mode, literal;
+        ModelExprPropLevels levels;
+    };
+    /// Set variable domains and record pools.
+    struct SetModule {
+        Pool<int> bounds, values, weights, array_bounds;
+        Pool<std::uint32_t> array_sets, array_presences, channel_ints, channel_bools, channel_sets, branch_variables;
+        Pool<SetDomain> domains, array_literals;
+        Pool<SetRecord> records;
+        Pool<SetArrayRecord> array_records;
+        Pool<SetChannelRecord> channel_records;
+        Pool<SetBranchRecord> branches;
+        SetGlobalPools globals;
+        Pool<SetExpressionRecord> expressions;
+    };
+#endif
 
     /// One term coefficient*variable of an integer linear record.
     struct LinearTerm {
@@ -892,13 +1048,23 @@ namespace Gecode::ModelDetail {
     struct CustomObjective {
         Pool<std::uint32_t> integers;
         Pool<std::uint32_t> booleans;
+#ifdef GECODE_HAS_SET_VARS
+        Pool<std::uint32_t> sets;
+#endif
         const ModelObjectivePruneCallback prune;
         const ModelObjectiveCompareCallback compare;
 
         CustomObjective(Pool<std::uint32_t> integers0, Pool<std::uint32_t> booleans0,
+#ifdef GECODE_HAS_SET_VARS
+                        Pool<std::uint32_t> sets0,
+#endif
                         ModelObjectivePruneCallback prune0, ModelObjectiveCompareCallback compare0)
-            : integers(std::move(integers0)), booleans(std::move(booleans0)), prune(std::move(prune0)),
-              compare(std::move(compare0)) {}
+            : integers(std::move(integers0)), booleans(std::move(booleans0)),
+#ifdef GECODE_HAS_SET_VARS
+              sets(std::move(sets0)),
+#endif
+              prune(std::move(prune0)), compare(std::move(compare0)) {
+        }
     };
 
     /// The kind of a model objective.
@@ -1414,6 +1580,10 @@ namespace Gecode::ModelDetail {
         std::uint32_t bool_first;
         std::uint32_t int_count;
         std::uint32_t bool_count;
+#ifdef GECODE_HAS_SET_VARS
+        std::uint32_t set_first;
+        std::uint32_t set_count;
+#endif
     };
 
     /// The print function of a branching over \a Var.
@@ -1431,6 +1601,12 @@ namespace Gecode::ModelDetail {
     struct SolutionValuesOf<BoolVar> {
         using Type = IntSolutionValues;
     };
+#ifdef GECODE_HAS_SET_VARS
+    template <>
+    struct SolutionValuesOf<SetVar> {
+        using Type = SetSolutionValues;
+    };
+#endif
 
     /**
      * The functions of one branching over \a Var, as native posting takes
@@ -1512,7 +1688,15 @@ namespace Gecode::ModelDetail {
     };
 
     /// The variables of one trace declaration, or none for a general trace.
-    enum class TraceKind : unsigned char { General, Integer, Boolean };
+    enum class TraceKind : unsigned char {
+        General,
+        Integer,
+        Boolean
+#ifdef GECODE_HAS_SET_VARS
+        ,
+        Set
+#endif
+    };
 
     /**
      * One trace declaration. The traced variables are the custom
@@ -1532,6 +1716,9 @@ namespace Gecode::ModelDetail {
         // Declared dependencies are local indexes, addressed by CustomRecord.
         Pool<std::uint32_t> int_dependencies;
         Pool<std::uint32_t> bool_dependencies;
+#ifdef GECODE_HAS_SET_VARS
+        Pool<std::uint32_t> set_dependencies;
+#endif
         Pool<std::shared_ptr<const CustomCallback>> callbacks;
         Pool<CustomRecord> records;
         Pool<BranchObjectRecord> branch_objects;
@@ -1539,8 +1726,14 @@ namespace Gecode::ModelDetail {
         // The integer pool also holds the functions of integer assignments.
         BranchFunctionPool<IntVar> int_branch_functions;
         BranchFunctionPool<BoolVar> bool_branch_functions;
+#ifdef GECODE_HAS_SET_VARS
+        BranchFunctionPool<SetVar> set_branch_functions;
+#endif
         BranchSymmetryPool int_branch_symmetries;
         BranchSymmetryPool bool_branch_symmetries;
+#ifdef GECODE_HAS_SET_VARS
+        BranchSymmetryPool set_branch_symmetries;
+#endif
     };
 
     /**
@@ -1554,6 +1747,10 @@ namespace Gecode::ModelDetail {
             return &custom.int_dependencies;
         case TraceKind::Boolean:
             return &custom.bool_dependencies;
+#ifdef GECODE_HAS_SET_VARS
+        case TraceKind::Set:
+            return &custom.set_dependencies;
+#endif
         case TraceKind::General:
             break;
         }
@@ -1568,6 +1765,10 @@ namespace Gecode::ModelDetail {
             return custom.int_branch_functions;
         else if constexpr (std::is_same_v<Var, BoolVar>)
             return custom.bool_branch_functions;
+#ifdef GECODE_HAS_SET_VARS
+        else if constexpr (std::is_same_v<Var, SetVar>)
+            return custom.set_branch_functions;
+#endif
     }
 
     /// Return the branch symmetry pool of the family of \a Var in \a custom.
@@ -1578,6 +1779,10 @@ namespace Gecode::ModelDetail {
             return custom.int_branch_symmetries;
         else if constexpr (std::is_same_v<Var, BoolVar>)
             return custom.bool_branch_symmetries;
+#ifdef GECODE_HAS_SET_VARS
+        else if constexpr (std::is_same_v<Var, SetVar>)
+            return custom.set_branch_symmetries;
+#endif
     }
 
     struct OutputCallback;
@@ -1587,6 +1792,10 @@ namespace Gecode::ModelDetail {
         std::uint32_t bool_first;
         std::uint32_t int_count;
         std::uint32_t bool_count;
+#ifdef GECODE_HAS_SET_VARS
+        std::uint32_t set_first;
+        std::uint32_t set_count;
+#endif
     };
 
     struct GridIndexStore {
@@ -1746,6 +1955,15 @@ namespace Gecode::ModelDetail {
         BranchObject,
         Trace,
         OpenIntList
+#ifdef GECODE_HAS_SET_VARS
+        ,
+        Set,
+        SetGlobal,
+        SetArray,
+        SetChannel,
+        SetBranch,
+        SetExpression
+#endif
         /// Not an operation kind: one past the last kind, so that a kind
         /// appended before it counts. Only operation_kind_count reads it, and
         /// exhaustive switches route it to their unreachable path.
@@ -1802,6 +2020,11 @@ namespace Gecode::ModelDetail {
         Pool<BoolDomain> bool_domains;
         // Absent means every authored Boolean is retained.
         ValuePtr<BitPool> bool_retained;
+#ifdef GECODE_HAS_SET_VARS
+        ValuePtr<SetModule> sets;
+        // Absent means every authored set is retained.
+        ValuePtr<BitPool> set_retained;
+#endif
         Pool<LinearTerm> linear_terms;
         Pool<LinearRecord> linears;
         ValuePtr<CoreModule> core;
@@ -1908,12 +2131,56 @@ namespace Gecode::ModelDetail {
         static inline VarArray variables(Space& home, const Records& r);
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// The set variable family.
+    struct SetFamily {
+        using Ref = SetRef;
+        using Var = SetVar;
+        using VarArray = SetVarArray;
+        using VarArgs = SetVarArgs;
+        using Value = IntSet;
+        static constexpr ModelVariableType type = ModelVariableType::Set;
+        static constexpr const char* article = "a";
+        static constexpr const char* noun = "set";
+        static constexpr const char* reader = "ModelSpace::set_values";
+        static std::size_t
+        count(const Records& r) noexcept {
+            return r.sets ? r.sets->domains.size() : 0;
+        }
+        static ValuePtr<BitPool>&
+        retained(Records& r) noexcept {
+            return r.set_retained;
+        }
+        static const ValuePtr<BitPool>&
+        retained(const Records& r) noexcept {
+            return r.set_retained;
+        }
+        static std::span<const std::uint32_t>
+        declared(const DependencySpans& dependencies) noexcept {
+            return dependencies.sets;
+        }
+        static Value
+        value(const Var& variable) {
+            SetVarGlbRanges ranges(variable);
+            return IntSet(ranges);
+        }
+        /// Create the variables of the family of \a r in \a home (defined
+        /// in runtime.cpp, the only caller, so construction inlines it).
+        static inline VarArray variables(Space& home, const Records& r);
+    };
+#endif
+
     /// A list of variable families.
     template <class... F>
     struct FamilyList {};
 
     /// The enabled variable families, in family index order.
-    using Families = FamilyList<IntFamily, BoolFamily>;
+    using Families = FamilyList<IntFamily, BoolFamily
+#ifdef GECODE_HAS_SET_VARS
+                                ,
+                                SetFamily
+#endif
+                                >;
 
     /// The native variable arrays of the families of a list (unevaluated).
     template <class... F>
@@ -2182,7 +2449,11 @@ namespace Gecode::ModelDetail {
     /// Whether \a r has expression records that expression-legalization lowers.
     inline bool
     has_expression_records(const Records& r) noexcept {
-        return (r.core && (!r.core->int_expressions.empty() || !r.core->bool_expressions.empty()));
+        return (r.core && (!r.core->int_expressions.empty() || !r.core->bool_expressions.empty()))
+#ifdef GECODE_HAS_SET_VARS
+               || (r.sets && !r.sets->expressions.empty())
+#endif
+            ;
     }
 
     /// The records of a model under construction with the identity that

@@ -325,10 +325,19 @@ namespace Gecode::ModelDetail {
      */
     template <class Record>
     DependencySpans
-    dependency_spans(const Record& record, const Pool<std::uint32_t>& integers,
-                     const Pool<std::uint32_t>& booleans) noexcept {
+    dependency_spans(const Record& record, const Pool<std::uint32_t>& integers, const Pool<std::uint32_t>& booleans
+#ifdef GECODE_HAS_SET_VARS
+                     ,
+                     const Pool<std::uint32_t>& sets
+#endif
+                     ) noexcept {
         return {dependency_span(integers, record.int_first, record.int_count),
-                dependency_span(booleans, record.bool_first, record.bool_count)};
+                dependency_span(booleans, record.bool_first, record.bool_count)
+#ifdef GECODE_HAS_SET_VARS
+                    ,
+                dependency_span(sets, record.set_first, record.set_count)
+#endif
+        };
     }
 
     /// Mark in \a read the compiled variables of the authored \a dependencies
@@ -360,6 +369,10 @@ namespace Gecode::ModelDetail {
     void add_completion(ModelSpace& home, const IntVarArgs& ints, const BoolVarArgs& bools,
                         const TieBreak<IntVarBranch>& int_variables, const IntValBranch& int_values,
                         const BoolVarBranch& bool_variables, const BoolValBranch& bool_values);
+#ifdef GECODE_HAS_SET_VARS
+    void add_completion(ModelSpace& home, const SetVarArgs& sets, const TieBreak<SetVarBranch>& variables,
+                        const SetValBranch& values);
+#endif
     //@}
 
 } // namespace Gecode::ModelDetail

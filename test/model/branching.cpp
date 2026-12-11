@@ -134,6 +134,22 @@ namespace Test::Model { namespace {
             return solution && solution->values(board) == std::vector<unsigned char>({1, 0, 1, 0}) &&
                    solution->values(shown) == std::vector<unsigned char>({1, 1});
         }
+#ifdef GECODE_HAS_SET_VARS
+        /// Whether set branching over auxiliaries assigns them.
+        static bool
+        branches_sets() {
+            Gecode::Model model;
+            SetAux helper = model.set_aux(IntSet::empty, IntSet(1, 2));
+            SetRef shown = model.set_var(IntSet::empty, IntSet(1, 2));
+            rel(model, shown == helper);
+            branch(model, std::vector<SetAux>{helper}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            const auto solution = first_solution(model);
+            if (!solution)
+                return false;
+            const std::vector<IntSet> values = solution->values({shown});
+            return values.size() == 1U && values[0].size() == 2U && values[0].min() == 1 && values[0].max() == 2;
+        }
+#endif
         /// Whether every family rejects a compound entry without recording.
         static bool
         rejects_compound_entries() {
@@ -142,8 +158,7 @@ namespace Test::Model { namespace {
             IntAux helper = model.int_aux(0, 3);
             BoolRef b = model.bool_var();
             BoolAux flag = model.bool_aux();
-            return !(
-                !rejects_compound(model, [&] { branch(model, {x, helper + 1}, INT_VAR_NONE(), INT_VAL_MIN()); }) ||
+            if (!rejects_compound(model, [&] { branch(model, {x, helper + 1}, INT_VAR_NONE(), INT_VAL_MIN()); }) ||
                 !rejects_compound(model,
                                   [&] {
                                       branch(model, {x + helper}, tiebreak(INT_VAR_SIZE_MIN(), INT_VAR_DEGREE_MAX()),
@@ -154,7 +169,19 @@ namespace Test::Model { namespace {
                 !rejects_compound(model, [&] { branch(model, {b, b && flag}, BOOL_VAR_NONE(), BOOL_VAL_MIN()); }) ||
                 !rejects_compound(model, [&] { assign(model, {b, b || flag}, BOOL_VAR_NONE(), BOOL_ASSIGN_MIN()); }) ||
                 !rejects_compound(model, [&] { branch(model, !b, BOOL_VAL_MIN()); }) ||
-                !rejects_compound(model, [&] { assign(model, b && flag, BOOL_ASSIGN_MIN()); }));
+                !rejects_compound(model, [&] { assign(model, b && flag, BOOL_ASSIGN_MIN()); }))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            SetRef s = model.set_var(IntSet::empty, IntSet(1, 2));
+            SetAux t = model.set_aux(IntSet::empty, IntSet(1, 2));
+            return !(
+                !rejects_compound(model, [&] { branch(model, {s, s | t}, SET_VAR_NONE(), SET_VAL_MIN_INC()); }) ||
+                !rejects_compound(model, [&] { assign(model, {s, s & t}, SET_VAR_NONE(), SET_ASSIGN_MIN_INC()); }) ||
+                !rejects_compound(model, [&] { branch(model, s | t, SET_VAL_MIN_INC()); }) ||
+                !rejects_compound(model, [&] { assign(model, s & t, SET_ASSIGN_MIN_INC()); }));
+#else
+            return true;
+#endif
         }
         /// Whether empty integer and Boolean collections record a branching
         /// or assignment and empty set and float collections record none.
@@ -167,6 +194,10 @@ namespace Test::Model { namespace {
             assign(model, Gecode::Model::BoolExprArgs(), BOOL_VAR_NONE(), BOOL_ASSIGN_MIN());
             if (model.operation_count() != count + 3)
                 return false;
+#ifdef GECODE_HAS_SET_VARS
+            branch(model, Gecode::Model::SetExprArgs(), SET_VAR_NONE(), SET_VAL_MIN_INC());
+            assign(model, Gecode::Model::SetExprArgs(), SET_VAR_NONE(), SET_ASSIGN_MIN_INC());
+#endif
             return model.operation_count() == count + 3;
         }
 
@@ -177,6 +208,9 @@ namespace Test::Model { namespace {
             return check(branches_integers(), "integer branch shapes") &&
                    check(branches_tie_break_row(), "integer tie-break over a row") &&
                    check(branches_booleans(), "Boolean branch shapes") &&
+#ifdef GECODE_HAS_SET_VARS
+                   check(branches_sets(), "set branch over auxiliaries") &&
+#endif
                    check(rejects_compound_entries(), "compound branch entries") &&
                    check(records_empty_collections(), "empty branch collections");
         }
@@ -540,6 +574,64 @@ namespace Test::Model { namespace {
             return out.str();
         }
     };
+#ifdef GECODE_HAS_SET_VARS
+
+    struct SetSelectorFamily {
+        using Case = SelectorCase<SetVarBranch, SetValBranch, SetVar>;
+        class Native : public Space {
+        public:
+            SetVarArray x;
+            Native() : x(*this, 4) {
+                x[0] = SetVar(*this, IntSet::empty, IntSet(0, 3), 1, 2);
+                x[1] = SetVar(*this, IntSet::empty, IntSet(0, 4), 0, 3);
+                x[2] = SetVar(*this, IntSet::empty, IntSet(1, 3), 1, 3);
+                x[3] = SetVar(*this, IntSet(2, 2), IntSet(0, 2), 1, 2);
+                rel(*this, x[0], SRT_DISJOINT, x[1]);
+                rel(*this, x[1], SRT_DISJOINT, x[2]);
+                rel(*this, x[2], SRT_SUP, x[3]);
+            }
+            Native(Native& s) : Space(s) {
+                x.update(*this, s.x);
+            }
+            Space*
+            copy() override {
+                return new Native(*this);
+            }
+        };
+        static std::vector<SetRef>
+        build(Gecode::Model& model) {
+            std::vector<SetRef> x = {
+                model.set_var(IntSet::empty, IntSet(0, 3), 1, 2), model.set_var(IntSet::empty, IntSet(0, 4), 0, 3),
+                model.set_var(IntSet::empty, IntSet(1, 3), 1, 3), model.set_var(IntSet(2, 2), IntSet(0, 2), 1, 2)};
+            rel(model, x[0], SRT_DISJOINT, x[1]);
+            rel(model, x[1], SRT_DISJOINT, x[2]);
+            rel(model, x[2], SRT_SUP, x[3]);
+            return x;
+        }
+        static void
+        post(Native& home, const Case& c) {
+            post_selector_case(home, home.x.slice(0, 1, 2), home.x.slice(2, 1, 2), SetVarArgs(home.x), c);
+        }
+        static void
+        post(Gecode::Model& model, const std::vector<SetRef>& x, const Case& c) {
+            post_selector_case(model, first_half(x), second_half(x), x, c);
+        }
+        static std::string
+        text(const Native& s) {
+            std::ostringstream out;
+            for (SetVar v : s.x)
+                out << v << ' ';
+            return out.str();
+        }
+        static std::string
+        text(const ModelSpace& s, const std::vector<SetRef>& x) {
+            std::ostringstream out;
+            for (SetRef v : x)
+                out << s.var(v) << ' ';
+            return out.str();
+        }
+    };
+#endif
 
     /**
      * Whether the Model branching of \a c searches as its native posting does,
@@ -677,6 +769,53 @@ namespace Test::Model { namespace {
             return same_selector_searches<BoolSelectorFamily>(cases, "Boolean");
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_selectors() {
+            using Case = SetSelectorFamily::Case;
+            const Rnd r(13);
+            const Case cases[] = {
+                {SET_VAR_NONE(), SET_VAL_MIN_INC()},
+                {SET_VAR_RND(r), SET_VAL_MIN_INC()},
+                {SET_VAR_DEGREE_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_DEGREE_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_AFC_MIN(0.9), SET_VAL_MIN_INC()},
+                {SET_VAR_AFC_MAX(0.8), SET_VAL_MIN_INC()},
+                {SET_VAR_ACTION_MIN(0.9), SET_VAL_MIN_INC()},
+                {SET_VAR_ACTION_MAX(0.8), SET_VAL_MIN_INC()},
+                {SET_VAR_CHB_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_CHB_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_MIN_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_MIN_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_MAX_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_MAX_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_SIZE_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_DEGREE_SIZE_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_DEGREE_SIZE_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_AFC_SIZE_MIN(0.9), SET_VAL_MIN_INC()},
+                {SET_VAR_AFC_SIZE_MAX(0.8), SET_VAL_MIN_INC()},
+                {SET_VAR_ACTION_SIZE_MIN(0.9), SET_VAL_MIN_INC()},
+                {SET_VAR_ACTION_SIZE_MAX(0.8), SET_VAL_MIN_INC()},
+                {SET_VAR_CHB_SIZE_MIN(), SET_VAL_MIN_INC()},
+                {SET_VAR_CHB_SIZE_MAX(), SET_VAL_MIN_INC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MIN_EXC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MED_INC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MED_EXC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MAX_INC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MAX_EXC()},
+                {SET_VAR_SIZE_MIN(), SET_VAL_RND_INC(r)},
+                {SET_VAR_SIZE_MIN(), SET_VAL_RND_EXC(r)},
+                {tiebreak(SET_VAR_DEGREE_MAX(), SET_VAR_CHB_SIZE_MIN(), SET_VAR_MIN_MAX()), SET_VAL_MAX_EXC()},
+                {tiebreak(SET_VAR_AFC_SIZE_MAX(0.9), SET_VAR_ACTION_MIN(0.8), SET_VAR_SIZE_MAX(), SET_VAR_RND(r)),
+                 SET_VAL_RND_INC(r)},
+                {SET_VAR_RND(r), SET_VAL_RND_EXC(r), true},
+            };
+            return same_selector_searches<SetSelectorFamily>(cases, "set");
+        }
+
+#endif
+
         /// Selectors with a prebuilt object stay unsupported.
         static bool
         rejects_unsupported() {
@@ -694,7 +833,13 @@ namespace Test::Model { namespace {
         NativeSelectorParity() : Test::Base("Model::Runtime::Branching::NativeSelectorParity") {}
         bool
         run() override {
-            return !(!int_selectors() || !bool_selectors() || !rejects_unsupported());
+            if (!int_selectors() || !bool_selectors() || !rejects_unsupported())
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!set_selectors())
+                return false;
+#endif
+            return true;
         }
     } native_selector_parity;
 
@@ -862,6 +1007,33 @@ namespace Test::Model { namespace {
     bool_print(const Space&, const Brancher&, unsigned int a, BoolVar, int i, const int& n, std::ostream& out) {
         out << 'b' << i << (a == 0 ? " = " : " != ") << n;
     }
+#ifdef GECODE_HAS_SET_VARS
+
+    double
+    set_merit(const Space&, SetVar x, int i) {
+        return x.unknown_size() * 4 + i;
+    }
+
+    int
+    set_value(const Space&, SetVar x, int) {
+        return SetVarUnknownValues(x).val();
+    }
+
+    void
+    set_commit(Space& home, unsigned int a, SetVar x, int, int n) {
+        dom(home, x, a == 0 ? SRT_SUP : SRT_DISJOINT, n);
+    }
+
+    bool
+    set_filter(const Space&, SetVar, int i) {
+        return i != 1;
+    }
+
+    void
+    set_print(const Space&, const Brancher&, unsigned int a, SetVar, int i, const int& n, std::ostream& out) {
+        out << 's' << i << (a == 0 ? " has " : " lacks ") << n;
+    }
+#endif
 
     /// Integers and Booleans that a branch plan replaces as a whole.
     struct PlanFamily {
@@ -1031,6 +1203,24 @@ namespace Test::Model { namespace {
             return same_function_trees<BoolSelectorFamily>(cases, "Boolean");
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_functions() {
+            using Case = SetSelectorFamily::Case;
+            const Case cases[] = {
+                {SET_VAR_MERIT_MIN(set_merit), SET_VAL_MIN_INC()},
+                {SET_VAR_MERIT_MAX(set_merit, half_limit), SET_VAL_MIN_INC()},
+                {tiebreak(SET_VAR_SIZE_MIN(half_limit), SET_VAR_ACTION_MAX(0.9, half_limit)), SET_VAL_MIN_INC()},
+                {SET_VAR_NONE(), SET_VAL(set_value)},
+                {SET_VAR_NONE(), SET_VAL(set_value, set_commit)},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MIN_INC(), false, set_filter},
+                {SET_VAR_SIZE_MIN(), SET_VAL_MIN_INC(), false, nullptr, set_print},
+                {SET_VAR_MERIT_MAX(set_merit), SET_VAL(set_value, set_commit), true, set_filter, set_print},
+            };
+            return same_function_trees<SetSelectorFamily>(cases, "set");
+        }
+#endif
+
         /// Branch on the first three variables of \a home by the last one.
         static void
         post_copy_source(IntSelectorFamily::Native& home) {
@@ -1170,6 +1360,9 @@ namespace Test::Model { namespace {
             Gecode::Model model;
             const IntRef i = model.int_var(0, 1);
             const BoolRef b = model.bool_var();
+#ifdef GECODE_HAS_SET_VARS
+            const SetRef s = model.set_var(IntSet::empty, IntSet(0, 1));
+#endif
             const auto revision = Inspector::revision(model);
             bool rejected = rejects_selector([&] { branch(model, {i}, INT_VAR_MERIT_MAX(nullptr), INT_VAL_MIN()); },
                                              "integer merit selector without a merit function") &&
@@ -1179,6 +1372,11 @@ namespace Test::Model { namespace {
                                              "integer value selector without a value function") &&
                             rejects_selector([&] { assign(model, {i}, INT_VAR_NONE(), INT_ASSIGN(nullptr)); },
                                              "value selector without a value function");
+#ifdef GECODE_HAS_SET_VARS
+            rejected = rejected && rejects_selector(
+                                       [&] { branch(model, std::vector<SetRef>{s}, SET_VAR_NONE(), SET_VAL(nullptr)); },
+                                       "set value selector without a value function");
+#endif
             return rejected && Inspector::revision(model) == revision && model.operation_count() == 0;
         }
 
@@ -1186,8 +1384,13 @@ namespace Test::Model { namespace {
         BranchFunctionParity() : Test::Base("Model::Runtime::Branching::FunctionParity") {}
         bool
         run() override {
-            return !(!int_functions() || !bool_functions() || !copies() || !plans() || !barriers() ||
-                     !rejects_missing());
+            if (!int_functions() || !bool_functions() || !copies() || !plans() || !barriers() || !rejects_missing())
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!set_functions())
+                return false;
+#endif
+            return true;
         }
     } branch_function_parity;
 
@@ -1270,6 +1473,43 @@ namespace Test::Model { namespace {
                          "Boolean assign of one variable with a value function");
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_forms() {
+            return check(same_posting_tree<SetSelectorFamily>(
+                             [](auto& home, const auto& x) { assign(home, x, SET_VAR_NONE(), SET_ASSIGN_MIN_INC()); }),
+                         "set assign") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, tiebreak(SET_VAR_SIZE_MIN(), SET_VAR_DEGREE_MAX()), SET_ASSIGN_MAX_EXC());
+                         }),
+                         "set assign with a tiebreak") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, SET_VAR_RND(Rnd(5)), SET_ASSIGN_RND_INC(Rnd(7)));
+                         }),
+                         "set assign with generators") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x, SET_VAR_MERIT_MAX(set_merit), SET_ASSIGN(set_value, set_commit),
+                                    set_filter, set_print);
+                         }),
+                         "set assign with functions") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             branch(home, x[1], SET_VAL_MED_EXC(), set_print);
+                             branch(home, x, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                         }),
+                         "set branch over one variable") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x[0], SET_ASSIGN_MAX_INC(), set_print);
+                             branch(home, x, SET_VAR_NONE(), SET_VAL_MIN_EXC());
+                         }),
+                         "set assign of one variable") &&
+                   check(same_posting_tree<SetSelectorFamily>([](auto& home, const auto& x) {
+                             assign(home, x[2], SET_ASSIGN(set_value, set_commit));
+                             branch(home, x, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                         }),
+                         "set assign of one variable with functions");
+        }
+#endif
+
         /// Assignments reject a value selector without its function, and a
         /// branch plan rejects a Boolean assignment.
         static bool
@@ -1280,6 +1520,11 @@ namespace Test::Model { namespace {
                                              "Boolean assignment value selector without a value function") &&
                             rejects_selector([&] { assign(model, b, BOOL_ASSIGN(nullptr)); },
                                              "Boolean assignment value selector without a value function");
+#ifdef GECODE_HAS_SET_VARS
+            const SetRef s = model.set_var(IntSet::empty, IntSet(0, 1));
+            rejected = rejected && rejects_selector([&] { assign(model, s, SET_ASSIGN(nullptr)); },
+                                                    "set assignment value selector without a value function");
+#endif
             if (!rejected || model.operation_count() != 0)
                 return false;
             assign(model, {b}, BOOL_VAR_NONE(), BOOL_ASSIGN_MIN());
@@ -1301,7 +1546,13 @@ namespace Test::Model { namespace {
         BranchAssignForms() : Test::Base("Model::Runtime::Branching::AssignForms") {}
         bool
         run() override {
-            return !(!int_forms() || !bool_forms() || !check(rejects_misuse(), "assignment misuse"));
+            if (!int_forms() || !bool_forms() || !check(rejects_misuse(), "assignment misuse"))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!set_forms())
+                return false;
+#endif
+            return true;
         }
     } branch_assign_forms;
 
@@ -1377,6 +1628,36 @@ namespace Test::Model { namespace {
             return model_text(s, b);
         }
     };
+#ifdef GECODE_HAS_SET_VARS
+
+    /// Singleton sets over 0..2 in a two by two grid.
+    struct SymmetrySetFamily {
+        class Native : public Space {
+        public:
+            SetVarArray s;
+            Native() : s(*this, 4, IntSet::empty, IntSet(0, 2), 1, 1) {}
+            Native(Native& home) : Space(home) {
+                s.update(*this, home.s);
+            }
+            Space*
+            copy() override {
+                return new Native(*this);
+            }
+        };
+        static Gecode::Model::SetRefArray
+        build(Gecode::Model& model) {
+            return model.set_vars(4, IntSet::empty, IntSet(0, 2), 1, 1);
+        }
+        static std::string
+        text(const Native& home) {
+            return native_text(home.s);
+        }
+        static std::string
+        text(const ModelSpace& home, const Gecode::Model::SetRefArray& s) {
+            return model_text(home, s);
+        }
+    };
+#endif
 
     /// Integers whose first two are equal.
     struct SymmetryEqualFamily {
@@ -1712,6 +1993,48 @@ namespace Test::Model { namespace {
                        });
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_symmetries() {
+            using M = Gecode::Model::SetRefArray;
+            using N = SymmetrySetFamily::Native;
+            return same_symmetry_tree<SymmetrySetFamily>(
+                       "set variables",
+                       [](N& home) {
+                           branch(home, home.s, SET_VAR_NONE(), SET_VAL_MIN_INC(),
+                                  native_symmetries({variable_symmetry(SetVarArgs(home.s))}));
+                       },
+                       [](Gecode::Model& model, const M& s) {
+                           branch(model, s, SET_VAR_NONE(), SET_VAL_MIN_INC(), {variable_symmetry(s)});
+                       }) &&
+                   same_symmetry_tree<SymmetrySetFamily>(
+                       "set values",
+                       [](N& home) {
+                           branch(home, home.s, SET_VAR_NONE(), SET_VAL_MIN_INC(),
+                                  native_symmetries({value_symmetry(IntArgs({0, 1, 2})),
+                                                     variable_sequence_symmetry(SetVarArgs(home.s), 2)}));
+                       },
+                       [](Gecode::Model& model, const M& s) {
+                           branch(model, s, SET_VAR_NONE(), SET_VAL_MIN_INC(),
+                                  {value_symmetry(IntArgs({0, 1, 2})), variable_sequence_symmetry(s, 2)});
+                       }) &&
+                   same_symmetry_tree<SymmetrySetFamily>(
+                       "set matrix",
+                       [](N& home) {
+                           const Matrix<SetVarArray> m(home.s, 2, 2);
+                           branch(home, home.s, SET_VAR_NONE(), SET_VAL_MAX_EXC(),
+                                  native_symmetries({rows_interchange(m), columns_interchange(m), rows_reflect(m),
+                                                     columns_reflect(m), diagonal_reflect(m)}));
+                       },
+                       [](Gecode::Model& model, const M& s) {
+                           const auto m = model.matrix(s, 2, 2);
+                           branch(model, s, SET_VAR_NONE(), SET_VAL_MAX_EXC(),
+                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), columns_reflect(m),
+                                   diagonal_reflect(m)});
+                       });
+        }
+#endif
+
         /// Compilation keeps the variables that symmetries name as posted.
         static bool
         barriers() {
@@ -1865,7 +2188,13 @@ namespace Test::Model { namespace {
         BranchSymmetryParity() : Test::Base("Model::Runtime::Branching::SymmetryParity") {}
         bool
         run() override {
-            return !(!int_symmetries() || !bool_symmetries() || !barriers() || !copies() || !plans() || !rejects());
+            if (!int_symmetries() || !bool_symmetries() || !barriers() || !copies() || !plans() || !rejects())
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!set_symmetries())
+                return false;
+#endif
+            return true;
         }
     } branch_symmetry_parity;
 
@@ -2331,6 +2660,20 @@ namespace Test::Model { namespace {
         sv.update(x);
         return sv;
     }
+#ifdef GECODE_HAS_SET_VARS
+
+    /// Return set solution values storing \a values.
+    SetSolutionValues
+    set_solution_values(std::initializer_list<IntSet> values) {
+        ValueSpace home;
+        SetVarArgs x;
+        for (const IntSet& v : values)
+            x << SetVar(home, v, v);
+        SetSolutionValues sv(x.size());
+        sv.update(x);
+        return sv;
+    }
+#endif
 
     /// Return the node count of DFS over the native posting of \a c.
     template <class Family>
@@ -2529,6 +2872,25 @@ namespace Test::Model { namespace {
                    check(prints_last_conflict(model), "a Boolean branching keeps its conflict set");
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_selectors() {
+            using Case = SetSelectorFamily::Case;
+            const SetSolutionValues sv = set_solution_values({IntSet({1, 3}), IntSet::empty, IntSet({2})});
+            const Case cases[] = {
+                {SET_VAR_LAST_CONFLICT(2, SET_VAR_SIZE_MIN()), SET_VAL_MIN_INC()},
+                {SET_VAR_NONE(), SET_VAL_SOLUTION(sv, SET_VAL_MIN_INC()), false, nullptr, set_print},
+                {SET_VAR_NONE(), SET_VAL_SOLUTION(sv, SET_VAL_MAX_EXC()), false, nullptr, set_print},
+            };
+            Gecode::Model model;
+            const auto x = SetSelectorFamily::build(model);
+            SetSelectorFamily::post(model, x, cases[0]);
+            return same_selector_searches<SetSelectorFamily>(cases, "set last-conflict or solution") &&
+                   same_function_tree<SetSelectorFamily>(cases[1]) && same_function_tree<SetSelectorFamily>(cases[2]) &&
+                   check(prints_last_conflict(model), "a set branching keeps its conflict set");
+        }
+#endif
+
         /// A declared merit object composes with last-conflict selection.
         static bool
         declared_merit() {
@@ -2673,12 +3035,62 @@ namespace Test::Model { namespace {
                        "solution-guided value selection is unsupported");
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        static bool
+        set_rejects() {
+            Gecode::Model model;
+            const auto s = model.set_vars(2, IntSet::empty, IntSet(0, 2));
+            const SetSolutionValues sv(2);
+            const SetVarBranch lc = SET_VAR_LAST_CONFLICT(2, SET_VAR_SIZE_MIN());
+            return rejects_symmetry<UnsupportedLastConflict>(
+                       model, "set symmetries with last conflict",
+                       [&] { branch(model, s, lc, SET_VAL_MIN_INC(), {variable_symmetry(s)}); }) &&
+                   rejects_symmetry<Int::LDSBBadValueSelection>(model, "set symmetries with solution values",
+                                                                [&] {
+                                                                    branch(model, s, SET_VAR_NONE(),
+                                                                           SET_VAL_SOLUTION(sv, SET_VAL_MIN_INC()),
+                                                                           {variable_symmetry(s)});
+                                                                }) &&
+                   rejects_symmetry<UnsupportedLastConflict>(model, "set assignment",
+                                                             [&] { assign(model, s, lc, SET_ASSIGN_MIN_INC()); }) &&
+                   rejects_symmetry<UnsupportedLastConflict>(
+                       model, "set tiebreak",
+                       [&] { branch(model, s, tiebreak(SET_VAR_DEGREE_MAX(), lc), SET_VAL_MIN_INC()); }) &&
+                   set_rejects_empty();
+        }
+
+        /// An empty branching is rejected as a nonempty one is.
+        static bool
+        set_rejects_empty() {
+            Gecode::Model model;
+            const Gecode::Model::SetExprArgs none;
+            const SetSolutionValues sv(1);
+            const SetVarBranch lc = SET_VAR_LAST_CONFLICT(2, SET_VAR_SIZE_MIN());
+            return rejects_symmetry<UnsupportedLastConflict>(model, "empty set assignment",
+                                                             [&] { assign(model, none, lc, SET_ASSIGN_MIN_INC()); }) &&
+                   rejects_symmetry<UnsupportedLastConflict>(
+                       model, "empty set tiebreak",
+                       [&] { branch(model, none, tiebreak(SET_VAR_DEGREE_MAX(), lc), SET_VAL_MIN_INC()); }) &&
+                   rejects_symmetry<Int::LDSBBadValueSelection>(
+                       model, "empty set symmetries with solution values", [&] {
+                           branch(model, none, SET_VAR_NONE(), SET_VAL_SOLUTION(sv, SET_VAL_MIN_INC()),
+                                  ModelSymmetries());
+                       });
+        }
+#endif
+
     public:
         BranchLastConflictSolution() : Test::Base("Model::Runtime::Branching::LastConflictSolution") {}
         bool
         run() override {
-            return !(!int_selectors() || !bool_selectors() || !declared_merit() || !positions() ||
-                     !last_conflict_optimizes() || !symmetries() || !rejects());
+            if (!int_selectors() || !bool_selectors() || !declared_merit() || !positions() ||
+                !last_conflict_optimizes() || !symmetries() || !rejects())
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!set_selectors() || !set_rejects())
+                return false;
+#endif
+            return true;
         }
     } branch_last_conflict_solution;
 
@@ -2749,6 +3161,20 @@ namespace Test::Model { namespace {
                 rejects_symmetry<Unknown>(model, "Boolean assignment", [&] {
                     assign(model, b, BOOL_VAR_NONE(), unknown_selector<BoolAssign>(128));
                 });
+#ifdef GECODE_HAS_SET_VARS
+            const auto s = model.set_vars(2, IntSet::empty, IntSet(0, 2));
+            const Gecode::Model::SetExprArgs no_sets;
+            rejected = rejected &&
+                       rejects_symmetry<Set::UnknownBranching>(
+                           model, "set variable",
+                           [&] { branch(model, s, unknown_selector<SetVarBranch>(256), SET_VAL_MIN_INC()); }) &&
+                       rejects_symmetry<Set::UnknownBranching>(
+                           model, "set value",
+                           [&] { branch(model, no_sets, SET_VAR_NONE(), unknown_selector<SetValBranch>(128)); }) &&
+                       rejects_symmetry<Set::UnknownBranching>(model, "set assignment", [&] {
+                           assign(model, s, SET_VAR_NONE(), unknown_selector<SetAssign>(128));
+                       });
+#endif
             return rejected;
         }
     } branch_unknown_selectors;

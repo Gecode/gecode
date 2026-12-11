@@ -113,6 +113,12 @@ namespace Test::Model::Semantic { namespace {
         {"flatzinc.hh", "var_sqr_sym", "", excluded, symmetry_breaking},
         {"flatzinc.hh", "flatzinc_auxiliary_completion", "", excluded, not_a_constraint},
         {"flatzinc.hh", "seed_flatzinc_random", "", excluded, not_a_constraint},
+#if defined(GECODE_HAS_SET_VARS) || defined(GECODE_HAS_FLOAT_VARS)
+        {"flatzinc.hh", "flatzinc_completion_branch", "", excluded, not_a_constraint},
+#endif
+#ifdef GECODE_HAS_SET_VARS
+        {"set.hh", "expr", "", excluded, creates_auxiliary},
+#endif
     };
 
     /// A posting function declared in an installed header
@@ -190,7 +196,11 @@ namespace Test::Model::Semantic { namespace {
     Macro
     feature_macro(const std::string& macro) {
         if (macro == "GECODE_HAS_SET_VARS") {
+#ifdef GECODE_HAS_SET_VARS
+            return Macro::Defined;
+#else
             return Macro::Undefined;
+#endif
         }
         if (macro == "GECODE_HAS_FLOAT_VARS") {
             return Macro::Undefined;

@@ -74,7 +74,11 @@ namespace Gecode {
         assert(segment.first < _store->output->callback_records.size());
         const auto& record = _store->output->callback_records[segment.first];
         const std::size_t first = record.int_first;
-        const std::size_t count = static_cast<std::size_t>(record.int_count) + record.bool_count;
+        const std::size_t count = static_cast<std::size_t>(record.int_count) + record.bool_count
+#ifdef GECODE_HAS_SET_VARS
+                                  + record.set_count
+#endif
+            ;
         assert(first <= _store->output->callback_dependencies.size() &&
                count <= _store->output->callback_dependencies.size() - first);
         const std::uint32_t* data = count ? _store->output->callback_dependencies.data() + first : nullptr;
@@ -100,6 +104,13 @@ namespace Gecode {
         return assigned_dependency<BoolRef>(*this, "bool_value", position).val() != 0;
     }
 
+#ifdef GECODE_HAS_SET_VARS
+    IntSet
+    ModelOutputContext::set_value(std::size_t position) const {
+        return VariableFamily<SetRef>::value(assigned_dependency<SetRef>(*this, "set_value", position));
+    }
+#endif
+
     int
     ModelOutputContext::value(IntRef x) const {
         return assigned_dependency<IntRef>(*this, "value", x).val();
@@ -109,6 +120,13 @@ namespace Gecode {
     ModelOutputContext::value(BoolRef x) const {
         return assigned_dependency<BoolRef>(*this, "value", x).val() != 0;
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    IntSet
+    ModelOutputContext::value(SetRef x) const {
+        return VariableFamily<SetRef>::value(assigned_dependency<SetRef>(*this, "value", x));
+    }
+#endif
 
     namespace {
         /// Write \a x, or its value once assigned, with the width of \a format.
@@ -204,6 +222,11 @@ namespace Gecode {
                 else
                     stream << value.val();
             };
+#ifdef GECODE_HAS_SET_VARS
+            auto write_set = [&](std::uint32_t index) {
+                stream << output_variable<ModelDetail::SetFamily>(solution, index);
+            };
+#endif
             for (const ModelOutputSegment& segment : output.segments) {
                 const ModelOutputFormat& format = segment.format();
                 switch (segment.kind) {
@@ -217,10 +240,16 @@ namespace Gecode {
                 case ModelOutputKind::BoolScalar:
                     write_bool(segment.first, format);
                     break;
+#ifdef GECODE_HAS_SET_VARS
+                case ModelOutputKind::SetScalar:
+                    write_set(segment.first);
+                    break;
+#else
                 // Set output needs set variables.
                 case ModelOutputKind::SetScalar:
                     GECODE_NEVER;
                     break;
+#endif
                 case ModelOutputKind::IntArray:
                 case ModelOutputKind::BoolArray:
                 case ModelOutputKind::SetArray:
@@ -240,8 +269,13 @@ namespace Gecode {
                             const std::uint32_t index = cell_index(segment, explicit_row, row, column);
                             if (segment.kind == ModelOutputKind::BoolArray)
                                 write_bool(index, format);
+#ifdef GECODE_HAS_SET_VARS
+                            else if (segment.kind == ModelOutputKind::SetArray)
+                                write_set(index);
+#else
                             else if (segment.kind == ModelOutputKind::SetArray)
                                 GECODE_NEVER;
+#endif
                             else
                                 write_int(index, format.width);
                         }
@@ -258,8 +292,13 @@ namespace Gecode {
                     const auto& record = output.callback_records[segment.first];
                     const auto& callback = *output.callbacks[segment.first];
                     const auto& ids = output.callback_dependencies;
-                    ModelOutputContext context =
-                        Access::make<ModelOutputContext>(solution, stream, dependency_spans(record, ids, ids));
+                    ModelOutputContext context = Access::make<ModelOutputContext>(solution, stream,
+                                                                                  dependency_spans(record, ids, ids
+#ifdef GECODE_HAS_SET_VARS
+                                                                                                   ,
+                                                                                                   ids
+#endif
+                                                                                                   ));
                     callback.callback(context);
                     break;
                 }
@@ -305,11 +344,20 @@ namespace Gecode {
             case ModelOutputKind::BoolScalar:
                 mark_read<BoolFamily>(read, segment.first);
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case ModelOutputKind::SetScalar:
+                mark_read<SetFamily>(read, segment.first);
+                break;
+            case ModelOutputKind::SetArray:
+                mark_cell_reads<SetFamily>(output, segment, read);
+                break;
+#else
             // Set output needs set variables.
             case ModelOutputKind::SetScalar:
             case ModelOutputKind::SetArray:
                 GECODE_NEVER;
                 break;
+#endif
             case ModelOutputKind::IntArray:
             case ModelOutputKind::IntGrid:
                 mark_cell_reads<IntFamily>(output, segment, read);
@@ -323,7 +371,14 @@ namespace Gecode {
                     break;
                 const OutputCallbackRecord& record = output.callback_records[segment.first];
                 const Pool<std::uint32_t>& ids = output.callback_dependencies;
-                mark_dependency_reads(*handles, dependency_spans(record, ids, ids), read);
+                mark_dependency_reads(*handles,
+                                      dependency_spans(record, ids, ids
+#ifdef GECODE_HAS_SET_VARS
+                                                       ,
+                                                       ids
+#endif
+                                                       ),
+                                      read);
                 break;
             }
             }

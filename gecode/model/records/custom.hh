@@ -52,6 +52,10 @@ namespace Gecode {
         std::size_t int_count() const noexcept;
         /// The number of declared Boolean dependencies.
         std::size_t bool_count() const noexcept;
+#ifdef GECODE_HAS_SET_VARS
+        /// The number of declared set dependencies.
+        std::size_t set_count() const noexcept;
+#endif
     };
 
     /// Accessor of one AFC, action or CHB object declaration.

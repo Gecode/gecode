@@ -151,6 +151,9 @@ namespace Gecode {
                 switch (op.kind) {
                 case OperationKind::IntExpression:
                 case OperationKind::BoolExpression:
+#ifdef GECODE_HAS_SET_VARS
+                case OperationKind::SetExpression:
+#endif
                     return true;
                 default:
                     return false;
@@ -183,8 +186,15 @@ namespace Gecode {
                 return op.kind == OperationKind::IntGlobal &&
                        ModelDetail::int_global_needs_rewrite(s.globals->int_globals.records[op.index]);
             }
+#ifdef GECODE_HAS_SET_VARS
+            bool
+            needs_set_global_legalization(const Store&, const Operation& op) {
+                return op.kind == OperationKind::SetGlobal;
+            }
+#else
             // Without set variables no operation needs the set-global legalizer.
             constexpr std::nullptr_t needs_set_global_legalization = nullptr;
+#endif
             bool
             needs_count_global_legalization(const Store& s, const Operation& op) {
                 if (op.kind != OperationKind::CountGlobal)
@@ -332,7 +342,12 @@ namespace Gecode {
                                  needs_int_global_legalization, "integer global",
                                  [](PipelineRun& run) { legalize_int_globals(*run.owned); }},
                                 {"set-global-legalization", legalization, mandatory, Level::Direct, 0,
-                                 needs_set_global_legalization, nullptr, []([[maybe_unused]] PipelineRun& run) {}},
+                                 needs_set_global_legalization, nullptr,
+                                 []([[maybe_unused]] PipelineRun& run) {
+#ifdef GECODE_HAS_SET_VARS
+                                     legalize_set_globals(*run.owned);
+#endif
+                                 }},
                                 {"count-global-legalization", legalization, mandatory, Level::Direct, 0,
                                  needs_count_global_legalization, nullptr,
                                  [](PipelineRun& run) { legalize_count_globals(*run.owned); }},

@@ -490,6 +490,24 @@ namespace Test::Model { namespace {
                     // Expected
                 }
             }
+#ifdef GECODE_HAS_SET_VARS
+            {
+                Gecode::Model model;
+                auto a = model.set_var(IntSet(1, 1), IntSet(1, 1));
+                auto b = model.set_var(IntSet(2, 2), IntSet(2, 2));
+                auto c = model.set_var(IntSet::empty, IntSet(1, 3));
+                rel(model, a, SOT_DISJOINT_UNION, b, SRT_SUB, c);
+                branch(model, std::vector<SetRef>{c}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                if (solutions(model.compile(ModelCompileLevel::Direct).root().release()) != 2)
+                    return false;
+                try {
+                    rel(model, Gecode::Model::SetExprArgs{a, b}, SRT_DISJOINT);
+                    return false;
+                } catch (const Set::UnknownRelation&) {
+                    // Expected
+                }
+            }
+#endif
             return true;
         }
     } native_relation_forms;

@@ -31,6 +31,9 @@
 #define GECODE_MODEL_CORE_HH
 
 #include <gecode/int.hh>
+#ifdef GECODE_HAS_SET_VARS
+#include <gecode/set.hh>
+#endif
 #include <gecode/search.hh>
 
 #include <cassert>
@@ -83,6 +86,9 @@ namespace Gecode {
         struct HandleMap;
         struct BoolExpressionNode;
         struct IntExpressionStorage;
+#ifdef GECODE_HAS_SET_VARS
+        struct SetExpressionNode;
+#endif
     } // namespace ModelDetail
 
     class CompiledModel;
@@ -674,6 +680,21 @@ namespace Gecode {
         using BoolRefMatrix = ModelDetail::HandleMatrix<BoolRef>;
         /// Row-major view over auxiliary Boolean handles
         using BoolAuxMatrix = ModelDetail::HandleMatrix<BoolAux>;
+#ifdef GECODE_HAS_SET_VARS
+        class SetRef;
+        class SetAux;
+        /// Consecutive set references
+        using SetRefArray = ModelDetail::HandleArray<SetRef>;
+        /// Consecutive auxiliary set handles
+        using SetAuxArray = ModelDetail::HandleArray<SetAux>;
+        /// Row-major view over set references
+        using SetRefMatrix = ModelDetail::HandleMatrix<SetRef>;
+        /// Row-major view over auxiliary set handles
+        using SetAuxMatrix = ModelDetail::HandleMatrix<SetAux>;
+        class SetExpr;
+        class SetRelation;
+        class SetComparison;
+#endif
         class IntExpr;
         class BoolExpr;
         class IntRelation;
@@ -681,6 +702,10 @@ namespace Gecode {
         class BoolExprArgs;
         class IntRefArgs;
         class BoolRefArgs;
+#ifdef GECODE_HAS_SET_VARS
+        class SetExprArgs;
+        class SetRefArgs;
+#endif
 
         /** Origin-aware symbolic integer handle. */
         class IntRef {
@@ -826,6 +851,99 @@ namespace Gecode {
             }
         };
 
+#ifdef GECODE_HAS_SET_VARS
+        /// Set handle with solution readback.
+        class SetRef {
+            friend struct ModelDetail::Access;
+            std::uint64_t _id;
+            explicit SetRef(std::uint64_t id) noexcept : _id(id) {}
+
+        public:
+            /// Construct an invalid handle
+            SetRef() noexcept : _id(0) {}
+            /// Test whether the handle refers to a variable
+            bool
+            valid() const noexcept {
+                return _id != 0;
+            }
+            /// Return the identity of the variable, or 0 if invalid
+            std::uint64_t
+            id() const noexcept {
+                return _id;
+            }
+        };
+        /** Set handle without solution readback until explicitly kept. */
+        class SetAux {
+            friend struct ModelDetail::Access;
+            std::uint64_t _id;
+            explicit SetAux(std::uint64_t id) noexcept : _id(id) {}
+
+        public:
+            /// Construct an invalid handle
+            SetAux() noexcept : _id(0) {}
+            /// Test whether the handle refers to a variable
+            bool
+            valid() const noexcept {
+                return _id != 0;
+            }
+            /// Return the identity of the variable, or 0 if invalid
+            std::uint64_t
+            id() const noexcept {
+                return _id;
+            }
+        };
+        /** Copyable set identity or immutable set expression. */
+        class [[nodiscard]] SetExpr {
+            friend struct ModelDetail::Access;
+            std::uint64_t _id;
+            std::shared_ptr<const ModelDetail::SetExpressionNode> _node;
+            GECODE_MODEL_EXPORT explicit SetExpr(std::shared_ptr<const ModelDetail::SetExpressionNode>);
+
+        public:
+            /// Construct an invalid expression
+            SetExpr() noexcept : _id(0) {}
+            /// The variable \a x
+            SetExpr(SetRef x) noexcept : _id(x.id()) {}
+            /// The variable \a x
+            SetExpr(SetAux x) noexcept : _id(x.id()) {}
+            /// The constant set
+            GECODE_MODEL_EXPORT SetExpr(const IntSet&);
+            /// Return the identity of a single variable, or 0 otherwise
+            std::uint64_t
+            id() const noexcept {
+                return _id;
+            }
+        };
+        /// A pending set relation, posted by rel() or reified as a BoolExpr.
+        class [[nodiscard]] SetRelation {
+            friend struct ModelDetail::Access;
+            SetExpr _left, _right;
+            SetRelType _relation;
+
+        public:
+            /// The relation \a left \a relation \a right
+            SetRelation(SetExpr left, SetRelType relation, SetExpr right)
+                : _left(std::move(left)), _right(std::move(right)), _relation(relation) {}
+        };
+        /// The result of a set comparison operator, usable as either form.
+        class [[nodiscard]] SetComparison {
+            friend struct ModelDetail::Access;
+            SetRelation _relation;
+            SetExpr _right;
+
+        public:
+            /// The comparison \a left \a relation \a right
+            SetComparison(SetExpr left, SetRelType relation, SetExpr right)
+                : _relation(std::move(left), relation, right), _right(std::move(right)) {}
+            /// Return the comparison as a relation
+            operator SetRelation() const {
+                return _relation;
+            }
+            /// Return the comparison as a reifiable Boolean expression
+            GECODE_MODEL_EXPORT operator BoolExpr() const;
+        };
+#endif
+
         /** Copyable Boolean identity or immutable compound expression. */
         class [[nodiscard]] BoolExpr {
             friend struct ModelDetail::Access;
@@ -842,6 +960,10 @@ namespace Gecode {
             BoolExpr(BoolAux x) noexcept : _id(x.id()) {}
             /// The truth value of an integer relation
             GECODE_MODEL_EXPORT BoolExpr(const IntRelation&);
+#ifdef GECODE_HAS_SET_VARS
+            /// The truth value of a set relation
+            GECODE_MODEL_EXPORT BoolExpr(const SetRelation&);
+#endif
             /// Return the identity of a single variable, or 0 otherwise
             std::uint64_t
             id() const noexcept {
@@ -942,6 +1064,16 @@ namespace Gecode {
         };
         class OptionalIntExprArgs;
         class OptionalBoolExprArgs;
+#ifdef GECODE_HAS_SET_VARS
+        /// Optional set: a SetRef/SetAux value with a Boolean presence
+        struct OptionalSetExpr {
+            /// The value
+            SetExpr value;
+            /// Whether the value is present
+            BoolExpr present;
+        };
+        class OptionalSetExprArgs;
+#endif
 
     private:
         std::unique_ptr<ModelDetail::Store> _store;
@@ -950,7 +1082,10 @@ namespace Gecode {
         IntRefArray int_vars_impl(std::size_t, int, int, bool, const char*);
         IntRefArray int_vars_impl(std::size_t, const IntSet&, bool, const char*);
         BoolRefArray bool_vars_impl(std::size_t, int, int, bool, const char*);
-
+#ifdef GECODE_HAS_SET_VARS
+        SetRefArray set_vars_impl(std::size_t, const IntSet&, const IntSet&, unsigned int, unsigned int, bool,
+                                  const char*);
+#endif
     public:
         /**
          * \brief Create an empty model
@@ -1076,11 +1211,35 @@ namespace Gecode {
         [[nodiscard]] BoolAux bool_aux(int min = 0, int max = 1);
         [[nodiscard]] BoolAuxArray bool_auxs(std::size_t n, int min = 0, int max = 1);
         //@}
+#ifdef GECODE_HAS_SET_VARS
+        /// \name Set variables
+        //@{
+        /**
+         * \brief Create set variables with greatest lower bound \a glb, least
+         * upper bound \a lub and cardinality \a cmin to \a cmax
+         *
+         * The overloads taking two integers use the empty lower bound and
+         * the upper bound from the first to the second integer.
+         */
+        [[nodiscard]] SetRef set_var(const IntSet& glb, const IntSet& lub, unsigned int cmin = 0,
+                                     unsigned int cmax = Set::Limits::card);
+        [[nodiscard]] SetRef set_var(int, int, unsigned int = 0, unsigned int = Set::Limits::card);
+        [[nodiscard]] SetRefArray set_vars(std::size_t, const IntSet&, const IntSet&, unsigned int = 0,
+                                           unsigned int = Set::Limits::card);
+        [[nodiscard]] SetAux set_aux(const IntSet&, const IntSet&, unsigned int = 0, unsigned int = Set::Limits::card);
+        [[nodiscard]] SetAux set_aux(int, int, unsigned int = 0, unsigned int = Set::Limits::card);
+        [[nodiscard]] SetAuxArray set_auxs(std::size_t, const IntSet&, const IntSet&, unsigned int = 0,
+                                           unsigned int = Set::Limits::card);
+        //@}
+#endif
         /// \name Retaining auxiliary variables
         //@{
         /// Retain the auxiliary variable and return its Ref handle
         IntRef keep(IntAux);
         BoolRef keep(BoolAux);
+#ifdef GECODE_HAS_SET_VARS
+        SetRef keep(SetAux);
+#endif
         //@}
         /// \name Matrix views
         //@{
@@ -1095,6 +1254,10 @@ namespace Gecode {
         [[nodiscard]] IntAuxMatrix matrix(IntAuxArray, std::size_t columns, std::size_t rows) const;
         [[nodiscard]] BoolRefMatrix matrix(BoolRefArray, std::size_t columns, std::size_t rows) const;
         [[nodiscard]] BoolAuxMatrix matrix(BoolAuxArray, std::size_t columns, std::size_t rows) const;
+#ifdef GECODE_HAS_SET_VARS
+        [[nodiscard]] SetRefMatrix matrix(SetRefArray, std::size_t columns, std::size_t rows) const;
+        [[nodiscard]] SetAuxMatrix matrix(SetAuxArray, std::size_t columns, std::size_t rows) const;
+#endif
         //@}
 
         /// \name Model size
@@ -1102,6 +1265,9 @@ namespace Gecode {
         /// Return the number of variables or operations, or 0 if consumed
         std::size_t int_var_count() const noexcept;
         std::size_t bool_var_count() const noexcept;
+#ifdef GECODE_HAS_SET_VARS
+        std::size_t set_var_count() const noexcept;
+#endif
         std::size_t operation_count() const noexcept;
         //@}
 
@@ -1123,6 +1289,16 @@ namespace Gecode {
     };
 
     namespace ModelDetail {
+#ifdef GECODE_HAS_SET_VARS
+        template <>
+        struct HandleExpression<Model::SetRef> {
+            using type = Model::SetExpr;
+        };
+        template <>
+        struct HandleExpression<Model::SetAux> {
+            using type = Model::SetExpr;
+        };
+#endif
         extern template class HandleArray<Model::IntRef>;
         extern template class HandleArray<Model::IntAux>;
         extern template class HandleMatrix<Model::IntRef>;
@@ -1131,6 +1307,12 @@ namespace Gecode {
         extern template class HandleArray<Model::BoolAux>;
         extern template class HandleMatrix<Model::BoolRef>;
         extern template class HandleMatrix<Model::BoolAux>;
+#ifdef GECODE_HAS_SET_VARS
+        extern template class HandleArray<Model::SetRef>;
+        extern template class HandleArray<Model::SetAux>;
+        extern template class HandleMatrix<Model::SetRef>;
+        extern template class HandleMatrix<Model::SetAux>;
+#endif
     } // namespace ModelDetail
 
     namespace ModelDetail {
@@ -1392,6 +1574,87 @@ namespace Gecode {
         }
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Traits of Model::SetExprArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::SetExpr>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::SetExprArgs;
+        /// Type of the elements
+        using ValueType = Model::SetExpr;
+        /// Type of argument arrays
+        using ArgsType = Model::SetExprArgs;
+    };
+
+    /**
+     * \brief Argument array of set expressions
+     *
+     * Accepts vectors of SetRef, SetAux or SetExpr, braced lists, SetRefArray,
+     * SetAuxArray, and a SetRefMatrix or SetAuxMatrix with its rows, columns
+     * and slices. Each operation states which entries it accepts.
+     */
+    class Model::SetExprArgs : public ModelDetail::ExprArgArray<Model::SetExpr> {
+    public:
+        /// Allocate empty array
+        SetExprArgs() = default;
+        /// Allocate array with \a n default elements
+        explicit SetExprArgs(int n) : ModelDetail::ExprArgArray<Model::SetExpr>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        SetExprArgs(const ArgArray<Model::SetExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from expressions \a x
+        SetExprArgs(const std::vector<Model::SetExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        SetExprArgs(std::initializer_list<Model::SetExpr> x) {
+            construct(x);
+        }
+        /// Initialize from set references \a x
+        SetExprArgs(const std::vector<SetRef>& x) {
+            construct(x);
+        }
+        /// Initialize from set auxiliaries \a x
+        SetExprArgs(const std::vector<SetAux>& x) {
+            construct(x);
+        }
+        /// Initialize from reference array \a x
+        SetExprArgs(SetRefArray x) {
+            construct(x);
+        }
+        /// Initialize from auxiliary array \a x
+        SetExprArgs(SetAuxArray x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        SetExprArgs(const SetRefMatrix& x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        SetExprArgs(const SetAuxMatrix& x) {
+            construct(x);
+        }
+        /// Initialize from the values between iterators \a first and \a last
+        template <class InputIterator>
+            requires requires { typename std::iterator_traits<InputIterator>::iterator_category; }
+        SetExprArgs(InputIterator first, InputIterator last) : ModelDetail::ExprArgArray<Model::SetExpr>(first, last) {}
+        /// Append \a x
+        SetExprArgs&
+        operator<<(const Model::SetExpr& x) {
+            ArgArray<Model::SetExpr>::operator<<(x);
+            return *this;
+        }
+        /// Append the entries of \a x, which may be any accepted collection
+        SetExprArgs&
+        operator<<(const SetExprArgs& x) {
+            ArgArray<Model::SetExpr>::operator<<(x);
+            return *this;
+        }
+    };
+#endif
+
     /// Traits of Model::IntRefArgs
     template <>
     class ArrayTraits<ArgArray<Model::IntRef>> {
@@ -1514,6 +1777,68 @@ namespace Gecode {
         }
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /// Traits of Model::SetRefArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::SetRef>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::SetRefArgs;
+        /// Type of the elements
+        using ValueType = Model::SetRef;
+        /// Type of argument arrays
+        using ArgsType = Model::SetRefArgs;
+    };
+
+    /**
+     * \brief Argument array of retained set references
+     *
+     * An arbitrary ordered selection of SetRef handles that keeps order and
+     * repeats, as Model::IntRefArgs does for integers. Accepts vectors of
+     * SetRef, braced lists, SetRefArray, and a SetRefMatrix with its rows,
+     * columns and slices. SetAux handles and expressions do not convert.
+     */
+    class Model::SetRefArgs : public ModelDetail::ExprArgArray<Model::SetRef> {
+    public:
+        /// Allocate empty array
+        SetRefArgs() = default;
+        /// Allocate array with \a n default (invalid) elements
+        explicit SetRefArgs(int n) : ModelDetail::ExprArgArray<Model::SetRef>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        SetRefArgs(const ArgArray<Model::SetRef>& x) {
+            construct(x);
+        }
+        /// Initialize from references \a x
+        SetRefArgs(const std::vector<SetRef>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        SetRefArgs(std::initializer_list<SetRef> x) {
+            construct(x);
+        }
+        /// Initialize from reference array \a x
+        SetRefArgs(SetRefArray x) {
+            construct(x);
+        }
+        /// Initialize from matrix, row, column or slice \a x in row-major order
+        SetRefArgs(const SetRefMatrix& x) {
+            construct(x);
+        }
+        /// Append \a x
+        SetRefArgs&
+        operator<<(SetRef x) {
+            ArgArray<Model::SetRef>::operator<<(x);
+            return *this;
+        }
+        /// Append the entries of \a x, which may be any accepted collection
+        SetRefArgs&
+        operator<<(const SetRefArgs& x) {
+            ArgArray<Model::SetRef>::operator<<(x);
+            return *this;
+        }
+    };
+#endif
+
     /// Traits of Model::OptionalIntExprArgs
     template <>
     class ArrayTraits<ArgArray<Model::OptionalIntExpr>> {
@@ -1536,6 +1861,19 @@ namespace Gecode {
         /// Type of argument arrays
         using ArgsType = Model::OptionalBoolExprArgs;
     };
+#ifdef GECODE_HAS_SET_VARS
+    /// Traits of Model::OptionalSetExprArgs
+    template <>
+    class ArrayTraits<ArgArray<Model::OptionalSetExpr>> {
+    public:
+        /// Type of the array
+        using StorageType = Model::OptionalSetExprArgs;
+        /// Type of the elements
+        using ValueType = Model::OptionalSetExpr;
+        /// Type of argument arrays
+        using ArgsType = Model::OptionalSetExprArgs;
+    };
+#endif
 
     /**
      * \brief Argument array of optional integers
@@ -1599,6 +1937,39 @@ namespace Gecode {
             : ModelDetail::ExprArgArray<Model::OptionalBoolExpr>(first, last) {}
     };
 
+#ifdef GECODE_HAS_SET_VARS
+    /**
+     * \brief Argument array of optional sets
+     *
+     * Accepts vectors of entries, braced lists of entries such as
+     * {{x,p},{y,q}}, and iterator ranges.
+     */
+    class Model::OptionalSetExprArgs : public ModelDetail::ExprArgArray<Model::OptionalSetExpr> {
+    public:
+        /// Allocate empty array
+        OptionalSetExprArgs() = default;
+        /// Allocate array with \a n default elements
+        explicit OptionalSetExprArgs(int n) : ModelDetail::ExprArgArray<Model::OptionalSetExpr>(n) {}
+        /// Initialize from argument array \a x (copy elements)
+        OptionalSetExprArgs(const ArgArray<Model::OptionalSetExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from entries \a x
+        OptionalSetExprArgs(const std::vector<Model::OptionalSetExpr>& x) {
+            construct(x);
+        }
+        /// Initialize from braced list \a x
+        OptionalSetExprArgs(std::initializer_list<Model::OptionalSetExpr> x) {
+            construct(x);
+        }
+        /// Initialize from the entries between iterators \a first and \a last
+        template <class InputIterator>
+            requires requires { typename std::iterator_traits<InputIterator>::iterator_category; }
+        OptionalSetExprArgs(InputIterator first, InputIterator last)
+            : ModelDetail::ExprArgArray<Model::OptionalSetExpr>(first, last) {}
+    };
+#endif
+
     /// \addtogroup TaskModelModelCore
     /// @{
 
@@ -1620,6 +1991,15 @@ namespace Gecode {
     using BoolRefMatrix = Model::BoolRefMatrix;
     using BoolAuxMatrix = Model::BoolAuxMatrix;
     using BoolAuxArray = Model::BoolAuxArray;
+
+#ifdef GECODE_HAS_SET_VARS
+    using SetRef = Model::SetRef;
+    using SetRefArray = Model::SetRefArray;
+    using SetAux = Model::SetAux;
+    using SetAuxArray = Model::SetAuxArray;
+    using SetRefMatrix = Model::SetRefMatrix;
+    using SetAuxMatrix = Model::SetAuxMatrix;
+#endif
 
     /// @}
 

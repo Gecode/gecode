@@ -129,6 +129,11 @@ namespace Test::Model::Semantic {
          * the presences from bools[\a presence]
          */
         Gecode::Model::OptionalBoolExprArgs optional_bool_args(int first, int presence, int n) const;
+#ifdef GECODE_HAS_SET_VARS
+        std::vector<Gecode::SetRef> sets;
+        /// Return the \a n sets from sets[\a first]
+        Gecode::Model::SetExprArgs set_args(int first, int n) const;
+#endif
     };
 
     /// The shape variables as variables of one Gecode space
@@ -143,6 +148,11 @@ namespace Test::Model::Semantic {
         Gecode::IntVarArgs int_args(int first, int n) const;
         /// Return the \a n Booleans from bools[\a first]
         Gecode::BoolVarArgs bool_args(int first, int n) const;
+#ifdef GECODE_HAS_SET_VARS
+        Gecode::SetVarArgs sets;
+        /// Return the \a n sets from sets[\a first]
+        Gecode::SetVarArgs set_args(int first, int n) const;
+#endif
     };
 
     /// The values of the shape variables in one solution

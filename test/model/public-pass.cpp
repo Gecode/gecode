@@ -53,6 +53,7 @@
 #include <gecode/model/records/packing.hh>
 #include <gecode/model/passes.hh>
 #include <gecode/model/records/scheduling.hh>
+#include <gecode/model/records/set.hh>
 #include <gecode/model/records/table.hh>
 #include <gecode/search.hh>
 
@@ -139,6 +140,14 @@ namespace Test::Model {
                               {"branch-object", ModelCustom::branch_object_records(context).size()},
                               {"trace", ModelCustom::trace_records(context).size()},
                               {"open-int-list", ModelOpenIntList::records(context).size()}};
+#ifdef GECODE_HAS_SET_VARS
+            counts.insert({{"set-branch", ModelSetBranch::records(context).size()},
+                           {"set", ModelSetConstraint::records(context).size()},
+                           {"set-global", ModelSetGlobal::records(context).size()},
+                           {"set-array", ModelSetArray::records(context).size()},
+                           {"set-channel", ModelSetChannel::records(context).size()},
+                           {"set-expression", ModelSetExpression::records(context).size()}});
+#endif
             return counts;
         }
 
@@ -330,6 +339,19 @@ namespace Test::Model {
             return {ModelVariableType::Boolean, x.first + i};
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        /// The set variables of a family fixture with their local indexes.
+        struct Sets {
+            Gecode::Model::SetRefArray refs;
+            std::uint32_t first;
+        };
+
+        Operand
+        set_variable(const Sets& x, std::uint32_t i) {
+            return {ModelVariableType::Set, x.first + i};
+        }
+#endif
+
         /// Post one operation of every family with a public view.
         class FamilyModel {
         public:
@@ -355,6 +377,15 @@ namespace Test::Model {
                 _bools += static_cast<std::uint32_t>(n);
                 return result;
             }
+#ifdef GECODE_HAS_SET_VARS
+            std::uint32_t _sets = 0;
+            Sets
+            sets(std::size_t n, int max) {
+                Sets result{model.set_vars(n, IntSet::empty, IntSet(0, max)), _sets};
+                _sets += static_cast<std::uint32_t>(n);
+                return result;
+            }
+#endif
             void
             expect_row(const std::string& view, std::vector<Operand> operands) {
                 std::ranges::sort(operands);
@@ -562,6 +593,14 @@ namespace Test::Model {
                 const Bools watched_bool = bools(1);
                 ModelDependencies dependencies{IntExprs{watched.refs[0]}, BoolExprs{watched_bool.refs[0]}};
                 std::vector<Operand> watched_operands{integer(watched, 0), boolean(watched_bool, 0)};
+#ifdef GECODE_HAS_SET_VARS
+                const Sets set = sets(1, 2);
+                branch(model, Gecode::Model::SetExprArgs{set.refs[0]}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+                expect_row("set-branch", {set_variable(set, 0)});
+                dependencies.sets = Gecode::Model::SetExprArgs{set.refs[0]};
+                watched_operands.push_back(set_variable(set, 0));
+                ++survivors;
+#endif
                 post(model, "propagator", dependencies, ModelPropagatorCallback([](ModelPropagatorContext&) {}));
                 expect_row("custom-propagator", std::move(watched_operands));
                 ++survivors;
@@ -575,7 +614,44 @@ namespace Test::Model {
                 const Bools formula = bools(3);
                 rel(model, formula.refs[0] && (formula.refs[1] || formula.refs[2]));
                 ++posted["bool-expression"];
+#ifdef GECODE_HAS_SET_VARS
+                const Sets united = sets(3, 2);
+                rel(model, united.refs[0] == (united.refs[1] | united.refs[2]));
+                ++posted["set-expression"];
+#endif
             }
+#ifdef GECODE_HAS_SET_VARS
+            /// Post one operation of each set family except the expressions.
+            void
+            post_set_families() {
+                const Sets related = sets(2, 2);
+                const Bools related_control = bools(1);
+                rel(model, related.refs[0], SRT_SUB, related.refs[1], eqv(related_control.refs[0]));
+                expect_row("set", {boolean(related_control, 0), set_variable(related, 0), set_variable(related, 1)});
+                const Sets weighed = sets(1, 2);
+                const Ints weight = ints(1, 0, 6);
+                weights(model, IntArgs({0, 1, 2}), IntArgs({1, 2, 3}), weighed.refs[0], weight.refs[0]);
+                expect_row("set", {set_variable(weighed, 0), integer(weight, 0)});
+                const Sets covered = sets(2, 2);
+                const Ints counts = ints(2, 0, 2);
+                global_cardinality(model, Gecode::Model::SetExprArgs{covered.refs[0], covered.refs[1]}, IntArgs({0, 1}),
+                                   IntExprs{counts.refs[0], counts.refs[1]});
+                expect_row("set-global", {set_variable(covered, 0), set_variable(covered, 1), integer(counts, 0),
+                                          integer(counts, 1)});
+                const Sets entries = sets(3, 2);
+                const Ints index = ints(1, 0, 1);
+                element(model, Gecode::Model::SetExprArgs{entries.refs[0], entries.refs[1]}, index.refs[0], 0,
+                        entries.refs[2]);
+                expect_row("set-array", {set_variable(entries, 0), set_variable(entries, 1), set_variable(entries, 2),
+                                         integer(index, 0)});
+                const Ints channeled = ints(2, 0, 1);
+                const Sets channel_sets = sets(2, 1);
+                channel(model, IntExprs{channeled.refs[0], channeled.refs[1]},
+                        Gecode::Model::SetExprArgs{channel_sets.refs[0], channel_sets.refs[1]});
+                expect_row("set-channel", {integer(channeled, 0), integer(channeled, 1), set_variable(channel_sets, 0),
+                                           set_variable(channel_sets, 1)});
+            }
+#endif
 
         public:
             FamilyModel() {
@@ -640,6 +716,9 @@ namespace Test::Model {
                 post_expressions();
                 post_regular_and_graph_families();
                 post_scheduling_families();
+#ifdef GECODE_HAS_SET_VARS
+                post_set_families();
+#endif
                 post_uneditable_families();
                 std::ranges::sort(expected);
             }
@@ -709,6 +788,13 @@ namespace Test::Model {
             add_rows(context, "packing", ModelPacking::records(context), rows);
             add_rows(context, "int-branch", ModelIntBranch::records(context), rows);
             add_rows(context, "bool-branch", ModelBoolBranch::records(context), rows);
+#ifdef GECODE_HAS_SET_VARS
+            add_rows(context, "set-branch", ModelSetBranch::records(context), rows);
+            add_rows(context, "set", ModelSetConstraint::records(context), rows);
+            add_rows(context, "set-global", ModelSetGlobal::records(context), rows);
+            add_rows(context, "set-array", ModelSetArray::records(context), rows);
+            add_rows(context, "set-channel", ModelSetChannel::records(context), rows);
+#endif
             add_rows(context, "custom-propagator", ModelCustom::records(context), rows);
             add_rows(context, "custom-brancher", ModelCustom::brancher_records(context), rows);
             add_rows(context, "branch-object", ModelCustom::branch_object_records(context), rows);
@@ -762,6 +848,11 @@ namespace Test::Model {
                         propagator.int_count() == 1 && propagator.bool_count() == 1 &&
                         branchers[0].record.int_count() == 2 && branchers[0].record.bool_count() == 0 &&
                         object.boolean() && object.size() == 2 && object.decay() == 0.5;
+#ifdef GECODE_HAS_SET_VARS
+            const auto sets = ModelSetBranch::records(context);
+            same = same && propagator.set_count() == 1 && sets.size() == 1 && sets[0].record.size() == 1 &&
+                   !sets[0].record.assignment();
+#endif
             return same;
         }
 
@@ -811,6 +902,9 @@ namespace Test::Model {
                                uneditable = uneditable_read_back(context);
                                expressions = opaque(context, ModelIntExpression::records(context)) &&
                                              opaque(context, ModelBoolExpression::records(context));
+#ifdef GECODE_HAS_SET_VARS
+                               expressions = expressions && opaque(context, ModelSetExpression::records(context));
+#endif
                                assignments = opaque(context, ModelPackingAssign::records(context));
                                foreign = rejects([&context] {
                                    context.for_each_operand(ModelPassOperation(),
@@ -897,6 +991,55 @@ namespace Test::Model {
                    expect(out_of_range, "index past the integers accepted");
         }
     } holey_domain;
+
+#ifdef GECODE_HAS_SET_VARS
+    /**
+     * set_domain reads the declared bounds and cardinality of each set, and
+     * a set domain record does not restrict them.
+     */
+    class SetDomain : public Test::Base {
+    public:
+        SetDomain() : Test::Base("Model::Pass::SetDomain") {}
+        bool
+        run() override {
+            Gecode::Model m;
+            const SetRef a = m.set_var(IntSet({1, 3}), IntSet(IntArgs({0, 1, 2, 3, 6, 7})), 2, 5);
+            const SetRef b = m.set_var(IntSet::empty, IntSet(0, 4));
+            rel(m, dom(b, SRT_SUB, IntSet({1, 2})));
+            cardinality(m, a, m.int_var(0, 9));
+            std::vector<ModelSetDomain> seen;
+            std::size_t count = 0;
+            IntSet restricted;
+            bool out_of_range = false;
+            ModelCompileOptions options(ModelCompileLevel::Direct);
+            model_add_pass(options, "test/set-domain", ModelPassPlacement::after("expression-legalization"),
+                           [&](ModelPassContext& context) {
+                               count = context.set_var_count();
+                               for (std::uint32_t i = 0; i < count; i++)
+                                   seen.push_back(context.set_domain(i));
+                               for (const auto& entry : ModelSetConstraint::records(context))
+                                   if (entry.record.opcode() == ModelSetOpcode::Domain)
+                                       restricted = ModelSetConstraint::domain(context, entry.index);
+                               try {
+                                   (void)context.set_domain(static_cast<std::uint32_t>(count));
+                               } catch (const ModelOutOfRange&) {
+                                   out_of_range = true;
+                               }
+                           });
+            (void)m.compile(options);
+            if (!expect(count == 2 && seen.size() == 2, "set count differs from the declared"))
+                return false;
+            return expect(same_ranges(seen[0].glb, {{1, 1}, {3, 3}}), "lower bound differs from the declared") &&
+                   expect(same_ranges(seen[0].lub, {{0, 3}, {6, 7}}), "upper bound differs from the declared") &&
+                   expect(seen[0].card_min == 2 && seen[0].card_max == 5, "cardinality differs from the declared") &&
+                   expect(seen[1].glb.size() == 0 && same_ranges(seen[1].lub, {{0, 4}}),
+                          "set domain record restricted the declared bounds") &&
+                   expect(seen[1].card_min == 0 && seen[1].card_max == 5, "cardinality not clamped to the bounds") &&
+                   expect(same_ranges(restricted, {{1, 2}}), "set domain record differs from the posted") &&
+                   expect(out_of_range, "index past the sets accepted");
+        }
+    } set_domain;
+#endif
 
     /// Ranges yield active operations by position, not by record index.
     class ActiveRecords : public Test::Base {
@@ -1015,6 +1158,13 @@ namespace Test::Model {
             erase_all(context, ModelCumulative::records(context));
             erase_all(context, ModelSpan::records(context));
             erase_packings(context);
+#ifdef GECODE_HAS_SET_VARS
+            erase_all(context, ModelSetConstraint::records(context));
+            erase_all(context, ModelSetGlobal::records(context));
+            erase_all(context, ModelSetArray::records(context));
+            erase_all(context, ModelSetChannel::records(context));
+            erase_all(context, ModelSetExpression::records(context));
+#endif
         }
 
         /// Return whether \a call throws ModelInvalidArgument with a message
@@ -1057,6 +1207,9 @@ namespace Test::Model {
                             rejects_edits(context, ModelCustom::branch_object_records(context), "branching object") &&
                             rejects_edits(context, ModelCustom::trace_records(context), "trace") &&
                             rejects_edits(context, ModelOpenIntList::records(context), "open integer list");
+#ifdef GECODE_HAS_SET_VARS
+            rejected = rejected && rejects_edits(context, ModelSetBranch::records(context), "set branching");
+#endif
             return rejected;
         }
 
@@ -1172,12 +1325,21 @@ namespace Test::Model {
             Gecode::Model model;
             std::vector<IntRef> ints;
             std::vector<BoolRef> bools;
+#ifdef GECODE_HAS_SET_VARS
+            /// Sets over 0..3, listed in the solutions as bit masks.
+            std::vector<SetRef> sets;
+#endif
             ReplaceModel(std::size_t int_count, int min, int max, std::size_t bool_count, std::size_t set_count = 0) {
                 const auto x = model.int_vars(int_count, min, max);
                 const auto b = model.bool_vars(bool_count);
                 ints.assign(x.begin(), x.end());
                 bools.assign(b.begin(), b.end());
+#ifdef GECODE_HAS_SET_VARS
+                const auto s = model.set_vars(set_count, IntSet::empty, IntSet(0, 3));
+                sets.assign(s.begin(), s.end());
+#else
                 (void)set_count;
+#endif
             }
         };
 
@@ -1195,6 +1357,14 @@ namespace Test::Model {
                     values.push_back(solution->var(x).val());
                 for (BoolRef b : replace.bools)
                     values.push_back(solution->var(b).val());
+#ifdef GECODE_HAS_SET_VARS
+                for (SetRef s : replace.sets) {
+                    int mask = 0;
+                    for (SetVarGlbValues v(solution->var(s)); v(); ++v)
+                        mask |= 1 << v.val();
+                    values.push_back(mask);
+                }
+#endif
                 result.push_back(std::move(values));
             }
             return result;
@@ -1215,6 +1385,11 @@ namespace Test::Model {
                 branch(replace.model, replace.ints, INT_VAR_NONE(), INT_VAL_MIN());
             if (!replace.bools.empty())
                 branch(replace.model, replace.bools, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+#ifdef GECODE_HAS_SET_VARS
+            if (!replace.sets.empty())
+                branch(replace.model, Gecode::Model::SetExprArgs(replace.sets.begin(), replace.sets.end()),
+                       SET_VAR_NONE(), SET_VAL_MIN_INC());
+#endif
             const Solutions before = solutions(replace.model.compile(ModelCompileLevel::Direct), replace);
             std::size_t replaced = 0;
             ModelCompileOptions options(ModelCompileLevel::Direct);
@@ -1751,6 +1926,170 @@ namespace Test::Model {
             return replaced;
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        using SetExprs = Gecode::Model::SetExprArgs;
+
+        SetExprs
+        set_exprs(const ModelPassContext& context, std::span<const std::uint32_t> variables) {
+            std::vector<Gecode::Model::SetExpr> result;
+            for (std::uint32_t x : variables)
+                result.push_back(context.set_expr(x));
+            return SetExprs(result);
+        }
+
+        /// Replace each set relation reified by a variable and each weights
+        /// record by the one its view reads back.
+        std::size_t
+        replace_set_constraints(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetConstraint::records(context)) {
+                const auto& r = entry.record;
+                if (r.opcode() == ModelSetOpcode::Relation && r.reification().reified()) {
+                    const Gecode::Model::SetExpr left = context.set_expr(r.left());
+                    const Gecode::Model::SetExpr right = context.set_expr(r.right());
+                    const SetRelType relation = r.set_relation();
+                    const Gecode::Model::Reify control = reification(context, r.reification());
+                    context.replace(entry.operation,
+                                    [=](Gecode::Model& builder) { rel(builder, left, relation, right, control); });
+                } else if (r.opcode() == ModelSetOpcode::Weights) {
+                    const IntArgs values = int_args(ModelSetConstraint::values(context, entry.index));
+                    const IntArgs weighted = int_args(ModelSetConstraint::weights(context, entry.index));
+                    const Gecode::Model::SetExpr set = context.set_expr(r.left());
+                    const Gecode::Model::IntExpr total = context.int_expr(r.right());
+                    context.replace(entry.operation,
+                                    [=](Gecode::Model& builder) { weights(builder, values, weighted, set, total); });
+                } else {
+                    continue;
+                }
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each global cardinality with count variables by the one
+        /// its view reads back.
+        std::size_t
+        replace_set_globals(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetGlobal::records(context)) {
+                const auto& r = entry.record;
+                if (r.kind() != ModelSetGlobalKind::Gcc)
+                    continue;
+                const SetExprs x = set_exprs(context, ModelSetGlobal::sets(context, entry.index));
+                const IntArgs cover = int_args(ModelSetGlobal::values(context, entry.index));
+                const IntExprs counts(int_exprs(context, ModelSetGlobal::integers(context, entry.index)));
+                const bool closed = r.closed();
+                const IntPropLevel ipl = r.ipl();
+                context.replace(entry.operation, [=](Gecode::Model& builder) {
+                    global_cardinality(builder, x, cover, counts, closed, ipl);
+                });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each one-dimensional element and each selection over
+        /// constant sets by the one its view reads back.
+        std::size_t
+        replace_set_arrays(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetArray::records(context)) {
+                const auto& r = entry.record;
+                const ModelSetArrayKind kind = r.kind();
+                if (r.matrix() || (kind != ModelSetArrayKind::ElementVar && kind != ModelSetArrayKind::ElementConst &&
+                                   kind != ModelSetArrayKind::SelectConst))
+                    continue;
+                const SetExprs x = set_exprs(context, ModelSetArray::sets(context, entry.index));
+                std::vector<IntSet> literals;
+                literals.reserve(r.literal_count());
+                for (std::size_t k = 0; k < r.literal_count(); k++)
+                    literals.push_back(ModelSetArray::literal(context, entry.index, k));
+                const Gecode::Model::SetExpr result = context.set_expr(r.result());
+                const int offset = r.offset();
+                const SetOpType operation = r.operation();
+                const IntSet universe = ModelSetArray::universe(context, entry.index);
+                if (kind == ModelSetArrayKind::SelectConst) {
+                    const Gecode::Model::SetExpr selector = context.set_expr(r.selector());
+                    context.replace(entry.operation, [=](Gecode::Model& builder) {
+                        element(builder, operation, literals, selector, result, universe);
+                    });
+                } else {
+                    const Gecode::Model::IntExpr selector = context.int_expr(r.selector());
+                    const bool constant = kind == ModelSetArrayKind::ElementConst;
+                    context.replace(entry.operation, [=](Gecode::Model& builder) {
+                        if (constant)
+                            element(builder, literals, selector, offset, result);
+                        else
+                            element(builder, x, selector, offset, result);
+                    });
+                }
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each channel between integers and sets by the one its
+        /// view reads back.
+        std::size_t
+        replace_set_channels(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetChannel::records(context)) {
+                const auto& r = entry.record;
+                if (r.kind() != ModelSetChannelKind::IntSet || r.first_offset() != 0 || r.second_offset() != 0)
+                    continue;
+                const IntExprs first(int_exprs(context, ModelSetChannel::first(context, entry.index)));
+                const SetExprs second = set_exprs(context, ModelSetChannel::second(context, entry.index));
+                const IntPropLevel ipl = r.ipl();
+                context.replace(entry.operation, [=](Gecode::Model& builder) { channel(builder, first, second, ipl); });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace each roots channel by the native or MiniZinc roots its view
+        /// reads back.
+        std::size_t
+        replace_roots(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetChannel::records(context)) {
+                const auto& r = entry.record;
+                if (r.kind() != ModelSetChannelKind::Roots)
+                    continue;
+                const IntExprs x(int_exprs(context, ModelSetChannel::first(context, entry.index)));
+                const Gecode::Model::SetExpr s = context.set_expr(r.selector());
+                const Gecode::Model::SetExpr t = context.set_expr(r.result());
+                const int offset = r.first_offset();
+                const ModelRootsSizing sizing = r.roots_sizing();
+                const IntPropLevel ipl = r.ipl();
+                context.replace(entry.operation, [=](Gecode::Model& builder) {
+                    if (sizing == ModelRootsSizing::Exact)
+                        gecode_roots(builder, x, offset, s, t, ipl);
+                    else
+                        roots(builder, x, s, t);
+                });
+                ++replaced;
+            }
+            return replaced;
+        }
+
+        /// Replace the posted set expression s0 = s1 | s2 of the set
+        /// expression model by the same expression.
+        std::size_t
+        replace_set_expressions(ModelPassContext& context) {
+            std::size_t replaced = 0;
+            for (const auto& entry : ModelSetExpression::records(context)) {
+                if (entry.record.use() != ModelSetExpressionUse::Relation || entry.record.relation() != SRT_EQ)
+                    continue;
+                const Gecode::Model::SetExpr s0 = context.set_expr(0);
+                const Gecode::Model::SetExpr s1 = context.set_expr(1);
+                const Gecode::Model::SetExpr s2 = context.set_expr(2);
+                context.replace(entry.operation, [=](Gecode::Model& builder) { rel(builder, s0 == (s1 | s2)); });
+                ++replaced;
+            }
+            return replaced;
+        }
+#endif
+
         /// Return \a variables as optional integers with \a presences.
         Gecode::Model::OptionalIntExprArgs
         optional_ints(const ModelPassContext& context, std::span<const std::uint32_t> variables,
@@ -1971,7 +2310,49 @@ namespace Test::Model {
         /// the one the view reads back.
         static bool
         sets_replaced() {
+#ifdef GECODE_HAS_SET_VARS
+            ReplaceModel constraint_model(1, 0, 6, 1, 3);
+            const auto& cs = constraint_model.sets;
+            rel(constraint_model.model, cs[0], SRT_SUB, cs[1], imp(constraint_model.bools[0]));
+            weights(constraint_model.model, IntArgs({0, 1, 3}), IntArgs({1, 2, 4}), cs[2], constraint_model.ints[0]);
+            ReplaceModel global_model(2, 0, 2, 0, 2);
+            const auto& gs = global_model.sets;
+            global_cardinality(global_model.model, SetExprs{gs[0], gs[1]}, IntArgs({0, 2}),
+                               IntExprs{global_model.ints[0], global_model.ints[1]});
+            ReplaceModel array_model(2, 0, 1, 0, 5);
+            const auto& as = array_model.sets;
+            element(array_model.model, SetExprs{as[0], as[1]}, array_model.ints[0], 0, as[2]);
+            element(array_model.model, IntSetArgs{IntSet({0, 2}), IntSet(1, 3)}, array_model.ints[1], 0, as[3]);
+            // An empty selection makes the intersection the universe.
+            element(array_model.model, SOT_INTERSECTION, IntSetArgs{IntSet({0, 1}), IntSet({1, 3}), IntSet({1, 2})},
+                    as[2], as[4], IntSet(0, 1));
+            ReplaceModel channel_model(2, 0, 1, 0, 2);
+            const auto& hs = channel_model.sets;
+            channel(channel_model.model, IntExprs{channel_model.ints[0], channel_model.ints[1]},
+                    SetExprs{hs[0], hs[1]});
+            // The integer value 4 lies above the sets, so the native and the
+            // MiniZinc roots differ, and the latter's positions start at 1.
+            ReplaceModel native_roots_model(2, 0, 4, 0, 2);
+            const auto& ns = native_roots_model.sets;
+            roots(native_roots_model.model, IntExprs{native_roots_model.ints[0], native_roots_model.ints[1]}, ns[0],
+                  ns[1]);
+            ReplaceModel exact_roots_model(2, 0, 4, 0, 2);
+            const auto& xs = exact_roots_model.sets;
+            gecode_roots(exact_roots_model.model, IntExprs{exact_roots_model.ints[0], exact_roots_model.ints[1]}, 1,
+                         xs[0], xs[1]);
+            ReplaceModel expression_model(0, 0, 0, 0, 3);
+            const auto& es = expression_model.sets;
+            rel(expression_model.model, es[0] == (es[1] | es[2]));
+            return same_after_replace(constraint_model, "set constraints", 2, {replace_set_constraints}) &&
+                   same_after_replace(global_model, "a set global cardinality", 1, {replace_set_globals}) &&
+                   same_after_replace(array_model, "set elements", 3, {replace_set_arrays}) &&
+                   same_after_replace(channel_model, "a set channel", 1, {replace_set_channels}) &&
+                   same_after_replace(native_roots_model, "a native roots", 1, {replace_roots}) &&
+                   same_after_replace(exact_roots_model, "a MiniZinc roots", 1, {replace_roots}) &&
+                   same_after_replace(expression_model, "a set expression", 1, {replace_set_expressions});
+#else
             return true;
+#endif
         }
 
         /**

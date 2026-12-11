@@ -56,9 +56,15 @@ namespace Gecode {
             unsigned depth = 0;
             PointerMap<IntExpressionNode, Model::IntExpr> integers;
             PointerMap<BoolExpressionNode, Model::BoolExpr> booleans;
+#ifdef GECODE_HAS_SET_VARS
+            PointerMap<SetExpressionNode, Model::SetExpr> sets;
+#endif
             ExpressionRemapper(Mapping f, bool r) : mapping(std::move(f)), rewrite(r) {}
             Model::IntExpr integer(Model::IntExpr);
             Model::BoolExpr boolean(Model::BoolExpr);
+#ifdef GECODE_HAS_SET_VARS
+            Model::SetExpr set(Model::SetExpr);
+#endif
             /// Return \a type variable \a index of \a s after the mapping.
             std::uint32_t
             mapped(const Store& s, ModelVariableType type, std::uint32_t index) {
@@ -103,6 +109,10 @@ namespace Gecode {
                 return integers.find(static_cast<const IntExpressionNode*>(operand.node())) != nullptr;
             case ExpressionFamily::Boolean:
                 return booleans.find(static_cast<const BoolExpressionNode*>(operand.node())) != nullptr;
+#ifdef GECODE_HAS_SET_VARS
+            case ExpressionFamily::Set:
+                return sets.find(static_cast<const SetExpressionNode*>(operand.node())) != nullptr;
+#endif
             default:
                 GECODE_NEVER;
                 return false;
@@ -118,6 +128,11 @@ namespace Gecode {
             case ExpressionFamily::Boolean:
                 (void)boolean(operand.boolean());
                 break;
+#ifdef GECODE_HAS_SET_VARS
+            case ExpressionFamily::Set:
+                (void)set(operand.set());
+                break;
+#endif
             default:
                 GECODE_NEVER;
             }
@@ -151,6 +166,11 @@ namespace Gecode {
                 auto condition = boolean(source->condition);
                 if (rewrite)
                     node->condition = std::move(condition);
+#ifdef GECODE_HAS_SET_VARS
+                auto set_value = set(source->set);
+                if (rewrite)
+                    node->set = std::move(set_value);
+#endif
                 if (rewrite) {
                     Access::spill(value) = std::make_shared<IntExpressionStorage>(*Access::spill(value));
                     Access::spill(value)->node = std::move(node);
@@ -244,12 +264,69 @@ namespace Gecode {
                     remapped = BoolExpressionBuilder::domain(std::move(input), domain.domain);
                 break;
             }
+#ifdef GECODE_HAS_SET_VARS
+            case Kind::SetRelation: {
+                auto relation = source->as<BoolSetRelationNode>().relation;
+                Access::left(relation) = set(Access::left(relation));
+                Access::right(relation) = set(Access::right(relation));
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::set_relation(relation);
+                break;
+            }
+            case Kind::SetDomain: {
+                const auto& domain = source->as<BoolSetDomainNode>();
+                auto input = set(domain.set);
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::set_domain(std::move(input), domain.relation, domain.domain);
+                break;
+            }
+            case Kind::SetMixed: {
+                const auto& mixed = source->as<BoolSetMixedNode>();
+                auto integer_input = integer(mixed.integer);
+                auto set_input = set(mixed.set);
+                if (rewrite)
+                    remapped = BoolExpressionBuilder::set_mixed(std::move(set_input), mixed.relation,
+                                                                std::move(integer_input));
+                break;
+            }
+#endif
             }
             if (rewrite)
                 value = std::move(remapped);
             booleans.insert(source, value);
             return value;
         }
+
+#ifdef GECODE_HAS_SET_VARS
+        Model::SetExpr
+        ExpressionRemapper::set(Model::SetExpr value) {
+            if (value.id()) {
+                const auto id = mapping(ModelVariableType::Set, value.id());
+                if (rewrite)
+                    Access::id(value) = id;
+                return value;
+            }
+            if (!Access::node(value))
+                return value;
+            const auto* source = Access::node(value).get();
+            const auto* found = sets.find(source);
+            if (found)
+                return *found;
+            remap_deep_operands(ExpressionOperand(value));
+            DepthScope scope(depth);
+            auto left = set(source->left), right = set(source->right);
+            auto input = integer(source->integer);
+            if (rewrite) {
+                auto node = std::make_shared<SetExpressionNode>(*source);
+                node->left = std::move(left);
+                node->right = std::move(right);
+                node->integer = std::move(input);
+                Access::node(value) = std::move(node);
+            }
+            sets.insert(source, value);
+            return value;
+        }
+#endif
 
         void
         ExpressionRemapper::store(Store& s) {
@@ -274,6 +351,11 @@ namespace Gecode {
                     }
                     break;
                 }
+#ifdef GECODE_HAS_SET_VARS
+                case OperationKind::SetExpression:
+                    binary(s, s.sets->expressions[operation.index], ModelVariableType::Set, &ExpressionRemapper::set);
+                    break;
+#endif
                 default:
                     break;
                 }
@@ -929,12 +1011,20 @@ namespace Gecode {
             if (s.custom) {
                 for (std::uint32_t index : s.custom->bool_dependencies)
                     marks.template mark<bool_family>(pass_local_index(previous, ModelVariableType::Boolean, index));
+#ifdef GECODE_HAS_SET_VARS
+                for (std::uint32_t index : s.custom->set_dependencies)
+                    marks.template mark<set_family>(pass_local_index(previous, ModelVariableType::Set, index));
+#endif
             }
             if (const auto& custom = s.objective.custom) {
                 for (std::uint32_t index : custom->integers)
                     marks.template mark<int_family>(pass_local_index(previous, ModelVariableType::Integer, index));
                 for (std::uint32_t index : custom->booleans)
                     marks.template mark<bool_family>(pass_local_index(previous, ModelVariableType::Boolean, index));
+#ifdef GECODE_HAS_SET_VARS
+                for (std::uint32_t index : custom->sets)
+                    marks.template mark<set_family>(pass_local_index(previous, ModelVariableType::Set, index));
+#endif
             }
             if (s.objective.records)
                 for (const auto& objective : *s.objective.records)
@@ -953,6 +1043,12 @@ namespace Gecode {
                                segment.kind == ModelOutputKind::BoolArray) {
                         for (std::uint32_t col = 0; col < segment.columns; col++)
                             marks.template mark<bool_family>(segment.first + col);
+#ifdef GECODE_HAS_SET_VARS
+                    } else if (segment.kind == ModelOutputKind::SetScalar ||
+                               segment.kind == ModelOutputKind::SetArray) {
+                        for (std::uint32_t col = 0; col < segment.columns; col++)
+                            marks.template mark<set_family>(segment.first + col);
+#endif
                     }
                 }
             if (s.output)
@@ -965,6 +1061,11 @@ namespace Gecode {
                         marks.template mark<bool_family>(
                             pass_local_index(previous, ModelVariableType::Boolean,
                                              s.output->callback_dependencies[callback.bool_first + i]));
+#ifdef GECODE_HAS_SET_VARS
+                    for (unsigned int i = 0; i < callback.set_count; i++)
+                        marks.template mark<set_family>(pass_local_index(
+                            previous, ModelVariableType::Set, s.output->callback_dependencies[callback.set_first + i]));
+#endif
                 }
         }
 
@@ -1144,12 +1245,227 @@ namespace Gecode {
             return index;
         }
 
+#ifdef GECODE_HAS_SET_VARS
+        /*
+         * Set operation chains. Each binary operation of a chain such as
+         * (a + b) + c is one Algebra record, and auxiliaries join them. When
+         * nothing else observes a joining auxiliary, the records of the same
+         * operation merge into one n-ary record over the operands, as
+         * MiniModel posts.
+         */
+
+        /// Marks set variables with the interface of LiveMarks and ignores the
+        /// other families.
+        class SetMarks {
+        public:
+            explicit SetMarks(Pool<unsigned char>& marked0) : marked(marked0) {}
+            template <std::size_t family>
+            void
+            mark(std::uint32_t i) const {
+                if constexpr (family == set_family)
+                    marked[i] = 1;
+            }
+            void
+            mark(ModelVariableType type, std::uint32_t i) const {
+                if (type == ModelVariableType::Set)
+                    marked[i] = 1;
+            }
+
+        private:
+            Pool<unsigned char>& marked;
+        };
+
+        /// Whether \a r is a union, disjoint union or intersection Algebra record.
+        bool
+        is_associative_algebra(const ModelDetail::SetRecord& r) noexcept {
+            return r.opcode == ModelDetail::SetOpcode::Algebra &&
+                   (r.relation == std::to_underlying(SOT_UNION) ||
+                    r.relation == std::to_underlying(SOT_DISJOINT_UNION) ||
+                    r.relation == std::to_underlying(SOT_INTERSECTION));
+        }
+
+        /// Whether operation \a operation of \a s is an associative Algebra record.
+        bool
+        is_associative_algebra(const Store& s, const Operation& operation) noexcept {
+            return operation.kind == OperationKind::Set && is_associative_algebra(s.sets->records[operation.index]);
+        }
+
+        /// Whether set \a i of \a m has the domain of a fresh auxiliary, which
+        /// constrains nothing.
+        bool
+        has_free_domain(const ModelDetail::SetModule& m, std::uint32_t i) noexcept {
+            const ModelDetail::SetDomain& d = m.domains[i];
+            return d.glb_ranges == 0 && d.lub_ranges == 1 && m.bounds[d.first] == Set::Limits::min &&
+                   m.bounds[d.first + 1] == Set::Limits::max && d.card_min == 0 && d.card_max == Set::Limits::card;
+        }
+
+        /// The associative Algebra records around each set of a store.
+        struct SetChainLinks {
+            /// An operation whose record has the set as its result, or absent.
+            Pool<std::uint32_t> producer;
+            /// An operation whose record has the set as an operand, or absent.
+            Pool<std::uint32_t> consumer;
+            /// The occurrences of the set in all operations.
+            Pool<std::uint32_t> uses;
+            /// Whether the set stays observable apart from the operations.
+            Pool<unsigned char> rooted;
+            /// The number of rewrite barriers before each operation.
+            Pool<std::uint32_t> segment;
+        };
+
+        /// Return the chain links of the sets of \a s; staged runs map
+        /// authored indexes through \a previous.
+        SetChainLinks
+        link_set_chains(Store& s, const HandleMap* previous) {
+            const std::size_t count = s.sets->domains.size();
+            SetChainLinks links{Pool<std::uint32_t>(count, absent), Pool<std::uint32_t>(count, absent),
+                                Pool<std::uint32_t>(count, 0), Pool<unsigned char>(count, 0),
+                                Pool<std::uint32_t>(s.operations.size(), 0)};
+            mark_roots(SetMarks(links.rooted), s, ModelDetail::variable_counts(s), previous);
+            std::uint32_t segment = 0;
+            for (std::uint32_t oi = 0; oi < s.operations.size(); oi++) {
+                const Operation& operation = s.operations[oi];
+                links.segment[oi] = segment;
+                if (ModelDetail::is_rewrite_barrier(s, operation))
+                    ++segment;
+                if (ModelDetail::operand_scope(operation.kind) == ModelDetail::OperandScope::Opaque)
+                    continue;
+                ModelDetail::for_each_operand(
+                    s, operation, [](std::uint32_t) {}, [](std::uint32_t) {},
+                    [&links](std::uint32_t i) { ++links.uses[i]; }, [](std::uint32_t) {});
+                if (!is_associative_algebra(s, operation))
+                    continue;
+                // Algebra records keep their result set in control.
+                const ModelDetail::SetRecord& r = s.sets->records[operation.index];
+                links.producer[r.control] = oi;
+                links.consumer[r.left] = oi;
+                links.consumer[r.right] = oi;
+            }
+            return links;
+        }
+
+        /**
+         * Whether set \a i of \a s only joins the record that produces it to
+         * one consumer record of the same operation with no rewrite barrier
+         * between them, so that the consumer absorbs the producer.
+         */
+        bool
+        is_chain_link(const Store& s, const SetChainLinks& links, std::uint32_t i) {
+            const std::uint32_t producer = links.producer[i], consumer = links.consumer[i];
+            // Two uses are the result of the producer and one operand of the consumer.
+            if (links.rooted[i] || links.uses[i] != 2 || producer == absent || consumer == absent ||
+                producer == consumer || links.segment[producer] != links.segment[consumer])
+                return false;
+            const auto& records = s.sets->records;
+            return records[s.operations[producer].index].relation == records[s.operations[consumer].index].relation &&
+                   has_free_domain(*s.sets, i);
+        }
+
+        /**
+         * Collect in \a leaves, in order, the operands of the chain of \a s
+         * that ends at operation \a root, flag the operations it absorbs in
+         * \a absorbed, and return whether there are any. \a pending is
+         * scratch space, so that long chains need no recursion.
+         */
+        bool
+        collect_chain(const Store& s, const SetChainLinks& links, std::uint32_t root, Pool<std::uint32_t>& leaves,
+                      Pool<std::uint32_t>& pending, Pool<unsigned char>& absorbed) {
+            leaves.clear();
+            const ModelDetail::SetRecord& last = s.sets->records[s.operations[root].index];
+            pending.push_back(last.right);
+            pending.push_back(last.left);
+            bool absorbs = false;
+            while (!pending.empty()) {
+                const std::uint32_t set = pending.back();
+                pending.pop_back();
+                if (!is_chain_link(s, links, set)) {
+                    leaves.push_back(set);
+                    continue;
+                }
+                const std::uint32_t producer = links.producer[set];
+                const ModelDetail::SetRecord& link = s.sets->records[s.operations[producer].index];
+                absorbed[producer] = 1;
+                absorbs = true;
+                pending.push_back(link.right);
+                pending.push_back(link.left);
+            }
+            return absorbs;
+        }
+
+        /// Append to \a m the n-ary record of the operation of Algebra record
+        /// \a last over \a leaves, and return its index.
+        std::uint32_t
+        append_chain_record(ModelDetail::SetModule& m, const ModelDetail::SetRecord& last,
+                            const Pool<std::uint32_t>& leaves) {
+            // A merge adds records and operands, so it checks the index limits.
+            if (leaves.size() > std::numeric_limits<std::uint32_t>::max() - m.array_sets.size() ||
+                m.array_records.size() >= std::numeric_limits<std::uint32_t>::max())
+                throw ModelLimitExceeded("Model::compile: set array index exhausted");
+            const bool intersection = last.relation == std::to_underlying(SOT_INTERSECTION);
+            ModelDetail::SetArrayRecord record{};
+            record.kind = intersection ? ModelDetail::SetArrayKind::Intersect : ModelDetail::SetArrayKind::Union;
+            // An Intersect record keeps SOT_UNION; a Union record tells a disjoint union apart.
+            record.op = intersection ? std::to_underlying(SOT_UNION) : last.relation;
+            record.first = static_cast<std::uint32_t>(m.array_sets.size());
+            record.count = static_cast<std::uint32_t>(leaves.size());
+            record.result = last.control;
+            record.ipl = last.ipl;
+            record.flags = ModelDetail::SetArrayFlag::set_result;
+            m.array_sets.append(leaves.begin(), leaves.end());
+            return append_record(m.array_records, record);
+        }
+
+        /**
+         * Merge each chain of union, disjoint union or intersection Algebra
+         * records of \a s into one Union or Intersect record over its
+         * operands, at the position of its last record. A chain joins its
+         * records through sets that is_chain_link() accepts. Staged runs map
+         * authored indexes through \a previous.
+         */
+        void
+        merge_set_chains(Store& s, const HandleMap* previous) {
+            if (!s.sets || std::ranges::none_of(s.operations, [&s](const Operation& operation) {
+                    return is_associative_algebra(s, operation);
+                }))
+                return;
+            const SetChainLinks links = link_set_chains(s, previous);
+            const std::size_t count = s.operations.size();
+            Pool<std::uint32_t> merged(count, absent);
+            Pool<unsigned char> absorbed(count, 0);
+            Pool<std::uint32_t> leaves, pending;
+            bool merges = false;
+            for (std::uint32_t oi = 0; oi < count; oi++) {
+                if (!is_associative_algebra(s, s.operations[oi]))
+                    continue;
+                const ModelDetail::SetRecord& last = s.sets->records[s.operations[oi].index];
+                if (is_chain_link(s, links, last.control) || !collect_chain(s, links, oi, leaves, pending, absorbed))
+                    continue;
+                merged[oi] = append_chain_record(*s.sets, last, leaves);
+                merges = true;
+            }
+            if (!merges)
+                return;
+            Pool<Operation> operations;
+            operations.reserve(count);
+            for (std::uint32_t oi = 0; oi < count; oi++)
+                if (merged[oi] != absent)
+                    operations.push_back({merged[oi], OperationKind::SetArray, s.operations[oi].flags});
+                else if (!absorbed[oi])
+                    operations.push_back(s.operations[oi]);
+            s.operations.swap(operations);
+        }
+#endif
+
         /// Apply the store rewrites of normalization to \a s; staged runs map
         /// authored indexes through \a previous.
         void
         normalize(Store& s, const HandleMap* previous) {
             fold_fixed_ints(s);
+#ifdef GECODE_HAS_SET_VARS
+            merge_set_chains(s, previous);
+#else
             (void)previous;
+#endif
         }
 
         /// Source integer range [first,end) at \a offset among the grid cells.
@@ -1289,6 +1605,11 @@ namespace Gecode {
                 } else if (segment.kind == ModelOutputKind::BoolScalar ||
                            (segment.kind == ModelOutputKind::BoolArray && segment.columns)) {
                     segment.first = mapped_variable<bool_family>(mapping, segment.first);
+#ifdef GECODE_HAS_SET_VARS
+                } else if (segment.kind == ModelOutputKind::SetScalar ||
+                           (segment.kind == ModelOutputKind::SetArray && segment.columns)) {
+                    segment.first = mapped_variable<set_family>(mapping, segment.first);
+#endif
                 }
             }
             output->grid_indexes = std::move(grid_indexes);
@@ -1451,6 +1772,9 @@ namespace Gecode {
             decltype(Store::graphs) graphs;
             decltype(Store::scheduling) scheduling;
             decltype(Store::automata) automata;
+#ifdef GECODE_HAS_SET_VARS
+            decltype(Store::sets) sets;
+#endif
         };
 
         /**
@@ -1472,7 +1796,13 @@ namespace Gecode {
                 : s(s0), mapping(mapping0), report(report0), cse(cse0), normalization(normalization0),
                   preserve_map(preserve_map0), table(region, cse0 ? keyed_operations(s0.operations) : 0),
                   stored_key(heap), int_branch_repeats(region, remapping.int_domains.size()),
-                  bool_branch_repeats(region, remapping.bool_domains.size()) {}
+                  bool_branch_repeats(region, remapping.bool_domains.size())
+#ifdef GECODE_HAS_SET_VARS
+                  ,
+                  set_branch_repeats(region, s0.sets ? s0.sets->domains.size() : 0)
+#endif
+            {
+            }
 
             /// Rewrite expression operands to handles of their mapped variables
             /// in the origin of the store, before the expression pools move.
@@ -1510,6 +1840,9 @@ namespace Gecode {
                 source.globals = exchange(s.globals, {});
                 source.graphs = exchange(s.graphs, {});
                 source.scheduling = exchange(s.scheduling, {});
+#ifdef GECODE_HAS_SET_VARS
+                source.sets = exchange(s.sets, {});
+#endif
                 if (preserve_map)
                     source.automata = exchange(s.automata, {});
                 else
@@ -1534,6 +1867,13 @@ namespace Gecode {
                     globals.array_updates = std::move(source.globals->array_updates);
                     globals.symmetries = std::move(source.globals->symmetries);
                 }
+#ifdef GECODE_HAS_SET_VARS
+                if (source.sets) {
+                    auto& sets = ensure_module(s.sets);
+                    sets.expressions = std::move(source.sets->expressions);
+                    sets.globals = std::move(source.sets->globals);
+                }
+#endif
             }
 
             /// Install the live domains of \a remapping.
@@ -1541,6 +1881,21 @@ namespace Gecode {
             install_remapped_domains(BasicRemapping& remapping) {
                 s.int_domains = std::move(remapping.int_domains);
                 s.bool_domains = std::move(remapping.bool_domains);
+#ifdef GECODE_HAS_SET_VARS
+                auto& sets = ensure_module(s.sets);
+                if (source.sets)
+                    for (std::uint32_t i = 0; i < source.sets->domains.size(); i++) {
+                        if (!remapping.live[set_family][i])
+                            continue;
+                        const auto& old = source.sets->domains[i];
+                        auto domain = old;
+                        domain.first = static_cast<std::uint32_t>(sets.bounds.size());
+                        const auto count = 2U * (domain.glb_ranges + domain.lub_ranges);
+                        sets.bounds.append(source.sets->bounds.begin() + old.first,
+                                           source.sets->bounds.begin() + old.first + count);
+                        sets.domains.push_back(domain);
+                    }
+#endif
             }
 
             /// Keep the \a views whose endpoints both survive, one per integer.
@@ -1744,6 +2099,9 @@ namespace Gecode {
             /// Target index of each copied multidimensional packing record.
             Pool<std::uint32_t> packing_producers;
             RepeatFilter int_branch_repeats, bool_branch_repeats;
+#ifdef GECODE_HAS_SET_VARS
+            RepeatFilter set_branch_repeats;
+#endif
             /// Pass-visible flags of the source operation being copied.
             unsigned char source_flags = 0;
 
@@ -1956,6 +2314,26 @@ namespace Gecode {
                 case K::BoolExpression:
                     copy_expression(operation, ensure_module(s.core).bool_expressions, source.core->bool_expressions);
                     return;
+#ifdef GECODE_HAS_SET_VARS
+                case K::SetExpression:
+                    copy_expression(operation, ensure_module(s.sets).expressions, source.sets->expressions);
+                    return;
+                case K::Set:
+                    copy_set(operation);
+                    return;
+                case K::SetArray:
+                    copy_set_array(operation);
+                    return;
+                case K::SetChannel:
+                    copy_set_channel(operation);
+                    return;
+                case K::SetGlobal:
+                    copy_set_global(operation);
+                    return;
+                case K::SetBranch:
+                    copy_set_branch(operation);
+                    return;
+#endif
                 case K::CustomPropagator:
                 case K::CustomBrancher:
                 case K::BranchObject:
@@ -2632,6 +3010,132 @@ namespace Gecode {
                 to.push_back(from[operation.index]);
                 (void)retain({index, operation.kind});
             }
+
+#ifdef GECODE_HAS_SET_VARS
+            void
+            copy_set(const Operation& operation) {
+                const auto& from = *source.sets;
+                auto& target = *s.sets;
+                auto record = from.records[operation.index];
+                const auto values = target.values.size();
+                const auto weights = target.weights.size();
+                const auto bounds = target.bounds.size();
+                if (record.opcode == ModelDetail::SetOpcode::Weights) {
+                    const auto first = record.control;
+                    record.control = append_span(target.values, from.values, first, record.auxiliary);
+                    append_span(target.weights, from.weights, first, record.auxiliary);
+                } else if (record.opcode == ModelDetail::SetOpcode::Domain) {
+                    record.right = append_span(target.bounds, from.bounds, record.right,
+                                               2 * static_cast<std::size_t>(record.auxiliary));
+                }
+                const Operation copied{static_cast<std::uint32_t>(target.records.size()), operation.kind};
+                target.records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.records.pop_back();
+                    target.values.resize(values);
+                    target.weights.resize(weights);
+                    target.bounds.resize(bounds);
+                }
+            }
+
+            void
+            copy_set_array(const Operation& operation) {
+                const auto& from = *source.sets;
+                auto& target = *s.sets;
+                const auto records = target.array_records.size();
+                const auto sets = target.array_sets.size();
+                const auto presences = target.array_presences.size();
+                const auto literals = target.array_literals.size();
+                const auto bounds = target.array_bounds.size();
+                const auto& old = from.array_records[operation.index];
+                auto record = old;
+                record.first = append_span(target.array_sets, from.array_sets, old.first, old.count);
+                record.presence_first =
+                    append_span(target.array_presences, from.array_presences, old.presence_first, old.presence_count);
+                record.literal_first = static_cast<std::uint32_t>(literals);
+                for (std::uint32_t i = 0; i < record.literal_count; i++) {
+                    auto literal = from.array_literals[old.literal_first + i];
+                    literal.first = append_span(target.array_bounds, from.array_bounds, literal.first,
+                                                2 * static_cast<std::size_t>(literal.lub_ranges));
+                    target.array_literals.push_back(literal);
+                }
+                if (record.kind == ModelDetail::SetArrayKind::SelectVar ||
+                    record.kind == ModelDetail::SetArrayKind::SelectConst)
+                    record.a = static_cast<int>(append_span(target.array_bounds, from.array_bounds,
+                                                            static_cast<std::size_t>(old.a),
+                                                            2 * static_cast<std::size_t>(old.b)));
+                const Operation copied{static_cast<std::uint32_t>(records), operation.kind};
+                target.array_records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.array_records.resize(records);
+                    target.array_sets.resize(sets);
+                    target.array_presences.resize(presences);
+                    target.array_literals.resize(literals);
+                    target.array_bounds.resize(bounds);
+                }
+            }
+
+            void
+            copy_set_channel(const Operation& operation) {
+                const auto& from = *source.sets;
+                auto& target = *s.sets;
+                const auto& old = from.channel_records[operation.index];
+                auto record = old;
+                const auto ints = target.channel_ints.size();
+                const auto bools = target.channel_bools.size();
+                const auto sets = target.channel_sets.size();
+                const auto records = target.channel_records.size();
+                if (record.kind == ModelDetail::SetChannelKind::BoolSet)
+                    record.first = append_span(target.channel_bools, from.channel_bools, old.first, old.first_count);
+                else if (record.kind == ModelDetail::SetChannelKind::SetInverse)
+                    record.first = append_span(target.channel_sets, from.channel_sets, old.first, old.first_count);
+                else
+                    record.first = append_span(target.channel_ints, from.channel_ints, old.first, old.first_count);
+                record.second = append_span(target.channel_sets, from.channel_sets, old.second, old.second_count);
+                const Operation copied{static_cast<std::uint32_t>(records), operation.kind};
+                target.channel_records.push_back(record);
+                remap(copied);
+                if (!retain(copied)) {
+                    target.channel_records.resize(records);
+                    target.channel_ints.resize(ints);
+                    target.channel_bools.resize(bools);
+                    target.channel_sets.resize(sets);
+                }
+            }
+
+            void
+            copy_set_global(const Operation& operation) {
+                const auto& from = source.sets->globals;
+                auto& target = ensure_module(s.sets).globals;
+                const auto& old = from.records[operation.index];
+                auto record = old;
+                record.set_first = append_span(target.sets, from.sets, old.set_first, old.set_count);
+                record.int_first = append_span(target.integers, from.integers, old.int_first, old.int_count);
+                record.value_first = append_span(target.values, from.values, old.value_first, old.value_count);
+                record.bound_first = append_span(target.bounds, from.bounds, old.bound_first, old.bound_count);
+                const Operation copied{static_cast<std::uint32_t>(target.records.size()), operation.kind};
+                target.records.push_back(record);
+                remap(copied);
+                (void)retain(copied);
+            }
+
+            void
+            copy_set_branch(const Operation& operation) {
+                const auto& r = source.sets->branches[operation.index];
+                auto record = r;
+                record.first = append_span(s.sets->branch_variables, source.sets->branch_variables, r.first, r.count);
+                const Operation copied{static_cast<std::uint32_t>(s.sets->branches.size()), operation.kind};
+                s.sets->branches.push_back(record);
+                remap(copied);
+                // Functions and symmetries see the variables at their posted positions.
+                if (!ModelDetail::keeps_branch_variables<SetVar>(s, operation.index))
+                    s.sets->branches.back().count =
+                        set_branch_repeats.keep_first(s.sets->branch_variables, record.first);
+                (void)retain(copied);
+            }
+#endif
         };
 
         /**

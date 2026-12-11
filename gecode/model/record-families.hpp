@@ -154,6 +154,15 @@ namespace Gecode::ModelDetail {
         CustomBrancher,
         BranchObject,
         Trace
+#ifdef GECODE_HAS_SET_VARS
+        ,
+        SetBranch,
+        SetConstraint,
+        SetGlobal,
+        SetArray,
+        SetChannel,
+        SetExpression
+#endif
         /// Not a view: one past the last view, read only by pass_view_count.
         ,
         End
@@ -1117,6 +1126,202 @@ namespace Gecode::ModelDetail {
     template <>
     struct RecordFamily<OperationKind::Trace> : OpaqueFamily, PublicView<PassView::Trace> {};
 
+#ifdef GECODE_HAS_SET_VARS
+    template <>
+    struct RecordFamily<OperationKind::SetExpression> : OpaqueFamily, PublicView<PassView::SetExpression> {};
+
+    template <>
+    struct RecordFamily<OperationKind::SetBranch> : BranchFamily, PublicView<PassView::SetBranch> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& sets = *s.sets;
+            auto& r = sets.branches[index];
+            set_span(d, sets.branch_variables, r.first, r.count);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::Set> : KeyedFamily, PublicView<PassView::SetConstraint> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& sets = *s.sets;
+            auto& r = sets.records[index];
+            d.scalar(r.opcode);
+            d.scalar(r.relation);
+            d.scalar(r.mode);
+            d.scalar(r.ipl);
+            d.scalar(r.flags);
+            d.scalar(r.literal);
+            // The auxiliary of an Ite record is its condition.
+            if (r.opcode == SetOpcode::Ite)
+                d.boolean(r.auxiliary);
+            else
+                d.scalar(r.auxiliary);
+            auto reification = [&]() {
+                if ((r.flags & SetFlag::reified) && !r.literal)
+                    d.boolean(r.control);
+                else
+                    d.scalar(r.control);
+            };
+            switch (r.opcode) {
+            case SetOpcode::Relation:
+            case SetOpcode::ConvexHull:
+                d.set(r.left);
+                d.set(r.right);
+                reification();
+                break;
+            case SetOpcode::Member:
+                d.integer(r.left);
+                d.set(r.right);
+                reification();
+                break;
+            case SetOpcode::Cardinality:
+            case SetOpcode::Singleton:
+            case SetOpcode::Minimum:
+            case SetOpcode::Maximum:
+            case SetOpcode::Mixed:
+                d.set(r.left);
+                d.integer(r.right);
+                reification();
+                break;
+            case SetOpcode::Algebra:
+            case SetOpcode::Ite:
+                // Control is the result set.
+                d.set(r.left);
+                d.set(r.right);
+                d.set(r.control);
+                break;
+            case SetOpcode::Weights:
+                // Control addresses auxiliary values and weights.
+                d.set(r.left);
+                d.integer(r.right);
+                d.scalars(sets.values.data() + r.control, r.auxiliary);
+                d.scalars(sets.weights.data() + r.control, r.auxiliary);
+                break;
+            case SetOpcode::Domain:
+                // Right addresses auxiliary ranges.
+                d.set(r.left);
+                d.scalars(sets.bounds.data() + r.right, 2U * static_cast<std::size_t>(r.auxiliary));
+                reification();
+                break;
+            }
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::SetGlobal> : EarlyFormFamily, PublicView<PassView::SetGlobal> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& globals = s.sets->globals;
+            auto& r = globals.records[index];
+            set_span(d, globals.sets, r.set_first, r.set_count);
+            integer_span(d, globals.integers, r.int_first, r.int_count);
+            if ((r.flags & SetGlobalFlag::reified) && !(r.flags & SetGlobalFlag::control_literal_value))
+                d.boolean(r.control);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::SetArray> : KeyedFamily, PublicView<PassView::SetArray> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& sets = *s.sets;
+            auto& r = sets.array_records[index];
+            d.scalar(r.kind);
+            d.scalar(r.op);
+            d.scalar(r.ipl);
+            d.scalar(r.flags);
+            d.scalar(r.count);
+            d.scalar(r.literal_count);
+            d.scalar(r.presence_count);
+            d.scalar(r.width);
+            d.scalar(r.height);
+            d.scalar(r.offset);
+            d.scalar(r.offset2);
+            d.scalar(r.b);
+            set_span(d, sets.array_sets, r.first, r.count);
+            boolean_span(d, sets.array_presences, r.presence_first, r.presence_count);
+            for (std::uint32_t i = 0; i < r.literal_count; i++) {
+                auto& literal = sets.array_literals[r.literal_first + i];
+                d.scalar(literal.lub_ranges);
+                d.scalars(sets.array_bounds.data() + literal.first, 2U * static_cast<std::size_t>(literal.lub_ranges));
+            }
+            // Selections address a universe of b ranges at a.
+            if (r.kind == SetArrayKind::SelectVar || r.kind == SetArrayKind::SelectConst)
+                d.scalars(sets.array_bounds.data() + r.a, 2U * static_cast<std::size_t>(r.b));
+            else
+                d.scalar(r.a);
+            if (r.flags & SetArrayFlag::set_selector)
+                d.set(r.selector);
+            else if (r.flags & SetArrayFlag::int_selector)
+                d.integer(r.selector);
+            else
+                d.scalar(r.selector);
+            if (r.flags & SetArrayFlag::set_result)
+                d.set(r.result);
+            else
+                d.scalar(r.result);
+            if (r.flags & SetArrayFlag::row_selector)
+                d.integer(r.selector2);
+            else
+                d.scalar(r.selector2);
+        }
+    };
+
+    template <>
+    struct RecordFamily<OperationKind::SetChannel> : KeyedFamily, PublicView<PassView::SetChannel> {
+        template <class StoreT, class Describer>
+        forceinline static void
+        describe(StoreT& s, std::uint32_t index, Describer& d) {
+            auto& sets = *s.sets;
+            auto& r = sets.channel_records[index];
+            d.scalar(r.kind);
+            d.scalar(r.ipl);
+            d.scalar(r.first_count);
+            d.scalar(r.second_count);
+            d.scalar(r.first_offset);
+            d.scalar(r.second_offset);
+            bool selector = false, result = false;
+            switch (r.kind) {
+            case SetChannelKind::BoolSet:
+                boolean_span(d, sets.channel_bools, r.first, r.first_count);
+                selector = true;
+                break;
+            case SetChannelKind::SetInverse:
+                set_span(d, sets.channel_sets, r.first, r.first_count);
+                break;
+            case SetChannelKind::Sorted:
+                integer_span(d, sets.channel_ints, r.first, r.first_count);
+                selector = true;
+                break;
+            case SetChannelKind::IntSet:
+                integer_span(d, sets.channel_ints, r.first, r.first_count);
+                break;
+            case SetChannelKind::Roots:
+                d.scalar(r.sizing);
+                [[fallthrough]];
+            case SetChannelKind::Range:
+                integer_span(d, sets.channel_ints, r.first, r.first_count);
+                selector = result = true;
+                break;
+            }
+            set_span(d, sets.channel_sets, r.second, r.second_count);
+            if (selector)
+                d.set(r.selector);
+            else
+                d.scalar(r.selector);
+            if (result)
+                d.set(r.result);
+            else
+                d.scalar(r.result);
+        }
+    };
+#endif
+
     /**
      * Call \a f with the description of \a kind and return its result. This
      * is the one per-kind switch for operand roles: an unlisted kind triggers
@@ -1230,6 +1435,20 @@ namespace Gecode::ModelDetail {
             return std::forward<F>(f)(RecordFamily<K::BranchObject>{});
         case K::Trace:
             return std::forward<F>(f)(RecordFamily<K::Trace>{});
+#ifdef GECODE_HAS_SET_VARS
+        case K::Set:
+            return std::forward<F>(f)(RecordFamily<K::Set>{});
+        case K::SetGlobal:
+            return std::forward<F>(f)(RecordFamily<K::SetGlobal>{});
+        case K::SetArray:
+            return std::forward<F>(f)(RecordFamily<K::SetArray>{});
+        case K::SetChannel:
+            return std::forward<F>(f)(RecordFamily<K::SetChannel>{});
+        case K::SetBranch:
+            return std::forward<F>(f)(RecordFamily<K::SetBranch>{});
+        case K::SetExpression:
+            return std::forward<F>(f)(RecordFamily<K::SetExpression>{});
+#endif
         case K::End:
             break;
         }

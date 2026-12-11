@@ -31,6 +31,7 @@
 #define GECODE_MODEL_FLATZINC_HH
 
 #include <gecode/model/int.hh>
+#include <gecode/model/set.hh>
 #include <gecode/model/runtime.hh>
 #include <gecode/model/records/arithmetic.hh>
 
@@ -362,6 +363,63 @@ namespace Gecode {
      * ModelInvalidState unless the model was seeded with seed_flatzinc_random.
      */
     GECODE_MODEL_EXPORT Rnd flatzinc_random(const ModelBrancherContext& context);
+
+#ifdef GECODE_HAS_SET_VARS
+    /** Offset integer-set channel: `x[i] == j + yo` exactly when `i + xo`
+     * belongs to `y[j]`. The general form is `channel(model, x, y)`.
+     */
+    GECODE_MODEL_EXPORT void gecode_int_set_channel(Model&, const Model::IntExprArgs& x, int xo,
+                                                    const Model::SetExprArgs& y, int yo, IntPropLevel = IPL_DEF);
+
+    /** Offset set inverse: `j + yo` belongs to `x[i]` exactly when `i + xo`
+     * belongs to `y[j]`. The general form is `channel(model, x, y)` on sets.
+     */
+    GECODE_MODEL_EXPORT void gecode_inverse_set(Model&, const Model::SetExprArgs& x, const Model::SetExprArgs& y,
+                                                int xo, int yo, IntPropLevel = IPL_DEF);
+
+    /** Offset Boolean-set link: `b[i]` holds exactly when `i + offset` belongs
+     * to `s`. The general form is `channel(model, b, s)`.
+     */
+    GECODE_MODEL_EXPORT void gecode_link_set_to_booleans(Model&, Model::SetExpr s, const Model::BoolExprArgs& b,
+                                                         int offset, IntPropLevel = IPL_DEF);
+
+    /** Offset range: `t` is the set of values `x[i - offset]` for `i` in `s`.
+     * The general form is `range(model, x, s, t)`.
+     */
+    GECODE_MODEL_EXPORT void gecode_range(Model&, const Model::IntExprArgs& x, int offset, Model::SetExpr s,
+                                          Model::SetExpr t, IntPropLevel = IPL_DEF);
+
+    /** MiniZinc roots: `s` is the set of positions `i + offset` for which
+     * `t` holds `x[i]`. Unlike `roots(model, x, s, t)`, values of `x` above
+     * the upper bound of `t` are kept; `x` and `t` take no negative values.
+     */
+    GECODE_MODEL_EXPORT void gecode_roots(Model&, const Model::IntExprArgs& x, int offset, Model::SetExpr s,
+                                          Model::SetExpr t, IntPropLevel = IPL_DEF);
+
+    /** Offset set selection: `result` is the combination with \a operation
+     * of the sets `x[i - offset]` for `i` in `selector`, as FlatZinc
+     * gecode_array_set_element_union, _intersect, _intersect_in and
+     * _partition. \a offset must be nonnegative; \a selector contains no
+     * value below it. The general form is
+     * `element(model, operation, x, selector, result, universe)`.
+     */
+    GECODE_MODEL_EXPORT void gecode_array_set_element(Model&, SetOpType operation, const Model::SetExprArgs& x,
+                                                      int offset, Model::SetExpr selector, Model::SetExpr result,
+                                                      const IntSet& universe, IntPropLevel ipl = IPL_DEF);
+    /// Offset set selection over constant sets \a x, as the variable form.
+    GECODE_MODEL_EXPORT void gecode_array_set_element(Model&, SetOpType operation, const IntSetArgs& x, int offset,
+                                                      Model::SetExpr selector, Model::SetExpr result,
+                                                      const IntSet& universe, IntPropLevel ipl = IPL_DEF);
+
+    /** Record the SAT-method completion branching over \a variables. Unlike
+     * `branch(model, ...)`, the outer search does not branch on them: a
+     * solved space is a solution only if an inner search with the given
+     * selections can assign them (see ModelSpace::check_solution).
+     */
+    GECODE_MODEL_EXPORT void flatzinc_completion_branch(Model&, const Model::SetExprArgs& variables,
+                                                        const TieBreak<SetVarBranch>& variable_selection,
+                                                        const SetValBranch& value_selection);
+#endif
 
     /// @}
 
