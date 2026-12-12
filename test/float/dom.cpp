@@ -44,6 +44,30 @@ namespace Test::Float::Dom {
      * \ingroup TaskTestFloat
      */
     //@{
+    /// Check that a failed float tell retains its non-empty interval
+    class FailedTell : public Test::Base {
+    public:
+        FailedTell() : Test::Base("Float::Dom::FailedTell") {}
+        bool
+        run() override {
+            using namespace Gecode;
+            class TellSpace : public Space {
+            public:
+                FloatVar x;
+                TellSpace() : x(*this, 0.0, 1.0) {}
+                TellSpace(TellSpace& s) : Space(s) {
+                    x.update(*this, s.x);
+                }
+                Space*
+                copy() override {
+                    return new TellSpace(*this);
+                }
+            } s;
+            Gecode::Float::FloatView x(s.x);
+            return me_failed(x.gq(s, 2.0)) && (x.min() == 0.0) && (x.max() == 1.0);
+        }
+    } failed_tell;
+
     /// %Test for domain constraints with a float value
     class Val : public Test {
     protected:

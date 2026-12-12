@@ -562,10 +562,9 @@ namespace Gecode::Int::Extensional {
                     return ES_OK;
 
                 SparseInc<View, pos>* p = new (home) SparseInc<View, pos>(home, x, ts);
-                if (p->active_limit == 0U)
-                    return ES_FAILED;
+                // Schedule even when failing: a non-failing rewrite keeps p, which then retires
                 View::schedule(home, *p, ME_INT_DOM);
-                return ES_OK;
+                return (p->active_limit == 0U) ? ES_FAILED : ES_OK;
             }
 
             if (x.size() == 0)

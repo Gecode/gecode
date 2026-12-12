@@ -68,6 +68,17 @@ namespace Gecode::Set::Element {
      */
 
     /**
+     * \brief Fail while compacting \a iv, keeping its subscribed entries
+     *
+     * The entries [0, \a j) are kept and [\a j, \a i) are dropped or cancelled,
+     * while [\a i, \a n) are not yet processed. A failed propagator can be
+     * disposed in a space that continues, so its array must list each
+     * subscribed view exactly once.
+     */
+    template <class View>
+    ExecStatus failed_compacting(Int::IdxViewArray<View>& iv, int j, int i, int n);
+
+    /**
      * \brief %Propagator for element with intersection
      *
      * Requires \code #include <gecode/set/element.hh> \endcode
@@ -220,6 +231,15 @@ namespace Gecode::Set::Element {
         /// Post propagator for \f$ \parallel\langle x_0,\dots,x_{n-1}\rangle[y] \f$
         static ExecStatus post(Home home, IdxViewArray& x, RView x1);
     };
+
+    template <class View>
+    ExecStatus
+    failed_compacting(Int::IdxViewArray<View>& iv, int j, int i, int n) {
+        while (i < n)
+            iv[j++] = iv[i++];
+        iv.size(j);
+        return ES_FAILED;
+    }
 
 } // namespace Gecode::Set::Element
 

@@ -110,6 +110,40 @@ namespace Test::Int::Sequence {
         }
     };
 
+    /// Test cleanup after a failed non-failing posting transaction
+    class PostingRetirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVarArray x;
+            TestSpace() : x(*this, 6, 0, 1) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                x.update(*this, s.x);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        PostingRetirement() : ::Test::Base("Int::Sequence::PostingRetirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            {
+                Home home = non_failing(s);
+                PostInfo transaction(home);
+                sequence(home, s.x, IntSet(1, 1), 3, 1, 2);
+                rel(home, s.x[0], IRT_EQ, 2);
+            }
+            rel(s, s.x[5], IRT_EQ, 1);
+            return s.status() != SS_FAILED;
+        }
+    };
+
     /// Help class to create and register tests
     class Create {
     public:
@@ -143,6 +177,8 @@ namespace Test::Int::Sequence {
             (void)new SequenceIntTest("J", e, 3, 0, 0, 6, 0, 3);
             (void)new SequenceIntTest("K", e, 3, 3, 3, 6, 0, 3);
             (void)new SequenceIntTest("L", e, 3, 2, 2, 6, 0, 3);
+
+            (void)new PostingRetirement;
         }
     };
 

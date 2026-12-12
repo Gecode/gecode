@@ -103,9 +103,10 @@ namespace Gecode::Int::Unary {
             if (i > 1) {
                 // Truncate array to only contain mandatory tasks
                 t.size(i);
-                GECODE_ES_CHECK(edge_finding(home, t));
-                // Restore to also include optional tasks
+                ExecStatus es = edge_finding(home, t);
+                // Restore to also include optional tasks, also on failure
                 t.size(n);
+                GECODE_ES_CHECK(es);
             }
         }
 

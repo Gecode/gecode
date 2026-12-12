@@ -3324,6 +3324,45 @@ namespace Test::Int::Arithmetic {
     };
 
     Create c;
+
+    /// %Test that a propagator posted by a non-failing maximum is non-failing as well
+    class MaxSpawnRetirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVar x0, x1, x2;
+            TestSpace()
+                : x0(*this, Gecode::IntSet({0, 2})), x1(*this, Gecode::IntSet({1, 3})),
+                  x2(*this, Gecode::IntSet({1, 3})) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                x0.update(*this, s.x0);
+                x1.update(*this, s.x1);
+                x2.update(*this, s.x2);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        MaxSpawnRetirement() : ::Test::Base("Int::Arithmetic::MaxSpawnRetirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            // As x0 and x2 have no common value, the maximum posts x0 <= x2
+            max(non_failing(s), s.x0, s.x1, s.x2, IPL_DOM);
+            if (s.status() == SS_FAILED)
+                return false;
+            rel(s, s.x0, IRT_EQ, 2);
+            rel(s, s.x2, IRT_EQ, 1);
+            return s.status() != SS_FAILED;
+        }
+    };
+
+    MaxSpawnRetirement max_spawn_retirement;
     //@}
 
 } // namespace Test::Int::Arithmetic

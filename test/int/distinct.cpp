@@ -342,6 +342,38 @@ namespace Test::Int::Distinct {
     Pathological p_16_b(16, Gecode::IPL_BND);
     Pathological p_16_d(16, Gecode::IPL_DOM);
 
+    /// %Test that a failed non-failing propagator cancels its subscriptions
+    class Retirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVarArray x;
+            TestSpace() : x(*this, 4, 0, 3) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                x.update(*this, s.x);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        Retirement() : ::Test::Base("Int::Distinct::Retirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            distinct(non_failing(s), s.x, IPL_VAL);
+            rel(s, s.x[0], IRT_EQ, 0);
+            rel(s, s.x[1], IRT_EQ, 0);
+            return (s.status() != SS_FAILED) && (s.x[2].degree() == 0) && (s.x[3].degree() == 0);
+        }
+    };
+
+    Retirement retirement;
+
     Pathological p_32_v(32, Gecode::IPL_VAL);
     Pathological p_32_b(32, Gecode::IPL_BND);
     Pathological p_32_d(32, Gecode::IPL_DOM);

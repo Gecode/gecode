@@ -364,6 +364,8 @@ namespace Gecode {
         bool advise(Space& home, ModEvent me, Delta& d);
 
     private:
+        /// Run advisors as advise() does, in a space with non-failing propagators
+        GECODE_NOINLINE bool advise_non_failing(Space& home, ModEvent me, Delta& d);
         /// Run advisors to be run on failure
         void _fail(Space& home);
 
@@ -528,24 +530,30 @@ namespace Gecode {
         friend class Space;
 
     public:
-        /// The actual cost values that are used
+        /**
+         * \brief The actual cost values that are used
+         *
+         * Each value is the index of a propagator queue, and higher queues
+         * run first. Value 1 is reserved for non-failing propagators, which
+         * run after ordinary propagators and before recording.
+         */
         enum class ActualCost {
             AC_RECORD = 0,       ///< Reserved for recording information
-            AC_CRAZY_LO = 1,     ///< Exponential complexity, cheap
-            AC_CRAZY_HI = 1,     ///< Exponential complexity, expensive
-            AC_CUBIC_LO = 1,     ///< Cubic complexity, cheap
-            AC_CUBIC_HI = 1,     ///< Cubic complexity, expensive
-            AC_QUADRATIC_LO = 2, ///< Quadratic complexity, cheap
-            AC_QUADRATIC_HI = 2, ///< Quadratic complexity, expensive
-            AC_LINEAR_HI = 3,    ///< Linear complexity, expensive
-            AC_LINEAR_LO = 4,    ///< Linear complexity, cheap
-            AC_TERNARY_HI = 4,   ///< Three variables, expensive
-            AC_BINARY_HI = 5,    ///< Two variables, expensive
-            AC_TERNARY_LO = 5,   ///< Three variables, cheap
-            AC_BINARY_LO = 6,    ///< Two variables, cheap
-            AC_UNARY_LO = 6,     ///< Only single variable, cheap
-            AC_UNARY_HI = 6,     ///< Only single variable, expensive
-            AC_MAX = 6           ///< Maximal cost value
+            AC_CRAZY_LO = 2,     ///< Exponential complexity, cheap
+            AC_CRAZY_HI = 2,     ///< Exponential complexity, expensive
+            AC_CUBIC_LO = 2,     ///< Cubic complexity, cheap
+            AC_CUBIC_HI = 2,     ///< Cubic complexity, expensive
+            AC_QUADRATIC_LO = 3, ///< Quadratic complexity, cheap
+            AC_QUADRATIC_HI = 3, ///< Quadratic complexity, expensive
+            AC_LINEAR_HI = 4,    ///< Linear complexity, expensive
+            AC_LINEAR_LO = 5,    ///< Linear complexity, cheap
+            AC_TERNARY_HI = 5,   ///< Three variables, expensive
+            AC_BINARY_HI = 6,    ///< Two variables, expensive
+            AC_TERNARY_LO = 6,   ///< Three variables, cheap
+            AC_BINARY_LO = 7,    ///< Two variables, cheap
+            AC_UNARY_LO = 7,     ///< Only single variable, cheap
+            AC_UNARY_HI = 7,     ///< Only single variable, expensive
+            AC_MAX = 7           ///< Maximal cost value
         };
         using enum ActualCost;
         /// Actual cost
@@ -822,7 +830,12 @@ namespace Gecode {
         /// Kill all propagators in a group
         GECODE_KERNEL_EXPORT
         void kill(Space& home);
-        /// Disable all propagators in a group
+        /**
+         * \brief Disable all propagators in a group
+         *
+         * During propagation, disabling may take effect only from the next call
+         * to Space::status().
+         */
         GECODE_KERNEL_EXPORT
         void disable(Space& home);
         /**
@@ -900,7 +913,17 @@ namespace Gecode {
      * \brief %Home class for posting propagators
      */
     class Home {
+        friend class Propagator;
         friend class PostInfo;
+        friend Home non_failing(Home home);
+
+    private:
+        /// Mark propagators posted through this home as non-failing
+        void mark_non_failing();
+        /// Test whether propagators posted through this home are non-failing
+        bool is_non_failing() const;
+        /// Return the group id together with the non-failing mark
+        unsigned int propagator_gid() const;
 
     protected:
         /// The space where the propagator is to be posted
@@ -942,14 +965,31 @@ namespace Gecode {
         //@}
         /// \name Forwarding of common space operations
         //@{
-        /// Check whether corresponding space is failed
+        /// Check whether the space or the active posting transaction is failed
         bool failed() const;
-        /// Mark space as failed
+        /// Fail the space, or the active non-failing posting transaction locally
         void fail();
         ///  Notice actor property
         void notice(Actor& a, ActorProperty p, bool duplicate = false);
         //@}
     };
+
+    /**
+     * \brief Return a home marking newly posted propagators as non-failing
+     *
+     * Marked propagators run after ordinary propagation and before recording, in
+     * FIFO order. If a direct domain update would fail, the propagator keeps its
+     * earlier pruning and is disposed while the space continues, so dispose() must
+     * cancel exactly the subscriptions it holds; indirect failures still fail the
+     * space. Propagators that a running marked propagator posts are marked too.
+     * The resulting pruning is order-dependent and does not prove a solution.
+     *
+     * Variable implementations must leave a non-empty domain after a failed tell.
+     * Tells may copy their iterators, so copies must iterate independently.
+     * Advisors must not fail synchronously for a dormant owner. Inside another
+     * post, the outermost post decides whether a failure is local.
+     */
+    Home non_failing(Home home);
 
     /**
      * \brief View trace information
@@ -1008,6 +1048,8 @@ namespace Gecode {
         PropagatorGroup pg;
         /// Next free propagator id
         unsigned int pid;
+        /// Enclosing view trace information
+        ViewTraceInfo vti;
         /// Whether it is used nested
         bool nested;
 
@@ -1162,6 +1204,13 @@ namespace Gecode {
         void disable(Space& home);
         /// Enable propagator
         void enable(Space& home);
+        /**
+         * \brief Return the group id and mark for a propagator posted in \a home
+         *
+         * Outside a posting transaction, a propagator posted while a
+         * non-failing propagator runs is non-failing as well.
+         */
+        static unsigned int post_gid(Home home);
 
     protected:
         /// Constructor for posting
@@ -2036,6 +2085,7 @@ namespace Gecode {
      * \brief Computation spaces
      */
     class GECODE_VTABLE_EXPORT Space : public HeapAllocated {
+        friend class Home;
         friend class Actor;
         friend class Propagator;
         friend class PropagatorGroup;
@@ -2142,8 +2192,18 @@ namespace Gecode {
                 unsigned int bid_sc;
                 /// Number of subscriptions
                 unsigned int n_sub;
+                /// Propagator being executed, always recorded when non-failing
+                Propagator* current;
                 /// View trace information
                 ViewTraceInfo vti;
+                /// Current posting scope depth
+                unsigned int post_depth;
+                /// Whether an outer non-failing posting transaction is active
+                bool post_non_failing;
+                /// Whether the active posting transaction failed locally
+                bool post_failed;
+                /// Whether non-failing propagators or postings have been used
+                bool non_failing_used;
             } p;
             /// Data available only during copying
             struct {
@@ -2159,6 +2219,22 @@ namespace Gecode {
         } pc;
         /// Put propagator \a p into right queue
         void enqueue(Propagator* p);
+        /// Run advisor \a a of \a p while non-failing propagators exist
+        GECODE_KERNEL_EXPORT ExecStatus non_failing_advise(Propagator& p, Advisor& a, const Delta& d);
+        /**
+         * \brief Handle the failure of an advisor of \a p
+         *
+         * Fails the space unless \a p is running. Returns whether the failure is
+         * local to a running non-failing \a p.
+         */
+        GECODE_KERNEL_EXPORT bool advisor_failed(Propagator& p);
+        /**
+         * \brief Test whether a direct failure stays local
+         *
+         * Inside a posting transaction the outermost post decides, otherwise
+         * the running propagator.
+         */
+        GECODE_KERNEL_EXPORT bool non_failing_failure() const;
         /**
          * \name update, and dispose variables
          */
@@ -2769,6 +2845,16 @@ namespace Gecode {
          */
         ExecStatus ES_SUBSUMED_DISPOSED(Propagator& p, size_t s);
         /**
+         * \brief Return the status for rewriting disposed propagator \a p
+         *
+         * A failed replacement for a non-failing propagator is subsumed when
+         * the space has not otherwise failed. All other replacement failures
+         * retain ordinary hard-failure semantics.
+         *
+         * \ingroup TaskActorStatus
+         */
+        ExecStatus ES_REWRITE(Propagator& p, size_t s, ExecStatus es);
+        /**
          * \brief %Propagator \a p has computed partial fixpoint
          *
          * %Set modification event delta to \a med and schedule propagator
@@ -2851,6 +2937,15 @@ namespace Gecode {
          * \ingroup TaskActor
          */
         bool stable() const;
+        /**
+         * \brief Test whether a failed tell must keep a non-empty, consistent domain
+         *
+         * True once this space, or a space it was cloned from, has posted
+         * through non_failing(Home). Otherwise a failed tell fails the space,
+         * so the domain it leaves is never observed.
+         * \ingroup TaskActor
+         */
+        bool failed_tell_keeps_domain() const;
 
         /// \name Conversion from Space to Home
         //@{
@@ -3809,11 +3904,27 @@ namespace Gecode {
     }
     forceinline Home
     Home::operator()(PropagatorGroup pg) {
+        pg.gid |= this->pg.gid & Kernel::GPI::Info::NON_FAILING;
         return Home(s, nullptr, pg, BrancherGroup::def);
     }
     forceinline Home
     Home::operator()(BrancherGroup bg) {
-        return Home(s, nullptr, PropagatorGroup::def, bg);
+        PropagatorGroup pg(PropagatorGroup::def);
+        pg.gid |= this->pg.gid & Kernel::GPI::Info::NON_FAILING;
+        return Home(s, nullptr, pg, bg);
+    }
+    forceinline void
+    Home::mark_non_failing() {
+        pg.gid |= Kernel::GPI::Info::NON_FAILING;
+    }
+    forceinline bool
+    Home::is_non_failing() const {
+        return (pg.gid & Kernel::GPI::Info::NON_FAILING) != 0;
+    }
+    forceinline Home
+    non_failing(Home home) {
+        home.mark_non_failing();
+        return home;
     }
     forceinline Home
     Space::operator()(Propagator& p) {
@@ -3833,7 +3944,14 @@ namespace Gecode {
     }
     forceinline PropagatorGroup
     Home::propagator_group() const {
-        return pg;
+        // The mark stays private, so that reusing the group cannot make a later post non-failing
+        PropagatorGroup g(pg);
+        g.gid &= Kernel::GPI::Info::GROUP_MASK;
+        return g;
+    }
+    forceinline unsigned int
+    Home::propagator_gid() const {
+        return pg.gid;
     }
     forceinline BrancherGroup
     Home::brancher_group() const {
@@ -3886,17 +4004,23 @@ namespace Gecode {
      */
     forceinline
     PostInfo::PostInfo(Home home)
-        : h(home), pg(home.propagator_group()), pid(h.ssd.data().gpi.pid()),
-          nested(h.pc.p.vti.what() != ViewTraceInfo::OTHER) {
+        : h(home), pg(home.propagator_group()), pid(h.ssd.data().gpi.pid()), vti(h.pc.p.vti),
+          nested(h.pc.p.post_depth != 0) {
+        if (!nested) {
+            h.pc.p.post_non_failing = home.is_non_failing();
+            if (h.pc.p.post_non_failing)
+                h.pc.p.non_failing_used = true;
+            h.pc.p.post_failed = false;
+        }
+        h.pc.p.post_depth++;
         h.pc.p.vti.post(pg);
     }
 
     forceinline PostInfo::~PostInfo() {
-        if (!nested) {
-            if (h.pc.p.bid_sc & Space::sc_trace)
-                h.post(*this);
-            h.pc.p.vti.other();
-        }
+        if (!nested && (h.pc.p.post_non_failing || (h.pc.p.bid_sc & Space::sc_trace)))
+            h.post(*this);
+        h.pc.p.vti = vti;
+        h.pc.p.post_depth--;
     }
 
     /*
@@ -4043,6 +4167,15 @@ namespace Gecode {
         return *static_cast<Kernel::GPI::Info*>(Support::clear_pointer_tag_bits<2>(gpi_disabled));
     }
 
+    forceinline unsigned int
+    Propagator::post_gid(Home home) {
+        Space& s = home;
+        unsigned int gid = home.propagator_gid();
+        if ((s.pc.p.post_depth == 0) && (s.pc.p.current != nullptr) && s.pc.p.current->gpi().non_failing())
+            gid |= Kernel::GPI::Info::NON_FAILING;
+        return gid;
+    }
+
     forceinline
     Propagator::Propagator(Home home)
         : gpi_disabled((home.propagator() != nullptr)
@@ -4050,13 +4183,15 @@ namespace Gecode {
                            // Inherit propagator information
                            home.propagator()->gpi_disabled
                            : static_cast<Space&>(home).no_gpi
-                                 ? static_cast<Space&>(home).local_info(home.propagator_group().gid)
+                                 ? static_cast<Space&>(home).local_info(post_gid(home))
                                  :
                                  // New propagator information
-                                 static_cast<Space&>(home).ssd.data().gpi.allocate(home.propagator_group().gid)) {
+                                 static_cast<Space&>(home).ssd.data().gpi.allocate(post_gid(home))) {
         u.advisors = nullptr;
         assert((u.med == 0) && (u.size == 0));
         static_cast<Space&>(home).pl.head(this);
+        if (gpi().non_failing())
+            static_cast<Space&>(home).pc.p.non_failing_used = true;
     }
 
     forceinline
@@ -4101,18 +4236,25 @@ namespace Gecode {
 
     forceinline PropagatorGroup
     Propagator::group() const {
-        return PropagatorGroup(const_cast<Propagator&>(*this).gpi().gid);
+        return PropagatorGroup(const_cast<Propagator&>(*this).gpi().gid & Kernel::GPI::Info::GROUP_MASK);
     }
 
     forceinline void
     Propagator::group(PropagatorGroup g) {
-        gpi().gid = g.id();
+        gpi().gid = (gpi().gid & Kernel::GPI::Info::NON_FAILING) | g.id();
     }
 
     forceinline ExecStatus
     Space::ES_SUBSUMED_DISPOSED(Propagator& p, size_t s) {
         p.u.size = s;
         return ES_SUBSUMED_;
+    }
+
+    forceinline ExecStatus
+    Space::ES_REWRITE(Propagator& p, size_t s, ExecStatus es) {
+        if ((es == ES_OK) || (p.gpi().non_failing() && !failed()))
+            return ES_SUBSUMED_DISPOSED(p, s);
+        return ES_FAILED;
     }
 
     forceinline ExecStatus
@@ -4586,13 +4728,15 @@ namespace Gecode {
     Space::enqueue(Propagator* p) {
         ActorLink::cast(p)->unlink();
         ActorLink* c = &pc.p.queue[std::to_underlying(p->cost(*this, p->u.med).ac)];
+        if (pc.p.non_failing_used && p->gpi().non_failing())
+            c = &pc.p.queue[1];
         c->tail(ActorLink::cast(p));
         pc.p.active = std::max(c, pc.p.active);
     }
 
     forceinline void
     Space::fail() {
-        pc.p.active = &pc.p.queue[std::to_underlying(PropCost::AC_MAX) + 1] + 1;
+        pc.p.active = &pc.p.queue[std::to_underlying(PropCost::AC_MAX)] + 1;
         /*
          * Now active points beyond the last queue. This is essential as
          * enqueuing a propagator in a failed space keeps the space
@@ -4601,22 +4745,29 @@ namespace Gecode {
     }
     forceinline void
     Home::fail() {
-        s.fail();
+        if (s.pc.p.post_non_failing)
+            s.pc.p.post_failed = true;
+        else
+            s.fail();
     }
 
     forceinline bool
     Space::failed() const {
-        return pc.p.active > &pc.p.queue[std::to_underlying(PropCost::AC_MAX) + 1];
+        return pc.p.active > &pc.p.queue[std::to_underlying(PropCost::AC_MAX)];
     }
     forceinline bool
     Home::failed() const {
-        return s.failed();
+        return s.failed() || s.pc.p.post_failed;
     }
 
     forceinline bool
     Space::stable() const {
         return ((pc.p.active < &pc.p.queue[0]) ||
-                (pc.p.active > &pc.p.queue[std::to_underlying(PropCost::AC_MAX) + 1]));
+                (pc.p.active > &pc.p.queue[std::to_underlying(PropCost::AC_MAX)]));
+    }
+    forceinline bool
+    Space::failed_tell_keeps_domain() const {
+        return pc.p.non_failing_used;
     }
 
     forceinline void
@@ -5085,6 +5236,8 @@ namespace Gecode {
         ActorLink** le = b.base + entries;
         if (la == le)
             return true;
+        if (home.pc.p.non_failing_used) [[unlikely]]
+            return advise_non_failing(home, me, d);
         d.me = me;
         // An advisor that is run, might be removed during execution.
         // As removal is done from the back the advisors have to be executed
@@ -5097,6 +5250,8 @@ namespace Gecode {
             case ES_FIX:
                 break;
             case ES_FAILED:
+                // Without non-failing propagators the failure is never local
+                (void)home.advisor_failed(p);
                 return false;
             case ES_NOFIX:
                 schedule(home, p, me);
@@ -5113,6 +5268,45 @@ namespace Gecode {
     }
 
     template <class VIC>
+    bool
+    VarImp<VIC>::advise_non_failing(Space& home, ModEvent me, Delta& d) {
+        ActorLink** la = actor_non_zero(pc_max + 1);
+        ActorLink** le = b.base + entries;
+        d.me = me;
+        // Whether an advisor of a running non-failing propagator failed
+        bool local = false;
+        do {
+            Advisor* a = Advisor::cast(static_cast<ActorLink*>(Support::clear_pointer_tag_bits(*la)));
+            assert(!a->disposed());
+            Propagator& p = a->propagator();
+            switch (home.non_failing_advise(p, *a, d)) {
+            case ES_FIX:
+                break;
+            case ES_FAILED:
+                // The space continues, so the other advisors must see the update
+                if (home.advisor_failed(p)) {
+                    local = true;
+                    break;
+                }
+                return false;
+            case ES_NOFIX:
+                schedule(home, p, me);
+                break;
+            case ES_NOFIX_FORCE:
+                schedule(home, p, me, true);
+                break;
+            case ES_SUBSUMED_:
+            default:
+                GECODE_NEVER;
+            }
+        } while (++la < le);
+        // The space continues, so an assigned variable drops its subscriptions as notify() would
+        if (local && (me == ME_GEN_ASSIGNED))
+            cancel(home);
+        return !local;
+    }
+
+    template <class VIC>
     void
     VarImp<VIC>::_fail(Space& home) {
         /*
@@ -5123,6 +5317,9 @@ namespace Gecode {
         ActorLink** la = actor_non_zero(pc_max + 1);
         ActorLink** le = b.base + entries;
         if (la == le)
+            return;
+        // A direct failure of a non-failing propagator is not reported
+        if (home.non_failing_failure())
             return;
         // An advisor that is run, might be removed during execution.
         // As removal is done from the back the advisors have to be executed
@@ -5562,17 +5759,18 @@ namespace Gecode {
 
     forceinline bool
     Group::in(Group actor) const {
-        return (gid == GROUPID_ALL) || (gid == actor.gid);
+        return ((gid & GROUPID_MAX) == GROUPID_ALL) || ((gid & GROUPID_MAX) == (actor.gid & GROUPID_MAX));
     }
 
     forceinline bool
     Group::in() const {
-        return (gid != GROUPID_ALL) && (gid != GROUPID_DEF);
+        unsigned int id = gid & GROUPID_MAX;
+        return (id != GROUPID_ALL) && (id != GROUPID_DEF);
     }
 
     forceinline unsigned int
     Group::id() const {
-        return gid;
+        return gid & GROUPID_MAX;
     }
 
     forceinline

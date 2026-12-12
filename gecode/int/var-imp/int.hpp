@@ -732,6 +732,17 @@ namespace Gecode::Int {
         if ((i_min <= dom.min()) && (i_max < dom.max()) && (!i() || (i.min() > dom.max())))
             return gq(home, i_max + 1);
 
+        if (i_min <= dom.min()) {
+            // Fail before changing the domain if no value above i_max remains
+            I pi(i);
+            IntVarImpFwd pj(this);
+            Iter::Ranges::Diff<IntVarImpFwd, I> pd(pj, pi);
+            while (pd() && (pd.max() <= i_max))
+                ++pd;
+            if (!pd())
+                return fail(home);
+        }
+
         // Set up two sentinel elements
         RangeList f, l;
         // Put all ranges between sentinels
@@ -819,13 +830,8 @@ namespace Gecode::Int {
         RangeList* fn = f.next(nullptr);
         RangeList* ln = l.prev(nullptr);
 
-        // All ranges pruned?
-        if (fn == &l) {
-            fst(nullptr);
-            lst(nullptr);
-            holes = 0;
-            return fail(home);
-        }
+        // Complete removal was rejected before updating the domain
+        assert(fn != &l);
 
         ModEvent me;
         unsigned int b;
@@ -905,6 +911,28 @@ namespace Gecode::Int {
         // Is there no value left or all are too large?
         if (!i() || (i.val() > dom.max()))
             return ME_INT_NONE;
+
+        if (i.val() == dom.min()) {
+            // Fail before changing the domain if no value would remain, reading no value above the maximum
+            I pi(i);
+            IntVarImpFwd d(this);
+            int n = d.min();
+            while (true) {
+                while (pi() && (pi.val() < n))
+                    ++pi;
+                // Value n of the domain remains
+                if (!pi() || (pi.val() > n))
+                    break;
+                if (n < d.max()) {
+                    n++;
+                } else {
+                    ++d;
+                    if (!d())
+                        return fail(home);
+                    n = d.min();
+                }
+            }
+        }
 
         int v = i.val();
         // Skip values that are the same
@@ -993,13 +1021,8 @@ namespace Gecode::Int {
         RangeList* fn = f.next(nullptr);
         RangeList* ln = l.prev(nullptr);
 
-        // All ranges pruned?
-        if (fn == &l) {
-            fst(nullptr);
-            lst(nullptr);
-            holes = 0;
-            return fail(home);
-        }
+        // Complete removal was rejected before updating the domain
+        assert(fn != &l);
 
         IntDelta d;
 
