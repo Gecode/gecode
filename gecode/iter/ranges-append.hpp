@@ -71,7 +71,9 @@ namespace Gecode::Iter::Ranges {
      * \brief Range iterator for appending arbitrarily many iterators
      *
      * The iterators are allowed to be adjacent but not to
-     * overlap (in this case, use Gecode::Iter::NaryUnion)
+     * overlap (in this case, use Gecode::Iter::NaryUnion). The iterators in
+     * the array are copied, never advanced, so copies of a NaryAppend iterate
+     * independently.
      *
      * \ingroup FuncIterRanges
      */
@@ -80,11 +82,15 @@ namespace Gecode::Iter::Ranges {
     class NaryAppend : public MinMax {
     protected:
         /// The array of iterators to be appended
-        I* r;
+        const I* r;
         /// Number of iterators
         int n;
         /// Number of current iterator being processed
         int active;
+        /// Copy of the current iterator
+        I c;
+        /// Move to the first non-empty iterator from \a active on
+        void skip_empty();
 
     public:
         /// \name Constructors and initialization
@@ -156,38 +162,44 @@ namespace Gecode::Iter::Ranges {
      */
 
     template <class I>
+    forceinline void
+    NaryAppend<I>::skip_empty() {
+        while (active < n) {
+            c = r[active];
+            if (c())
+                return;
+            active++;
+        }
+    }
+
+    template <class I>
     inline void
     NaryAppend<I>::operator++() {
-        mi = r[active].min();
-        ma = r[active].max();
-        ++r[active];
-        while (!r[active]()) {
-            // Skip empty iterators:
-            do {
+        if (active >= n) {
+            finish();
+            return;
+        }
+        mi = c.min();
+        ma = c.max();
+        ++c;
+        while (true) {
+            if (!c()) {
                 active++;
-                if (active >= n) {
-                    finish();
+                skip_empty();
+                if (active >= n)
                     return;
-                }
-            } while (!r[active]());
-            if (r[active].min() == ma + 1) {
-                ma = r[active].max();
-                ++r[active];
-            } else {
-                return;
             }
+            if (c.min() != ma + 1)
+                return;
+            ma = c.max();
+            ++c;
         }
     }
 
     template <class I>
     inline NaryAppend<I>::NaryAppend(I* r0, int n0) : r(r0), n(n0), active(0) {
-        while (active < n && !r[active]())
-            active++;
-        if (active < n) {
-            operator++();
-        } else {
-            finish();
-        }
+        skip_empty();
+        operator++();
     }
 
     template <class I>
@@ -196,13 +208,8 @@ namespace Gecode::Iter::Ranges {
         r = r0;
         n = n0;
         active = 0;
-        while (active < n && !r[active]())
-            active++;
-        if (active < n) {
-            operator++();
-        } else {
-            finish();
-        }
+        skip_empty();
+        operator++();
     }
 
 } // namespace Gecode::Iter::Ranges

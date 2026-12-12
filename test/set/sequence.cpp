@@ -157,5 +157,41 @@ namespace Test::Set::Sequence {
     };
     SeqEmpty _seq_empty;
 
+    /// %Test that the union iterator of sequenced union keeps its last range and copies independently
+    class NaryAppend : public Base {
+    private:
+        using Ranges = Iter::Ranges::Array;
+        /// Whether \a i iterates exactly the ranges \a r with \a n elements
+        static bool
+        same(Iter::Ranges::NaryAppend<Ranges> i, const int r[][2], int n) {
+            for (int k = 0; k < n; k++, ++i)
+                if (!i() || (i.min() != r[k][0]) || (i.max() != r[k][1]))
+                    return false;
+            return !i();
+        }
+
+    public:
+        /// Create and register test
+        NaryAppend() : Base("Set::Sequence::NaryAppend") {}
+        /// Perform test
+        bool
+        run() override {
+            Ranges::Range a[] = {{1, 1}, {3, 4}};
+            Ranges::Range b[] = {{5, 6}};
+            Ranges::Range c[] = {{9, 9}};
+            Ranges parts[] = {Ranges(a, 2), Ranges(a, 0), Ranges(b, 1), Ranges(c, 1)};
+            const int expected[][2] = {{1, 1}, {3, 6}, {9, 9}};
+            Iter::Ranges::NaryAppend<Ranges> u(parts, 4);
+            // Advancing a copy must not advance the original
+            Iter::Ranges::NaryAppend<Ranges> v(u);
+            ++v;
+            ++v;
+            const int only_b[][2] = {{5, 6}};
+            return same(u, expected, 3) && same(v, expected + 2, 1) &&
+                   same(Iter::Ranges::NaryAppend<Ranges>(parts + 2, 1), only_b, 1);
+        }
+    };
+    NaryAppend _nary_append;
+
 } // namespace Test::Set::Sequence
 // STATISTICS: test-set
