@@ -240,6 +240,15 @@ Fix operator== of Int::CachedView. It used a member that the view does not
 have, so comparing two cached integer views did not compile. It now compares
 the base views, like Set::CachedView.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+relax for integer, Boolean, set, and float variables does nothing for empty
+variable arrays. It failed an assertion in Debug builds. The argument checks
+still apply.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
