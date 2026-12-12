@@ -473,6 +473,54 @@ namespace Test { namespace Int {
 
     Create c;
 
+    /// %Test that multi-dimensional bin packing needs at least one dimension
+    class NoDimension : public Base {
+    private:
+      /// Space without variables
+      class Fixture : public Gecode::Space {
+      public:
+        Fixture(void) {}
+        Fixture(Fixture& fixture) : Gecode::Space(fixture) {}
+        virtual Gecode::Space* copy(void) {
+          return new Fixture(*this);
+        }
+      };
+      /// Test whether posting with \a d dimensions throws Int::OutOfLimits
+      static bool is_rejected(int d) {
+        using namespace Gecode;
+        Fixture home;
+        IntVarArgs l;
+        IntVarArgs b(home,1,0,0);
+        IntArgs none;
+        try {
+          binpacking(home,d,l,b,none,none);
+        } catch (const Gecode::Int::OutOfLimits&) {
+          return true;
+        }
+        return false;
+      }
+      /// Test whether shared variables are reported before the dimension
+      static bool reports_same_first(void) {
+        using namespace Gecode;
+        Fixture home;
+        IntVarArgs x(home,1,0,1);
+        IntArgs none;
+        try {
+          binpacking(home,0,x,x,none,none);
+        } catch (const Gecode::Int::ArgumentSame&) {
+          return true;
+        }
+        return false;
+      }
+    public:
+      NoDimension(void) : Base("Int::BinPacking::NoDimension") {}
+      virtual bool run(void) {
+        return is_rejected(0) && is_rejected(-1) && reports_same_first();
+      }
+    };
+
+    NoDimension no_dimension;
+
     //@}
 
   }

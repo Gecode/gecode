@@ -249,6 +249,15 @@ relax for integer, Boolean, set, and float variables does nothing for empty
 variable arrays. It failed an assertion in Debug builds. The argument checks
 still apply.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Multi-dimensional binpacking throws Int::OutOfLimits for fewer than one
+dimension. It divided by zero for zero dimensions, and a negative number of
+dimensions now gives Int::OutOfLimits instead of Int::ArgumentSizeMismatch.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
