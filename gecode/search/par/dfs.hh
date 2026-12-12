@@ -91,8 +91,6 @@ namespace Gecode { namespace Search { namespace Par {
       /// Whether this worker currently owns local search
       bool owns_work(void) const;
     };
-    /// Array of worker references
-    Worker** _worker;
   public:
     /// Provide access to worker \a i
     Worker* worker(unsigned int i) const;

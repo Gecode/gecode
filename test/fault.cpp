@@ -36,6 +36,7 @@
 
 #include "test/test.hh"
 
+#include <atomic>
 #include <memory>
 
 namespace Test { namespace Fault {
@@ -835,8 +836,8 @@ namespace Test { namespace Fault {
   /// Branches deeper than the initial capacity of the search path stack
   class DeepBranchSpace : public Space {
   public:
-    /// Number of spaces alive
-    static int live;
+    /// Number of spaces alive, also counted by parallel workers
+    static std::atomic<int> live;
     BoolVarArray x;
     DeepBranchSpace(void) : x(*this,100,0,1) {
       branch(*this,x,BOOL_VAR_NONE(),BOOL_VAL_MIN());
@@ -854,7 +855,7 @@ namespace Test { namespace Fault {
     }
   };
 
-  int DeepBranchSpace::live = 0;
+  std::atomic<int> DeepBranchSpace::live{0};
 
   /// A heap failure during search leaves no clone behind
   bool deep_search_heap_failures_release_path(void) {
@@ -881,6 +882,26 @@ namespace Test { namespace Fault {
       }
     }
     return false;
+  }
+
+  /// A parallel DFS that cannot start all its workers stops the started ones
+  bool parallel_dfs_launch_failure(void) {
+    FaultScope scope;
+    DeepBranchSpace root;
+    Search::Options o;
+    o.threads = 2;
+    delete dfs(&root,o);
+    // The first worker starts, the second does not
+    Support::FailPoint::fail_after(Phase::ThreadLaunch,1);
+    try {
+      DFS<DeepBranchSpace> e(&root,o);
+      return false;
+    } catch (const MemoryExhausted&) {
+      // Expected
+    }
+    Support::FailPoint::reset();
+    // The started worker has terminated and deleted its copy of the root
+    return DeepBranchSpace::live == 1;
   }
 
   /// Minimize x, trying the largest value first
@@ -1317,7 +1338,17 @@ namespace Test { namespace Fault {
     }
   };
 
+  class ParallelDFSLaunchFailure : public Base {
+  public:
+    ParallelDFSLaunchFailure(void)
+      : Base("Fault::Search::ParallelDFSLaunchFailure") {}
+    virtual bool run(void) {
+      return parallel_dfs_launch_failure();
+    }
+  };
+
   BABConstrainHeapFailures bab_constrain_heap_failures;
+  ParallelDFSLaunchFailure parallel_dfs_launch_failure_test;
   DeepSearchHeapFailures deep_search_heap_failures;
   RBSBuildHeapFailures rbs_build_heap_failures;
   RBSConstrainHeapFailures rbs_constrain_heap_failures;

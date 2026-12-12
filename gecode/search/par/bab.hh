@@ -100,8 +100,6 @@ namespace Gecode { namespace Search { namespace Par {
       /// Destructor
       virtual ~Worker(void);
     };
-    /// Array of worker references
-    Worker** _worker;
     /// Best solution so far
     Space* best;
   public:

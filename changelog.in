@@ -318,6 +318,17 @@ such a cutoff to the documented one.
 It read the current value of that generator without advancing it, so after
 the first value it repeated the same value forever.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  330
+[DESCRIPTION]
+Parallel DFS and BAB now terminate started workers and free all workers
+and their copies of the root space if launching a worker thread throws
+during construction. Previously, started workers kept waiting on the
+destroyed engine and none of the workers or root copies were freed.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

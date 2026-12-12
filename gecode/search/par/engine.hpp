@@ -127,6 +127,8 @@ namespace Gecode { namespace Search { namespace Par {
       scheduler_worker(nullptr), scheduler_requested(workers()),
       scheduler_leases(0U), scheduler_cursor(0U), scheduler_generation(0U),
       _cmd(C_WAIT), solutions(heap) {
+    _worker = static_cast<Worker**>
+      (heap.ralloc(workers() * sizeof(Worker*)));
     // Initialize termination information
     _n_term_not_ack = workers();
     _n_not_terminated = workers();
@@ -454,6 +456,27 @@ namespace Gecode { namespace Search { namespace Par {
     // Now all threads are terminated!
   }
 
+  template<class Tracer>
+  forceinline void
+  Engine<Tracer>::launch(void) {
+    unsigned int n = 0U;
+    try {
+      for (; n < workers(); n++)
+        Support::Thread::run(_worker[n]);
+    } catch (...) {
+      // Only the started workers take part in termination
+      _n_term_not_ack = n;
+      _n_not_terminated = n;
+      if (n > 0U)
+        terminate();
+      else
+        release(C_TERMINATE);
+      for (unsigned int i=n; i<workers(); i++)
+        delete _worker[i];
+      throw;
+    }
+  }
+
   /*
    * Engine: reset control
    */
@@ -596,6 +619,7 @@ namespace Gecode { namespace Search { namespace Par {
       delete solutions.pop();
     if (scheduler_worker != nullptr)
       heap.rfree(scheduler_worker);
+    heap.rfree(_worker);
   }
 
 }}}

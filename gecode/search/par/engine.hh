@@ -85,6 +85,8 @@ namespace Gecode { namespace Search { namespace Par {
       /// Terminator (engine)
       virtual Support::Terminator* terminator(void) const;
     };
+    /// Workers, created by the subclass and started by launch()
+    Worker** _worker;
     /// Search options
     Options _opt;
     /**
@@ -205,6 +207,8 @@ namespace Gecode { namespace Search { namespace Par {
     void wait_terminate(void);
     /// For engine to perform thread termination
     void terminate(void);
+    /// Start the workers; if one fails to start, stop the others and delete the rest
+    void launch(void);
     //@}
 
     /// \name Reset control
