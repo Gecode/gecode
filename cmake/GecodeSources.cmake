@@ -325,6 +325,7 @@ set(GECODE_TEST_SOURCES
   test/flatzinc/bug319.cpp
   test/flatzinc/bugfix_r6746.cpp
   test/flatzinc/bugfix_r7854.cpp
+  test/flatzinc/cumulative_end.cpp
   test/flatzinc/cumulatives.cpp
   test/flatzinc/cumulatives_full_1.cpp
   test/flatzinc/cumulatives_full_2.cpp
