@@ -131,6 +131,23 @@ Rank:   minor
 Define the GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX CMake
 options as numbers in config.hpp. A quoted value broke compilation.
 
+[ENTRY]
+Module: float
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Keep directed rounding sound under compiler optimization. Float::Rounding
+and FloatVal arithmetic could return a bound on the wrong side of the exact
+result: optimizers folded constants in round-to-nearest, shared one square
+root between both bounds, and rounded to integers in the wrong direction.
+Each operand and result now passes through an optimization barrier, so
+neither Gecode nor applications need floating-point compiler flags.
+[MORE]
+The barrier is an empty volatile asm statement with GCC and Clang on AArch64
+and x86-64, and a volatile store and reload elsewhere, including MSVC.
+Integer rounding uses floor and ceil, which do not depend on the rounding
+mode. The even-root bounds of pow and nroot use the same rounding operations.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
