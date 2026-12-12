@@ -29,6 +29,7 @@
  */
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/records/distance.hh>
 #include <gecode/model/passes.hh>
 
 #include "test/test.hh"
@@ -154,6 +155,18 @@ namespace Test::Model {
             }
             return true;
         }
+
+        /// Return options whose user pass aliases integer \a other to \a keep.
+        ModelCompileOptions
+        aliasing(std::uint32_t keep, std::uint32_t other) {
+            ModelCompileOptions options;
+            model_add_pass(options, "test/alias-distance-terms", ModelPassPlacement::before("normalization"),
+                           [keep, other](ModelPassContext& context) {
+                               context.alias_int(ModelIntIndex(keep), ModelIntIndex(other));
+                           });
+            return options;
+        }
+
     } // namespace
 
     class InterDistanceSharedVariables : public Test::Base {
@@ -231,7 +244,20 @@ namespace Test::Model {
                        [&](Gecode::Model& m, const Refs& x) {
                            inter_distance(m, at(x, three), x[3]);
                            rel(m, x[3] == x[0]);
-                       });
+                       }) &&
+                   matches_predicate(
+                       "user-aliased positions with constant", {{0, 3}, {0, 3}, {0, 3}},
+                       [](const Tuple&) { return false; },
+                       [&](Gecode::Model& m, const Refs& x) { inter_distance(m, at(x, three), 2); }, aliasing(0, 1)) &&
+                   matches_predicate(
+                       "user-aliased positions with variable", four,
+                       [](const Tuple& t) { return t[0] == t[1] && t[3] == 0; },
+                       [&](Gecode::Model& m, const Refs& x) { inter_distance(m, at(x, three), x[3]); },
+                       aliasing(0, 1)) &&
+                   matches_predicate(
+                       "user-aliased separation", four,
+                       [&](const Tuple& t) { return t[3] == t[0] && separated(t, three, t[3]); },
+                       [&](Gecode::Model& m, const Refs& x) { inter_distance(m, at(x, three), x[3]); }, aliasing(0, 3));
         }
     } inter_distance_shared_variables;
 
@@ -288,6 +314,36 @@ namespace Test::Model {
             return false;
         }
     } distance_rejection;
+
+    class DistanceInspection : public Test::Base {
+    public:
+        DistanceInspection() : Test::Base("Model::Posting::Distance::Inspection") {}
+        /// A user pass reads the positions, requirements and metric of each record.
+        bool
+        run() override {
+            Gecode::Model m;
+            const auto x = m.int_vars(3, 0, 3);
+            const IntRef z = m.int_var(0, 9);
+            const IntArgs required({0, 1, 2, 1, 0, 0, 2, 0, 0});
+            inter_distance(m, {x[0], x[1], x[2]}, 2);
+            minimum_distance(m, {x[0], x[1], x[2]}, z, IntDistance(4, site_matrix), required);
+            ModelCompileOptions options(ModelCompileLevel::Direct);
+            std::vector<std::size_t> variables, requirements;
+            int metric = 0;
+            model_add_pass(options, "test/observe-distance", ModelPassPlacement::before("normalization"),
+                           [&](ModelPassContext& context) {
+                               for (const auto& entry : ModelDistance::records(context)) {
+                                   variables.push_back(ModelDistance::variables(context, entry.index).size());
+                                   requirements.push_back(ModelDistance::requirements(context, entry.index).size());
+                                   if (entry.record.opcode() == ModelDistanceOpcode::MinimumDistance)
+                                       metric = ModelDistance::distance(context, entry.index)(0, 2);
+                               }
+                           });
+            (void)m.compile(options);
+            return variables == std::vector<std::size_t>({3, 3}) && requirements == std::vector<std::size_t>({0, 9}) &&
+                   metric == 3;
+        }
+    } distance_inspection;
 
 } // namespace Test::Model
 

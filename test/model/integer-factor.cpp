@@ -29,6 +29,7 @@
  */
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/records/arithmetic.hh>
 #include <gecode/model/passes.hh>
 
 #include "test/test.hh"
@@ -327,6 +328,28 @@ namespace Test::Model {
                    rejects<ModelInvalidArgument>(m, [&] { divmod(m, x[0], 2, x[1], x[2]); });
         }
     } integer_factor_rejection;
+
+    class IntegerFactorInspection : public Test::Base {
+    public:
+        IntegerFactorInspection() : Test::Base("Model::Posting::Arithmetic::Factor::Inspection") {}
+        /// A user pass reads the factors of each record.
+        bool
+        run() override {
+            Gecode::Model m;
+            const auto x = m.int_vars(4, -3, 3);
+            gcd(m, x[0], x[1], x[2]);
+            divmod(m, x[3], x[2], x[1], x[0]);
+            ModelCompileOptions options(ModelCompileLevel::Direct);
+            std::vector<std::size_t> factors;
+            model_add_pass(options, "test/observe-integer-factor", ModelPassPlacement::before("normalization"),
+                           [&](ModelPassContext& context) {
+                               for (const auto& entry : ModelIntFactor::records(context))
+                                   factors.push_back(ModelIntFactor::factors(context, entry.index).size());
+                           });
+            (void)m.compile(options);
+            return factors == std::vector<std::size_t>({2, 4});
+        }
+    } integer_factor_inspection;
 
 } // namespace Test::Model
 

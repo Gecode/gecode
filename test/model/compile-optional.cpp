@@ -35,6 +35,8 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/records/boolean.hh>
+#include <gecode/model/records/scheduling.hh>
 #include <gecode/model/flatzinc.hh>
 #include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
@@ -55,7 +57,6 @@ namespace Test::Model { namespace {
     using namespace Gecode;
     using ModelSupport::check;
     using ModelSupport::handles;
-    using ModelSupport::Inspector;
     using ModelSupport::keeps_solutions;
     using ModelSupport::rejects;
     using ModelSupport::solution_count;
@@ -168,7 +169,7 @@ namespace Test::Model { namespace {
         }
         /// An implication between two Boolean variables that holds unconditionally
         struct Implication {
-            std::uint32_t antecedent, consequent;
+            ModelBoolIndex antecedent, consequent;
             ModelBoolConnectiveOpcode opcode;
             IntPropLevel ipl;
         };
@@ -176,22 +177,19 @@ namespace Test::Model { namespace {
         /// has right before lowering preparation
         static std::vector<Implication>
         implications(const Gecode::Model& model, const ModelCompileOptions& options) {
-            namespace Terminal = ModelDetail::BoolConnectiveTerminal;
             std::vector<Implication> rows;
-            const CompiledModel compiled = model.compile(options);
-            if (!ModelDetail::Access::store(compiled))
-                return rows;
-            const auto& store = Inspector::store(compiled);
-            for (std::uint32_t i : ModelSupport::operation_records(store, ModelDetail::OperationKind::BoolConnective)) {
-                const auto& r = store.core->connectives[i];
-                const bool left = r.opcode == ModelBoolConnectiveOpcode::LeftImp;
-                if ((!left && r.opcode != ModelBoolConnectiveOpcode::RightImp) ||
-                    (r.terminals & (Terminal::left_literal | Terminal::right_literal)) != 0 ||
-                    (r.terminals & Terminal::result_literal) == 0 || r.result != 1)
-                    continue;
-                rows.push_back(
-                    {left ? r.right : r.left, left ? r.left : r.right, r.opcode, static_cast<IntPropLevel>(r.ipl)});
-            }
+            (void)ModelSupport::compile_observed(model, options, [&](ModelPassContext& context) {
+                for (const auto& connective : ModelBoolConnective::records(context)) {
+                    const auto& r = connective.record;
+                    const bool left = r.opcode() == ModelBoolConnectiveOpcode::LeftImp;
+                    if (!left && r.opcode() != ModelBoolConnectiveOpcode::RightImp)
+                        continue;
+                    const ModelBoolOperand a = r.left(), b = *r.right();
+                    if (a.is_constant() || b.is_constant() || r.result() != ModelBoolOperand(true))
+                        continue;
+                    rows.push_back({(left ? b : a).variable(), (left ? a : b).variable(), r.opcode(), r.ipl()});
+                }
+            });
             return rows;
         }
         static bool
@@ -213,7 +211,8 @@ namespace Test::Model { namespace {
             output(mixed, m0);
             output(mixed, m3);
             const auto rows = implications(mixed, enabled());
-            if (!check(rows.size() == 1 && rows[0].antecedent == 0 && rows[0].consequent == 3,
+            if (!check(rows.size() == 1 && rows[0].antecedent == ModelBoolIndex(0) &&
+                           rows[0].consequent == ModelBoolIndex(3),
                        "the mixed chain collapses to b0 -> b3") ||
                 !check(keeps_solutions(mixed, enabled(), disabled(), {}, {m0, m3}),
                        "the mixed chain keeps solutions") ||
@@ -1484,7 +1483,7 @@ namespace Test::Model { namespace {
         /// A cumulative row with its durations, demands and capacity as values
         struct Row {
             ModelCumulativeKind kind;
-            std::vector<std::uint32_t> starts;
+            std::vector<ModelIntIndex> starts;
             std::vector<int> durations, demands;
             int capacity;
             IntPropLevel ipl;
@@ -1494,27 +1493,27 @@ namespace Test::Model { namespace {
         /// durations and demands stay empty unless both are variables or both
         /// are constants
         static Row
-        row(const CompiledModel& compiled, const ModelDetail::CumulativeSchedulingRecord& r) {
-            using Kind = ModelCumulativeKind;
-            const auto& scheduling = *Inspector::store(compiled).scheduling;
-            const std::uint32_t* variables = scheduling.cumulative_variables.data() + r.variable_first;
-            const int* values = scheduling.cumulative_values.data() + r.value_first;
-            const auto domains = compiled.int_domains();
-            const std::size_t n = r.count;
-            Row result{r.kind, {}, {}, {}, 0, static_cast<IntPropLevel>(r.ipl)};
-            result.starts.assign(variables, variables + n);
-            if (r.kind == Kind::Cumulative && !ModelDetail::has_task_types(r)) {
+        row(const ModelPassContext& context, const ModelPassRecord<ModelCumulativeRecord>& record) {
+            const auto& r = record.record;
+            const auto variables = ModelCumulative::variables(context, record.index);
+            const auto values = ModelCumulative::values(context, record.index);
+            const auto domains = context.int_domains();
+            const std::size_t n = r.size();
+            Row result{r.kind(), {}, {}, {}, 0, r.ipl()};
+            for (std::size_t i = 0; i < n; i++)
+                result.starts.push_back(variables[i]);
+            if (variables.size() == 3 * n) {
                 for (std::size_t i = 0; i < n; i++) {
-                    result.durations.push_back(domains[variables[n + i]].min);
-                    result.demands.push_back(domains[variables[2 * n + i]].min);
+                    result.durations.push_back(domains[variables[n + i].value()].min);
+                    result.demands.push_back(domains[variables[2 * n + i].value()].min);
                 }
-            } else if ((r.kind == Kind::FixedCumulative || r.kind == Kind::OptionalCumulative) &&
-                       !ModelDetail::has_explicit_ends(r) && !ModelDetail::has_task_types(r)) {
-                result.durations.assign(values, values + n);
-                result.demands.assign(values + n, values + 2 * n);
+            } else if (variables.size() == n && values.size() >= 2 * n) {
+                result.durations.assign(values.begin(), values.begin() + n);
+                result.demands.assign(values.begin() + n, values.begin() + 2 * n);
             }
-            result.capacity =
-                ModelDetail::has_capacity_variable(r) ? domains[r.capacity].min : static_cast<int>(r.capacity);
+            if (const std::optional<ModelIntOperand> capacity = r.capacity())
+                result.capacity =
+                    capacity->is_constant() ? capacity->constant() : domains[capacity->variable().value()].min;
             return result;
         }
         /// A compile of a model and its cumulative rows before lowering
@@ -1524,14 +1523,14 @@ namespace Test::Model { namespace {
         };
         static Observed
         observe(const Gecode::Model& model, ModelCompileLevel level) {
-            Observed observed{model.compile(level), {}};
-            if (!ModelDetail::Access::store(observed.compiled))
-                return observed;
-            const auto& store = Inspector::store(observed.compiled);
-            for (std::uint32_t i :
-                 ModelSupport::operation_records(store, ModelDetail::OperationKind::CumulativeScheduling))
-                observed.rows.push_back(row(observed.compiled, store.scheduling->cumulative_records[i]));
-            return observed;
+            ModelCompileOptions options;
+            options.level = level;
+            std::vector<Row> rows;
+            auto compiled = ModelSupport::compile_observed(model, options, [&](ModelPassContext& context) {
+                for (const auto& record : ModelCumulative::records(context))
+                    rows.push_back(row(context, record));
+            });
+            return {std::move(compiled), std::move(rows)};
         }
         static bool
         valid_rows(const Observed& observed, bool& unit, bool& non_unit) {

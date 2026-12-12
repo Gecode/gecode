@@ -30,6 +30,10 @@
 #include <algorithm>
 #include <gecode/model.hh>
 #include <gecode/model/model-internal.hpp>
+#include <gecode/model/records/element.hh>
+#include <gecode/model/records/table.hh>
+#include <gecode/model/records/arithmetic.hh>
+#include <gecode/model/records/flow.hh>
 
 #include <atomic>
 #include <cmath>
