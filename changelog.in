@@ -70,6 +70,20 @@
 #
 
 [RELEASE]
+Version: 6.6.3
+Date: unreleased
+[DESCRIPTION]
+This release fixes FlatZinc float output, which lost precision and could
+print values that do not parse, so that MiniZinc reported such results as
+UNKNOWN. Building with Apple's libc++ now needs a deployment target of macOS
+13.3 or later. The release also fixes wrong answers in restart-based search
+over parallel branch-and-bound, in cumulatives, and in float division, makes
+directed rounding of floats sound under compiler optimization, and fixes
+crashes, leaks, and link errors in the kernel, the search engines, and the
+public API. assign() now uses its variable selection, which changes the
+search order of models that pass one.
+
+[RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
 [DESCRIPTION]
