@@ -159,7 +159,7 @@ namespace Gecode {
   }
 
   void
-  branch(Home home, const IntVarArgs& x,
+  assign(Home home, const IntVarArgs& x,
          TieBreak<IntVarBranch> vars, IntAssign vals,
          IntBranchFilter bf,
          IntVarValPrint vvp) {

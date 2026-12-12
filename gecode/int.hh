@@ -6344,8 +6344,8 @@ namespace Gecode {
   GECODE_INT_EXPORT void
   assign(Home home, const BoolVarArgs& x,
          TieBreak<BoolVarBranch> vars, BoolAssign vals,
-         IntBranchFilter bf=nullptr,
-         IntVarValPrint vvp=nullptr);
+         BoolBranchFilter bf=nullptr,
+         BoolVarValPrint vvp=nullptr);
   /**
    * \brief Assign \a x with value selection \a vals
    *

@@ -215,6 +215,37 @@ namespace Test { namespace Set {
     };
     Construct _con;
 
+    /// %Test default construction of value iterators
+    class DefaultValues : public ::Test::Base {
+    private:
+      /// Space for the variable behind the iterators
+      class Fixture : public Gecode::Space {
+      public:
+        Fixture(void) {}
+        Fixture(Fixture& fixture) : Gecode::Space(fixture) {}
+        virtual Gecode::Space* copy(void) {
+          return new Fixture(*this);
+        }
+      };
+    public:
+      /// Create and register test
+      DefaultValues(void) : ::Test::Base("Set::Var::DefaultValues") {}
+      /// Perform test
+      virtual bool run(void) {
+        Fixture home;
+        SetVar x(home, IntSet(1,1), IntSet(1,2));
+        SetVarGlbValues glb;
+        SetVarLubValues lub;
+        SetVarUnknownValues unknown;
+        glb = SetVarGlbValues(x);
+        lub = SetVarLubValues(x);
+        unknown = SetVarUnknownValues(x);
+        return glb() && (glb.val() == 1) && lub() && (lub.val() == 1) &&
+          unknown() && (unknown.val() == 2);
+      }
+    };
+    DefaultValues default_values;
+
 
 }}}
 

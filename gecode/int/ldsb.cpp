@@ -118,7 +118,7 @@ namespace Gecode {
     }
     return ValueSequenceSymmetry(a,n);
   }
-  SymmetryHandle values_reflect(const IntVar& x) {
+  SymmetryHandle values_reflect(IntVar x) {
     return values_reflect(x.min(), x.max());
   }
 }

@@ -1787,6 +1787,22 @@ namespace Test {
 
     PBSBuilderStop pbs_builder_stop;
 
+    /// The portfolio builder takes the engine and has default options
+    class PBSBuilderDefault : public Base {
+    public:
+      PBSBuilderDefault(void) : Base("Search::PBS::SEB::Default") {}
+      bool run(void) override {
+        Gecode::SEB dfs = Gecode::pbs<NoSolution,Gecode::DFS>();
+        Gecode::SEB bab = Gecode::pbs<NoSolution,Gecode::BAB>();
+        bool ok = !dfs->best() && bab->best();
+        delete dfs;
+        delete bab;
+        return ok;
+      }
+    };
+
+    PBSBuilderDefault pbs_builder_default;
+
     /// Restart-based assets of a portfolio share the cutoff sequence
     class PBSRestartCutoff : public Base {
       template<template<class> class Engine>
