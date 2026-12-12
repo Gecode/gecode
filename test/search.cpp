@@ -46,6 +46,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -1486,6 +1487,60 @@ namespace Test {
     };
 
     RBSFailedMaster rbs_failed_master;
+
+    /// Space without solutions whose slave() throws at the first restart
+    class ThrowingSlave : public NoSolution {
+    public:
+      /// Number of spaces alive, shared with the workers of a parallel engine
+      std::atomic<int>* live;
+      ThrowingSlave(std::atomic<int>& l) : live(&l) {
+        (*live)++;
+      }
+      ThrowingSlave(ThrowingSlave& s) : NoSolution(s), live(s.live) {
+        (*live)++;
+      }
+      ~ThrowingSlave(void) override {
+        (*live)--;
+      }
+      Gecode::Space* copy(void) override {
+        return new ThrowingSlave(*this);
+      }
+      bool slave(const Gecode::MetaInfo& mi) override {
+        if ((mi.type() == Gecode::MetaInfo::RESTART) && (mi.restart() == 1))
+          throw std::runtime_error("slave");
+        return true;
+      }
+    };
+
+    /// RBS deletes the slave when slave() throws at a restart
+    class RBSSlaveException : public Base {
+    public:
+      RBSSlaveException(void) : Base("Search::RBS::SlaveException") {}
+      bool run(void) override {
+        for (unsigned int t : {1U,2U}) {
+          std::atomic<int> live{0};
+          bool thrown = false;
+          {
+            ThrowingSlave root(live);
+            Gecode::Search::Options o;
+            o.threads = t;
+            o.cutoff = Gecode::Search::Cutoff::constant(1);
+            Gecode::RBS<ThrowingSlave,Gecode::DFS> rbs(&root,o);
+            try {
+              if (ThrowingSlave* s = rbs.next())
+                delete s;
+            } catch (const std::runtime_error&) {
+              thrown = true;
+            }
+          }
+          if (!thrown || (live != 0))
+            return false;
+        }
+        return true;
+      }
+    };
+
+    RBSSlaveException rbs_slave_exception;
 
     /// Space without solutions whose restricted slaves fail at the root
     class FailingSlave : public NoSolution {

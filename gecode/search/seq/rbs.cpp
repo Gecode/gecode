@@ -99,11 +99,13 @@ namespace Gecode { namespace Search { namespace Seq {
         return nullptr;
       } else if (r) {
         stop->update(e->statistics());
-        Space* slave = master;
-        master = master->clone();
+        // The old master becomes the slave, which is deleted if slave() throws
+        std::unique_ptr<Space> next_master(master->clone());
+        std::unique_ptr<Space> slave(master);
+        master = next_master.release();
         complete = slave->slave(mi);
         nogoods_valid = complete;
-        e->reset(slave);
+        e->reset(slave.release());
         sslr = 0;
         stop->restart();
       }
@@ -149,11 +151,13 @@ namespace Gecode { namespace Search { namespace Seq {
           e->reset(nullptr);
           return nullptr;
         }
-        Space* slave = master;
-        master = master->clone();
+        // The old master becomes the slave, which is deleted if slave() throws
+        std::unique_ptr<Space> next_master(master->clone());
+        std::unique_ptr<Space> slave(master);
+        master = next_master.release();
         complete = slave->slave(mi);
         nogoods_valid = complete;
-        e->reset(slave);
+        e->reset(slave.release());
       } else {
         return nullptr;
       }

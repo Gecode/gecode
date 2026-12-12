@@ -289,6 +289,14 @@ Issue:  331
 Deleting a restart-based search engine builder no longer leaks its cutoff when
 it built no engine, including when building the engine failed.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Delete the slave of restart-based search when slave() throws an exception at
+a restart.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
