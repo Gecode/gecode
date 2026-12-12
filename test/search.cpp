@@ -1358,6 +1358,59 @@ namespace Test {
 
     RBSIncompleteNoGoods rbs_incomplete_nogoods;
 
+    /// Restarts after a solution must not lose a better queued solution
+    class RBSParallelNoGoods : public Base {
+      /// Maximize 2*x0 + x1 + 3 with random branching
+      class Optimization : public Gecode::IntMaximizeSpace {
+      public:
+        Gecode::IntVarArray x;
+        Gecode::IntVar objective;
+        Optimization(unsigned int seed)
+          : x(*this,2,0,6), objective(*this,3,21) {
+          Gecode::rel(*this, x[0] + x[1] >= 5);
+          Gecode::rel(*this, objective == 2*x[0] + x[1] + 3);
+          Gecode::branch(*this,x,Gecode::INT_VAR_RND(Gecode::Rnd(seed)),
+                         Gecode::INT_VAL_RND(Gecode::Rnd(seed+1U)));
+        }
+        Optimization(Optimization& s) : Gecode::IntMaximizeSpace(s) {
+          x.update(*this,s.x);
+          objective.update(*this,s.objective);
+        }
+        Gecode::Space* copy(void) override {
+          return new Optimization(*this);
+        }
+        Gecode::IntVar cost(void) const override {
+          return objective;
+        }
+      };
+    public:
+      RBSParallelNoGoods(void) : Base("Search::RBS::BAB::ParallelNogoods") {}
+      bool run(void) override {
+        // The default master posts no-goods and restarts after each solution
+        for (unsigned int i=0U; i<32U; i++) {
+          Optimization root(_rand.next());
+          Gecode::Search::Options o;
+          o.threads = 2.0;
+          o.nogoods_limit = 32U;
+          o.cutoff = Gecode::Search::Cutoff::luby(1U);
+          Gecode::RBS<Optimization,Gecode::BAB> rbs(&root,o);
+          int best = -1;
+          while (Optimization* s = rbs.next()) {
+            int v = s->objective.val();
+            delete s;
+            if (v <= best)
+              return false;
+            best = v;
+          }
+          if ((best != 21) || rbs.stopped())
+            return false;
+        }
+        return true;
+      }
+    };
+
+    RBSParallelNoGoods rbs_parallel_nogoods;
+
     /// Space without solutions whose search tree has several failures
     class NoSolution : public Gecode::IntMinimizeSpace {
     public:
