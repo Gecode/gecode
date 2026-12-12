@@ -1,7 +1,0 @@
-schema_version = 1
-tag = "compact"
-title = "Compact integer variable domains"
-objective = "Replace non-bounds IntVar domains with compact contiguous range-pair storage while preserving Gecode semantics and performance."
-branch = "feature/compact"
-lifecycle = "open"
-base_commit = "6b7de57b0414fe2f8af3513743c9835840a3c019"
