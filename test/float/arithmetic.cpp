@@ -177,6 +177,55 @@ namespace Test { namespace Float {
        }
      } directed_rounding;
 
+     /// Division keeps every divisor when dividend and quotient can be zero
+     class DivZeroQuotient : public Base {
+     protected:
+       /// Space posting \f$x_0/x_1=x_2\f$
+       class DivSpace : public Gecode::Space {
+       public:
+         /// Dividend, divisor, and quotient
+         Gecode::FloatVar x0, x1, x2;
+         /// Post with dividend in [l,u], divisor in [-2,2], quotient in [0,1]
+         DivSpace(Gecode::FloatNum l, Gecode::FloatNum u)
+           : x0(*this,l,u), x1(*this,-2.0,2.0), x2(*this,0.0,1.0) {
+           Gecode::div(*this,x0,x1,x2);
+         }
+         /// Clone constructor
+         DivSpace(DivSpace& s) : Gecode::Space(s) {
+           x0.update(*this,s.x0);
+           x1.update(*this,s.x1);
+           x2.update(*this,s.x2);
+         }
+         /// Copy space during cloning
+         virtual Gecode::Space* copy(void) {
+           return new DivSpace(*this);
+         }
+       };
+       /// Test that the divisor keeps its bounds for a dividend in [l,u]
+       static bool keeps_divisor(Gecode::FloatNum l, Gecode::FloatNum u) {
+         DivSpace s(l,u);
+         if (s.status() == Gecode::SS_FAILED) {
+           olog << "Div with x0 in [" << l << ", " << u << "] failed"
+                << std::endl;
+           return false;
+         }
+         // 0/x1=0 holds for every nonzero x1.
+         if ((s.x1.min() == -2.0) && (s.x1.max() == 2.0))
+           return true;
+         olog << "Div with x0 in [" << l << ", " << u << "] pruned x1 to "
+              << s.x1 << std::endl;
+         return false;
+       }
+     public:
+       DivZeroQuotient(void)
+         : Base("Float::Arithmetic::DivZeroQuotient", TestTags::standard()) {}
+       virtual bool run(void) {
+         bool result = keeps_divisor(0.0,1.0);
+         result &= keeps_divisor(-1.0,0.0);
+         return result;
+       }
+     } div_zero_quotient;
+
      /// Median queries preserve the caller's floating-point rounding mode
      class MedianRoundingMode : public Base {
      public:

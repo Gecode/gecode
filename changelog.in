@@ -104,6 +104,15 @@ below its minimum are treated as empty. Such an interval previously requested
 zero bytes or a huge size and could write before the allocated block. The
 final-state buffer is also released with the heap that allocated it.
 
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix missed solutions of div for float variables. When the dividend and the
+quotient could both be zero, the propagator removed every negative divisor,
+although 0/x=0 holds for every nonzero x.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
