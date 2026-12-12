@@ -78,7 +78,9 @@ namespace Gecode { namespace Search { namespace Par {
   template<class Tracer>
   forceinline unsigned int
   Path<Tracer>::Edge::truealt(void) const {
-    return std::min(_alt,_choice->alternatives()-1);
+    // After stealing, LAO may move past a last alternative below
+    // alternatives()-1
+    return std::min(_alt,_alt_max);
   }
   template<class Tracer>
   forceinline bool

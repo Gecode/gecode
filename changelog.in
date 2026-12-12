@@ -329,6 +329,14 @@ and their copies of the root space if launching a worker thread throws
 during construction. Previously, started workers kept waiting on the
 destroyed engine and none of the workers or root copies were freed.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Report the alternative actually taken to tracers of parallel DFS and BAB after
+work stealing, instead of possibly a later one.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

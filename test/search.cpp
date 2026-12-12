@@ -41,14 +41,17 @@
 
 #include "test/test.hh"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 static_assert(std::is_copy_constructible<Gecode::NoGoods>::value,
@@ -1358,6 +1361,90 @@ namespace Test {
     };
 
     RBSIncompleteNoGoods rbs_incomplete_nogoods;
+
+    /// Space with a full search tree of choices with four alternatives
+    class NaryTree : public Gecode::Space {
+    public:
+      Gecode::IntVarArray x;
+      NaryTree(void) : x(*this,6,0,3) {
+        Gecode::branch(*this,x,Gecode::INT_VAR_NONE(),
+                       Gecode::INT_VALUES_MIN());
+      }
+      NaryTree(NaryTree& s) : Gecode::Space(s) {
+        x.update(*this,s.x);
+      }
+      Gecode::Space* copy(void) override {
+        return new NaryTree(*this);
+      }
+    };
+
+    /// Tracer recording the alternatives that lead to each node
+    class AlternativeTracer : public Gecode::SearchTracer {
+    public:
+      /// Node identified by worker and node id
+      typedef std::pair<unsigned int,unsigned int> Node;
+      /// Number of alternatives of each branch node
+      std::map<Node,unsigned int> alternatives;
+      /// Alternatives reported for the children of each node
+      std::map<Node,std::vector<unsigned int>> children;
+      void init(void) override {}
+      void round(unsigned int) override {}
+      void skip(const EdgeInfo&) override {}
+      void node(const EdgeInfo& ei, const NodeInfo& ni) override {
+        if (ni.type() == BRANCH)
+          alternatives[Node(ni.wid(),ni.nid())] = ni.choice().alternatives();
+        if (ei)
+          children[Node(ei.wid(),ei.nid())].push_back(ei.alternative());
+      }
+      void done(void) override {}
+      /// Whether each alternative of each branch node was reported once
+      bool complete(void) const {
+        if (alternatives.size() != children.size())
+          return false;
+        for (const auto& a : alternatives) {
+          auto c = children.find(a.first);
+          if (c == children.end())
+            return false;
+          std::vector<unsigned int> v = c->second;
+          std::sort(v.begin(),v.end());
+          if (v.size() != a.second)
+            return false;
+          for (unsigned int i=0U; i<v.size(); i++)
+            if (v[i] != i)
+              return false;
+        }
+        return true;
+      }
+    };
+
+    /// Parallel DFS reports the alternative taken, also after stealing
+    class ParallelTracerAlternative : public Base {
+    public:
+      ParallelTracerAlternative(void)
+        : Base("Search::Par::DFS::TracerAlternative") {}
+      bool run(void) override {
+        for (int i=0; i<8; i++) {
+          NaryTree root;
+          AlternativeTracer t;
+          Gecode::Search::Options o;
+          o.threads = 4;
+          // Every edge keeps a copy, so the last alternative left after
+          // stealing from an edge is reported after reusing the space
+          o.c_d = 1;
+          o.tracer = &t;
+          {
+            Gecode::DFS<NaryTree> e(&root,o);
+            while (NaryTree* s = e.next())
+              delete s;
+          }
+          if (!t.complete())
+            return false;
+        }
+        return true;
+      }
+    };
+
+    ParallelTracerAlternative parallel_tracer_alternative;
 
     /// Restarts after a solution must not lose a better queued solution
     class RBSParallelNoGoods : public Base {
