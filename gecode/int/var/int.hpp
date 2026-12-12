@@ -124,15 +124,12 @@ namespace Gecode {
   IntVarValues::IntVarValues(void) {}
 
   forceinline
-  IntVarValues::IntVarValues(const IntVar& x) {
-    IntVarRanges r(x);
-    Iter::Ranges::ToValues<IntVarRanges>::init(r);
-  }
+  IntVarValues::IntVarValues(const IntVar& x)
+    : Int::IntVarImpValues(x.varimp()) {}
 
   forceinline void
   IntVarValues::init(const IntVar& x) {
-    IntVarRanges r(x);
-    Iter::Ranges::ToValues<IntVarRanges>::init(r);
+    Int::IntVarImpValues::init(x.varimp());
   }
 
 }

@@ -268,6 +268,36 @@ namespace Gecode { namespace Int {
     IntVarImpFwd::init(x.varimp());
   }
 
+  /**
+   * \brief %Value iterator for integer views
+   * \ingroup TaskActorIntView
+   */
+  template<>
+  class ViewValues<IntView> : public IntVarImpValues {
+  public:
+    /// \name Constructors and initialization
+    //@{
+    /// Default constructor
+    ViewValues(void);
+    /// Initialize with values for view \a x
+    ViewValues(const IntView& x);
+    /// Initialize with values for view \a x
+    void init(const IntView& x);
+    //@}
+  };
+
+  forceinline
+  ViewValues<IntView>::ViewValues(void) {}
+
+  forceinline
+  ViewValues<IntView>::ViewValues(const IntView& x)
+    : IntVarImpValues(x.varimp()) {}
+
+  forceinline void
+  ViewValues<IntView>::init(const IntView& x) {
+    IntVarImpValues::init(x.varimp());
+  }
+
 }}
 
 // STATISTICS: int-var

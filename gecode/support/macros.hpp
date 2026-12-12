@@ -107,4 +107,14 @@
  */
 #define GECODE_ASSUME(p) assert((p))
 
+/**
+ * \def GECODE_UNLIKELY
+ * \brief Hint that boolean condition \a x is rarely true
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define GECODE_UNLIKELY(x) __builtin_expect(static_cast<bool>(x), 0)
+#else
+#define GECODE_UNLIKELY(x) static_cast<bool>(x)
+#endif
+
 // STATISTICS: support-any

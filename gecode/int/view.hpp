@@ -219,12 +219,13 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
-    /// Replace domain by ranges described by \a i
+    /// Replace domain by ranges described by \a i (subset of domain)
     template<class I>
     ModEvent narrow_r(Space& home, I& i, bool depends=true);
     /// Intersect domain with ranges described by \a i
@@ -233,7 +234,7 @@ namespace Gecode { namespace Int {
     /// Remove from domain the ranges described by \a i
     template<class I>
     ModEvent minus_r(Space& home, I& i, bool depends=true);
-    /// Replace domain by values described by \a i
+    /// Replace domain by values described by \a i (subset of domain)
     template<class I>
     ModEvent narrow_v(Space& home, I& i, bool depends=true);
     /// Intersect domain with values described by \a i
@@ -370,8 +371,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
@@ -537,8 +539,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
@@ -934,8 +937,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
@@ -1092,8 +1096,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
@@ -1259,8 +1264,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{
@@ -1503,8 +1509,9 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the view on which the operation
      * is invoked. In this case, the view is only updated after the
-     * iterator has been consumed. Otherwise, the domain might be updated
-     * concurrently while following the iterator.
+     * operation has finished reading the iterator. Otherwise, the domain
+     * might be updated concurrently while following the iterator. How far
+     * the iterator has advanced afterwards is unspecified.
      *
      */
     //@{

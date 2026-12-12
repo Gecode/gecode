@@ -36,6 +36,7 @@
  */
 
 #include <cmath>
+#include <cstdint>
 
 namespace Gecode { namespace Int {
 
@@ -82,122 +83,215 @@ namespace Gecode { namespace Int {
   class IntVarImpBwd;
 
   /**
+   * \brief Inline fixed-width bitset for small integer domains
+   *
+   * Offsets are zero-based relative to \a IntVarImp::_base.
+   */
+  struct InlineBits {
+    /// Number of 64-bit words in the inline bitset
+    static constexpr unsigned int words = 2U;
+    /// Number of addressable bit offsets
+    static constexpr unsigned int bits  = 64U * words;
+    /// Bit storage
+    std::uint64_t w[words];
+
+    /// Return empty bitset
+    static InlineBits zero(void);
+    /// Return bitset with offsets in [\a lo, \a hi] set
+    static InlineBits interval(unsigned int lo, unsigned int hi);
+    /// Test whether offset \a o is set
+    bool test(unsigned int o) const;
+    /// Set offset \a o
+    void set(unsigned int o);
+    /// Clear offset \a o
+    void clear(unsigned int o);
+    /// Set offsets in [\a lo, \a hi]
+    void set_range(unsigned int lo, unsigned int hi);
+    /// Clear all offsets strictly below \a o
+    void clear_below(unsigned int o);
+    /// Clear all offsets strictly above \a o
+    void clear_above(unsigned int o);
+    /// Test whether no bit is set
+    bool empty(void) const;
+    /// Count number of set bits
+    unsigned int count(void) const;
+    /// Lowest set offset (requires non-empty)
+    unsigned int first(void) const;
+    /// Highest set offset (requires non-empty)
+    unsigned int last(void) const;
+    /// Smallest set offset >= \a o, or \a bits if none
+    unsigned int next_set(unsigned int o) const;
+    /// Largest set offset <= \a o, or \a bits if none
+    unsigned int prev_set(unsigned int o) const;
+    /// Test bitwise equality
+    bool operator ==(const InlineBits& b) const;
+    /// Bitwise intersection
+    InlineBits operator &(const InlineBits& b) const;
+    /// Bitwise difference (*this & ~b)
+    InlineBits and_not(const InlineBits& b) const;
+  };
+
+  /**
    * \brief Integer variable implementation
+   *
+   * The mode is a function of the domain alone:
+   * - \b bounds: \a _holes == 0; complete domain is [\a _min, \a _max].
+   * - \b bits:   \a _holes > 0 and width <= \a inline_span; stored in
+   *              \a _base and \a _w.
+   * - \b ranges: \a _holes > 0 and width > \a inline_span; stored in
+   *              \a _r with \a _lead free slots before \a _r.first.
+   *
+   * Within a mode, \a _base, \a _lead, and \a _r.cap depend on the update
+   * history.
    *
    * \ingroup Other
    */
   class IntVarImp : public IntVarImpBase {
     friend class IntVarImpFwd;
     friend class IntVarImpBwd;
+    friend class IntVarImpValues;
   protected:
+    /// Maximum domain width admitted to inline bitset mode
+    static constexpr unsigned int inline_span = InlineBits::bits;
+    /// Free slots a clone keeps after its ranges, so a split need not grow
+    static constexpr unsigned int clone_slack = 2U;
+
     /**
-     * \brief Lists of ranges (intervals)
-     *
-     * Range lists are doubly-linked storing the pointer to both
-     * the next and the previous element in a single pointer.
-     * That means that the next element is only available when
-     * the previous element is supplied as additional information.
-     * The same holds true for access to the previous element.
+     * \brief Range (interval) of values in the domain
      */
-    class RangeList : public FreeList {
-    protected:
-      /// Minimum of range
-      int _min;
-      /// Maximum of range
-      int _max;
-    public:
-      /// \name Constructors
-      //@{
-      /// Default constructor (noop)
-      RangeList(void);
-      /// Initialize with minimum \a min and maximum \a max
-      RangeList(int min, int max);
-      /// Initialize with minimum \a min and maximum \a max and predecessor \a p and successor \a n
-      RangeList(int min, int max, RangeList* p, RangeList* n);
-      //@}
-
-      /// \name Access
-      //@{
-      /// Return minimum
-      int min(void) const;
-      /// Return maximum
-      int max(void) const;
-      /// Return width (distance between maximum and minimum)
+    struct RangePair {
+      int min;
+      int max;
+      RangePair(void);
+      RangePair(int min0, int max0);
       unsigned int width(void) const;
-
-      /// Return next element (from previous \a p)
-      RangeList* next(const RangeList* p) const;
-      /// Return previous element (from next \a n)
-      RangeList* prev(const RangeList* n) const;
-      //@}
-
-      /// \name Update
-      //@{
-      /// Set minimum to \a n
-      void min(int n);
-      /// Set maximum to \a n
-      void max(int n);
-
-      /// Set previous element to \a p and next element to \a n
-      void prevnext(RangeList* p, RangeList* n);
-      /// Set next element from \a o to \a n
-      void next(RangeList* o, RangeList* n);
-      /// Set previous element from \a o to \a n
-      void prev(RangeList* o, RangeList* n);
-      /// Restore simple link to next element (so that it becomes a true free list)
-      void fix(RangeList* n);
-      //@}
-
-      /// \name Memory management
-      //@{
-      /**
-       * \brief Free memory for all elements between this and \a l (inclusive)
-       *
-       * \a p must be the pointer to the previous element of \c this.
-       */
-      void dispose(Space& home, RangeList* p, RangeList* l);
-      /**
-       * \brief Free memory for all elements between this and \a l (inclusive)
-       *
-       * This routine assumes that the list has already been fixed.
-       */
-      void dispose(Space& home, RangeList* l);
-      /// Free memory for this element
-      void dispose(Space& home);
-
-      /// Allocate memory from space
-      static void* operator new(size_t s, Space& home);
-      /// Placement new
-      static void* operator new(size_t s, void* p);
-      /// No-op (for exceptions)
-      static void  operator delete(void*);
-      /// No-op (use dispose instead)
-      static void  operator delete(void*, Space&);
-      /// No-op (use dispose instead)
-      static void  operator delete(void*, void*);
-      //@}
     };
 
     /**
-     * \brief Domain information
+     * \brief Ranges mode: the ranges of the domain
      *
-     * Provides fast access to minimum and maximum of the
-     * entire domain and links to the first element
-     * of a RangeList defining the domain.
+     * There are at least two ranges, in order, disjoint and not adjacent.
+     * The first starts at \a _min and the last ends at \a _max. They lie in
+     * a space array that starts \a _lead slots before \a first.
      */
-    RangeList dom;
-    /// Link the last element
-    RangeList* _lst;
-    /// Return first element of rangelist
-    RangeList* fst(void) const;
-    /// Set first element of rangelist
-    void fst(RangeList* f);
-    /// Return last element of rangelist
-    RangeList* lst(void) const;
-    /// Set last element of rangelist
-    void lst(RangeList* l);
-    /// Size of holes in the domain
-    unsigned int holes;
+    struct RangeArray {
+      /// First range
+      RangePair* first;
+      /// Number of ranges
+      unsigned int n;
+      /// Number of slots from \a first to the end of the array
+      unsigned int cap;
+    };
+
+    /// Builds the result ranges of a large iterator tell
+    class RangeEditor;
+    /// Value iterator ending before the first value above a bound
+    template<class I>
+    class ValuesUpTo;
+
+    /// Compute width of range [\a min, \a max] without signed overflow
+    static unsigned int range_width(int min, int max);
+    /// Offset of \a v from \a base <= \a v, without signed overflow
+    static unsigned int offset(int v, int base);
+    /// Bitset of the \a n ranges at \a p, relative to \a base
+    static InlineBits ranges_to_bits(const RangePair* p, unsigned int n, int base);
+
+    /// Smallest value of the domain, in every mode
+    int _min;
+    /// Largest value of the domain, in every mode
+    int _max;
+    /// Number of non-members in [\a _min, \a _max]; zero iff bounds mode
+    unsigned int _holes;
+    union {
+      /**
+       * \brief Bits mode: value represented by bit 0 of \a _w
+       *
+       * Invariant: \a _base <= \a _min and
+       * \a _max <= \a _base + \a inline_span - 1.
+       */
+      int _base;
+      /// Ranges mode: free slots before \a _r.first in the buffer
+      unsigned int _lead;
+    };
+    union {
+      /// Bits mode: inline bitset; bits outside [\a _min, \a _max] are clear
+      InlineBits _w;
+      /// Ranges mode: the ranges
+      RangeArray _r;
+    };
+
+    /// Test whether the domain is at most \a inline_span wide (bits or bounds mode)
+    bool small(void) const;
+    /// Allocate a pair buffer from \a home (with failpoint check)
+    static RangePair* alloc_pairs(Space& home, unsigned int cap);
+    /// Free a pair buffer back to \a home
+    static void free_pairs(Space& home, RangePair* p, unsigned int cap);
+    /// Start of the space array holding the ranges
+    RangePair* array_begin(void) const;
+    /// Number of slots in the space array holding the ranges
+    unsigned int array_cap(void) const;
+    /// Free the space array holding the ranges
+    void free_ranges(Space& home);
+    /// Hold the ranges in the first \a n of the \a cap slots at \a p
+    void install_ranges(RangePair* p, unsigned int n, unsigned int cap);
+    /// Drop the first \a k ranges without moving the others
+    void drop_front(unsigned int k);
+    /// Make the bounds domain sparse by removing [\a rmin, \a rmax] from its interior
+    void make_hole(Space& home, int rmin, int rmax);
+    /// Convert a ranges domain to bounds (n==1) or bits (width <= inline_span)
+    void normalize_ranges(Space& home);
+    /// Split ranges-mode entry \a k into [old_min, \a lo_max] and [\a hi_min, old_max]
+    void split_range_at(Space& home, unsigned int k, int lo_max, int hi_min);
+    /// Return the value of bit 0 when a small domain is a bitset
+    int small_base(void) const;
+    /// Return current small domain as an InlineBits relative to small_base()
+    InlineBits small_domain(void) const;
+    /// Commit a small-domain bitset result relative to \a base
+    GECODE_INT_EXPORT ModEvent
+    small_tell(Space& home, InlineBits res, int base);
+    /// Replace the domain by the result ranges built by \a e
+    GECODE_INT_EXPORT ModEvent
+    commit_edit(Space& home, RangeEditor& e);
+    /// Hold the result ranges of \a e, at least two, in a space array
+    void install_edit(Space& home, RangeEditor& e);
+    /// Replace domain by a single interval [\a nmin, \a nmax] (subset)
+    GECODE_INT_EXPORT ModEvent
+    set_bounds(Space& home, int nmin, int nmax);
+    /// Remove [\a rmin, \a rmax], which overlaps [\a _min, \a _max]
+    ModEvent minus_range(Space& home, int rmin, int rmax);
+    /// Remove [\a rmin, \a rmax], where \a _min < \a rmin <= \a rmax < \a _max
+    GECODE_INT_EXPORT ModEvent
+    minus_interior(Space& home, int rmin, int rmax);
+    /// Tighten upper bound on a sparse domain (\a _holes != 0)
+    ModEvent lq_sparse(Space& home, int n);
+    /// Tighten lower bound on a sparse domain (\a _holes != 0)
+    ModEvent gq_sparse(Space& home, int n);
+    /// Remove \a n from a ranges-mode domain (\a _min <= \a n <= \a _max)
+    ModEvent nq_ranges(Space& home, int n);
+
+    /// Build bitmask from range iterator clipped to [\a _min, \a _max]
+    template<class I>
+    InlineBits mask_r(I& i, int base) const;
+    /// Build bitmask from value iterator clipped to [\a _min, \a _max]
+    template<class I>
+    InlineBits mask_v(I& i, int base) const;
+
+    /**
+     * \name Tells on domains wider than \a inline_span
+     *
+     * Value iterator tells use these on the runs of consecutive values.
+     */
+    //@{
+    /// Replace the domain by the ranges of \a i
+    template<class I>
+    ModEvent narrow_r_large(Space& home, I& i, bool depends);
+    /// Intersect the domain with the ranges of \a i
+    template<class I>
+    ModEvent inter_r_large(Space& home, I& i, bool depends);
+    /// Remove [\a rmin, \a rmax] and then the ranges of \a i
+    template<class I>
+    ModEvent minus_r_large(Space& home, I& i, int rmin, int rmax, bool depends);
+    //@}
 
   protected:
     /// Constructor for cloning \a x
@@ -230,7 +324,7 @@ namespace Gecode { namespace Int {
     //@}
 
   private:
-    /// Test whether \a n is contained in domain (full domain)
+    /// Test whether \a n is contained in a ranges-mode domain
     GECODE_INT_EXPORT bool in_full(int n) const;
 
   public:
@@ -247,25 +341,14 @@ namespace Gecode { namespace Int {
     bool in(long long int n) const;
     //@}
 
-  protected:
-    /// \name Range list access for iteration
-    //@{
-    /// Return range list for forward iteration
-    const RangeList* ranges_fwd(void) const;
-    /// Return range list for backward iteration
-    const RangeList* ranges_bwd(void) const;
-    //@}
-
   private:
-    /// Test whether \a n is closer to the minimum or maximum
-    bool closer_min(int b) const;
     /// \name Domain update by value (full domain)
     //@{
     /// Restrict domain values to be less or equal than \a n
     GECODE_INT_EXPORT ModEvent lq_full(Space& home, int n);
     /// Restrict domain values to be greater or equal than \a n
     GECODE_INT_EXPORT ModEvent gq_full(Space& home, int n);
-    /// Restrict domain values to be equal to current minimum of domain
+    /// Restrict domain values to be equal to \a n
     GECODE_INT_EXPORT ModEvent eq_full(Space& home, int n);
     /// Restrict domain values to be different from \a n
     GECODE_INT_EXPORT ModEvent nq_full(Space& home, int n);
@@ -301,16 +384,17 @@ namespace Gecode { namespace Int {
      * Value iterators do not need to be strict in that the same value
      * is allowed to occur more than once in the iterated sequence.
      *
-     * The argument \a depends must be true, if the iterator
-     * passed as argument depends on the variable implementation
-     * on which the operation is invoked. In this case, the variable
-     * implementation is only updated after the iterator has been
-     * consumed. Otherwise, the domain might be updated concurrently
-     * while following the iterator.
+     * The argument \a depends must be true if the iterator passed as
+     * argument depends on the variable implementation on which the
+     * operation is invoked. In this case, the variable implementation
+     * is only updated after the operation has finished reading the
+     * iterator. Otherwise, the domain buffer may be updated in place
+     * while following the iterator. How far the iterator has advanced
+     * afterwards is unspecified.
      *
      */
     //@{
-    /// Replace domain by ranges described by \a i
+    /// Replace domain by ranges described by \a i (subset of domain)
     template<class I>
     ModEvent narrow_r(Space& home, I& i, bool depends=true);
     /// Intersect domain with ranges described by \a i
@@ -319,7 +403,7 @@ namespace Gecode { namespace Int {
     /// Remove from domain the ranges described by \a i
     template<class I>
     ModEvent minus_r(Space& home, I& i, bool depends=true);
-    /// Replace domain by values described by \a i
+    /// Replace domain by values described by \a i (subset of domain)
     template<class I>
     ModEvent narrow_v(Space& home, I& i, bool depends=true);
     /// Intersect domain with values described by \a i
@@ -360,7 +444,6 @@ namespace Gecode { namespace Int {
     static ModEventDelta med(ModEvent me);
     //@}
 
-
   private:
     /// Return copy of not-yet copied variable
     GECODE_INT_EXPORT IntVarImp* perform_copy(Space& home);
@@ -384,17 +467,40 @@ namespace Gecode { namespace Int {
     //@}
   };
 
+#if !defined(GECODE_HAS_CBS) && (SIZE_MAX > 0xffffffffULL)
+  static_assert(sizeof(IntVarImp) == 64U,
+                "IntVarImp must stay 64 bytes on 64-bit without CBS");
+#endif
 
   /**
    * \brief Range iterator for ranges of integer variable implementation
    *
+   * Caches the current range [\a _min, \a _max] so \a operator(), \a min,
+   * \a max, and \a width read directly from the iterator state. In bits
+   * mode, holds the remaining unvisited bitset words directly so each step
+   * extracts a contiguous run of set bits without re-reading the owner.
    */
   class IntVarImpFwd {
   private:
-    /// Previous range
-    const IntVarImp::RangeList* p;
-    /// Current range
-    const IntVarImp::RangeList* c;
+    int _min;
+    int _max;
+    /// Value of bit 0 of \a _b.cur in bits mode; initialized so copies are defined
+    int _base = 0;
+    enum class Kind : unsigned char { ranges, bits } _kind;
+    union {
+      struct {
+        const IntVarImp::RangePair* p;
+        unsigned int left;
+      } _r;
+      struct {
+        std::uint64_t cur;
+        std::uint64_t next;
+      } _b;
+    };
+    /// Extract the lowest contiguous 1-run from non-zero \a m at \a base
+    void extract_bits(std::uint64_t m, int base);
+    /// Advance to the next run in bits mode
+    void next_bits(void);
   public:
     /// \name Constructors and initialization
     //@{
@@ -430,14 +536,29 @@ namespace Gecode { namespace Int {
    *
    * Note that this iterator is not a range iterator as the ranges
    * are not iterated in increasing but in decreasing order.
-   *
    */
   class IntVarImpBwd {
   private:
-    /// Next range
-    const IntVarImp::RangeList* n;
-    /// Current range
-    const IntVarImp::RangeList* c;
+    int _min;
+    int _max;
+    /// Value of bit 0 of \a _b.cur in bits mode; initialized so copies are defined
+    int _base = 0;
+    enum class Kind : unsigned char { ranges, bits } _kind;
+    union {
+      struct {
+        /// One past the next pair to read, so it never precedes the array
+        const IntVarImp::RangePair* p;
+        unsigned int left;
+      } _r;
+      struct {
+        std::uint64_t cur;
+        std::uint64_t next;
+      } _b;
+    };
+    /// Extract the highest contiguous 1-run from non-zero \a m at \a base
+    void extract_bits(std::uint64_t m, int base);
+    /// Advance to the previous run in bits mode
+    void prev_bits(void);
   public:
     /// \name Constructors and initialization
     //@{
@@ -465,6 +586,59 @@ namespace Gecode { namespace Int {
     int max(void) const;
     /// Return width of range (distance between minimum and maximum)
     unsigned int width(void) const;
+    //@}
+  };
+
+  /**
+   * \brief Forward value iterator for integer variable implementations
+   *
+   * Iterates values natively across bounds, inline bitset, and range-pair
+   * representations without range-to-value conversion overhead.
+   */
+  class IntVarImpValues {
+  private:
+    /// Current value; the iterator is done when it exceeds \a _limit
+    int _v;
+    /// Last value of the current range, or \a _v in bits mode
+    int _limit;
+    /// Value of bit 0 of \a _b.cur in bits mode
+    int _base;
+    union {
+      struct {
+        const IntVarImp::RangePair* p;
+        unsigned int left;
+      } _r;
+      struct {
+        std::uint64_t cur;
+        std::uint64_t next;
+      } _b;
+    };
+    enum class Kind : unsigned char { ranges, bits } _kind;
+    /// Move to the next member in bits mode
+    void next_bit(void);
+  public:
+    /// \name Constructors and initialization
+    //@{
+    /// Default constructor
+    IntVarImpValues(void);
+    /// Initialize with values from variable implementation \a x
+    IntVarImpValues(const IntVarImp* x);
+    /// Initialize with values from variable implementation \a x
+    void init(const IntVarImp* x);
+    //@}
+
+    /// \name Iteration control
+    //@{
+    /// Test whether iterator is still at a value or done
+    bool operator ()(void) const;
+    /// Move iterator to next value (if possible)
+    void operator ++(void);
+    //@}
+
+    /// \name Value access
+    //@{
+    /// Return current value
+    int val(void) const;
     //@}
   };
 
@@ -604,9 +778,10 @@ namespace Gecode { namespace Int {
      * The argument \a depends must be true, if the iterator
      * passed as argument depends on the variable implementation
      * on which the operation is invoked. In this case, the variable
-     * implementation is only updated after the iterator has been
-     * consumed. Otherwise, the domain might be updated concurrently
-     * while following the iterator.
+     * implementation is only updated after the operation has finished
+     * reading the iterator. Otherwise, the domain might be updated
+     * concurrently while following the iterator. How far the iterator has
+     * advanced afterwards is unspecified.
      *
      */
     //@{
@@ -723,4 +898,3 @@ namespace Gecode { namespace Int {
 #include <gecode/int/var-imp/bool.hpp>
 
 // STATISTICS: int-var
-

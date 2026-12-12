@@ -70,6 +70,41 @@
 #
 
 [RELEASE]
+Version: 6.7.0
+Date: unreleased
+[DESCRIPTION]
+This release changes how integer variables store their domains, which makes
+models with integer variables a few percent faster.
+
+[ENTRY]
+Module: int
+What:   performance
+Rank:   major
+[DESCRIPTION]
+Store the domain of an integer variable as its bounds, as a 128-bit bitset
+when the domain spans at most 128 values, or as a contiguous array of ranges,
+instead of as an XOR-linked list of ranges. Cloning, iterating over a domain,
+and updating it with range and value iterators no longer follow list
+pointers, and updates of wide domains with many ranges reuse the existing
+array. On x86-64, the Gecode examples run about 3% faster and MiniZinc
+Challenge instances from 2008 to 2026 between 2% and 4% faster (geometric
+mean of run times).
+
+[ENTRY]
+Module: int
+What:   change
+Rank:   minor
+[DESCRIPTION]
+Domain updates by iterator (narrow_r, inter_r, minus_r, and their value
+iterator versions) leave the iterator at an unspecified position. With
+depends set to false, inter_r and inter_v now also update the domain while
+they read the iterator, as narrow_r and minus_r already did. An iterator
+that reads the variable being updated must be passed with depends set to
+true. IntVarValues now derives from Int::IntVarImpValues, which reads the
+domain directly, instead of Iter::Ranges::ToValues. Its interface is
+unchanged.
+
+[RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
 [DESCRIPTION]

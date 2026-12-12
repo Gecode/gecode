@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstddef>
 
 namespace Gecode { namespace Support {
 
@@ -257,6 +258,36 @@ namespace Gecode { namespace Support {
     if (n > QuickSortCutoff)
       quicksort(x,x+n-1,l);
     insertion(x,x+n-1,l);
+  }
+
+  /**
+   * \brief Return the first element of [\a first, \a last) not satisfying \a p
+   *
+   * The elements satisfying \a p must precede all others. Returns \a last
+   * if every element satisfies \a p. Uses binary search down to four
+   * elements, then a linear scan, which is faster for short arrays.
+   *
+   * \ingroup FuncSupport
+   */
+  template<class Type, class Pred>
+  forceinline Type*
+  partition_point(Type* first, Type* last, Pred p) {
+    assert(first <= last);
+    std::size_t n = static_cast<std::size_t>(last - first);
+    while (n > 4U) {
+      std::size_t half = n / 2U;
+      if (p(first[half])) {
+        first += half + 1U;
+        n -= half + 1U;
+      } else {
+        n = half;
+      }
+    }
+    while ((n > 0U) && p(*first)) {
+      ++first;
+      --n;
+    }
+    return first;
   }
 
 }}
