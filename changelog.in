@@ -297,6 +297,15 @@ Rank:   minor
 Delete the slave of restart-based search when slave() throws an exception at
 a restart.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  310
+[DESCRIPTION]
+The DFS and BAB engines no longer leak a clone when an allocation fails while
+they record a choice.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

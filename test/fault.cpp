@@ -832,6 +832,57 @@ namespace Test { namespace Fault {
   }
 #endif
 
+  /// Branches deeper than the initial capacity of the search path stack
+  class DeepBranchSpace : public Space {
+  public:
+    /// Number of spaces alive
+    static int live;
+    BoolVarArray x;
+    DeepBranchSpace(void) : x(*this,100,0,1) {
+      branch(*this,x,BOOL_VAR_NONE(),BOOL_VAL_MIN());
+      live++;
+    }
+    DeepBranchSpace(DeepBranchSpace& s) : Space(s) {
+      x.update(*this,s.x);
+      live++;
+    }
+    virtual ~DeepBranchSpace(void) {
+      live--;
+    }
+    virtual Space* copy(void) {
+      return new DeepBranchSpace(*this);
+    }
+  };
+
+  int DeepBranchSpace::live = 0;
+
+  /// A heap failure during search leaves no clone behind
+  bool deep_search_heap_failures_release_path(void) {
+    FaultScope scope;
+    bool saw_failure = false;
+    for (unsigned long long budget = 0; budget < 4096; budget++) {
+      DeepBranchSpace s;
+      Support::FailPoint::reset();
+      Support::FailPoint::fail_after(Phase::Heap,budget);
+      try {
+        DFS<DeepBranchSpace> e(&s);
+        std::unique_ptr<DeepBranchSpace> sol(e.next());
+        Support::FailPoint::reset();
+        return saw_failure && (sol != nullptr);
+      } catch (const MemoryExhausted&) {
+        Support::FailPoint::reset();
+        saw_failure = true;
+        // Only the root is left once the engine is deleted
+        if (DeepBranchSpace::live != 1)
+          return false;
+      } catch (...) {
+        Support::FailPoint::reset();
+        return false;
+      }
+    }
+    return false;
+  }
+
   /// Minimize x, trying the largest value first
   class MinimizeSpace : public IntMinimizeSpace {
   public:
@@ -1257,7 +1308,17 @@ namespace Test { namespace Fault {
     }
   };
 
+  class DeepSearchHeapFailures : public Base {
+  public:
+    DeepSearchHeapFailures(void)
+      : Base("Fault::Search::DeepHeapFailures") {}
+    virtual bool run(void) {
+      return deep_search_heap_failures_release_path();
+    }
+  };
+
   BABConstrainHeapFailures bab_constrain_heap_failures;
+  DeepSearchHeapFailures deep_search_heap_failures;
   RBSBuildHeapFailures rbs_build_heap_failures;
   RBSConstrainHeapFailures rbs_constrain_heap_failures;
   BranchActionHeapFailures branch_action_heap_failures;
