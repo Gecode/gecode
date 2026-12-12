@@ -842,10 +842,10 @@ namespace Test {
       Gecode::IntVar c;
       /// What master() posts
       MasterBound bound;
-      /// Number of live spaces
-      int& live;
+      /// Number of live spaces, counted by the threads of the portfolio
+      std::atomic<int>& live;
       /// Initialize with \a b and live counter \a l
-      BoundInMaster(MasterBound b, int& l)
+      BoundInMaster(MasterBound b, std::atomic<int>& l)
         : c(*this,0,3), bound(b), live(l) {
         Gecode::branch(*this,c,Gecode::INT_VAL_MAX());
         ++live;
@@ -879,7 +879,7 @@ namespace Test {
        */
       static bool first(MasterBound b, unsigned int threads, bool builders,
                         int expected) {
-        int live = 0;
+        std::atomic<int> live{0};
         {
           BoundInMaster* m = new BoundInMaster(b,live);
           Gecode::Search::Options o;
