@@ -1278,6 +1278,7 @@ FLATZINCTESTSRC0 = \
   test/flatzinc/cutstock.cpp \
   test/flatzinc/eq20.cpp \
   test/flatzinc/factory_planning_instance.cpp \
+  test/flatzinc/float_output.cpp \
   test/flatzinc/golomb.cpp \
   test/flatzinc/jobshop2x2.cpp \
   test/flatzinc/knights.cpp \

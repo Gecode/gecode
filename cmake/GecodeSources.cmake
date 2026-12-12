@@ -335,6 +335,7 @@ set(GECODE_TEST_SOURCES
   test/flatzinc/empty_domain_2.cpp
   test/flatzinc/eq20.cpp
   test/flatzinc/factory_planning_instance.cpp
+  test/flatzinc/float_output.cpp
   test/flatzinc/golomb.cpp
   test/flatzinc/native-registry.cpp
   test/flatzinc/int_set_as_type1.cpp

@@ -83,6 +83,17 @@ crashes, leaks, and link errors in the kernel, the search engines, and the
 public API. assign() now uses its variable selection, which changes the
 search order of models that pass one.
 
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Print float solution values with the shortest text that reads back as the
+same double. Output used 15 significant digits, which lost precision and
+could print values that do not parse, such as 1e+19.0, or overflow, such
+as 1.79769313486232e+308. The output uses std::to_chars, so building with
+Apple's libc++ needs a deployment target of macOS 13.3 or later.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
