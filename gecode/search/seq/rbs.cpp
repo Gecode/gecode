@@ -104,6 +104,7 @@ namespace Gecode { namespace Search { namespace Seq {
         std::unique_ptr<Space> slave(master);
         master = next_master.release();
         complete = slave->slave(mi);
+        master->reserve_brancher_ids(*slave);
         nogoods_valid = complete;
         e->reset(slave.release());
         sslr = 0;
@@ -156,6 +157,7 @@ namespace Gecode { namespace Search { namespace Seq {
         std::unique_ptr<Space> slave(master);
         master = next_master.release();
         complete = slave->slave(mi);
+        master->reserve_brancher_ids(*slave);
         nogoods_valid = complete;
         e->reset(slave.release());
       } else {

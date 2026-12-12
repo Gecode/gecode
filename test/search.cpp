@@ -1764,6 +1764,74 @@ namespace Test {
 
     RBSSlaveException rbs_slave_exception;
 
+    /// Space whose master posts a brancher after a slave posted one
+    class LateMasterBrancher : public Gecode::Space {
+    public:
+      /// Variables branched on by the slaves
+      Gecode::IntVarArray y;
+      /// Variables branched on by the master after the first restart
+      Gecode::IntVarArray z;
+      /// Whether the master branches on z
+      bool z_branching;
+      LateMasterBrancher(void)
+        : y(*this,5,0,2), z(*this,2,0,1), z_branching(false) {
+        // For y0 = 0 the other y must be distinct, which is impossible
+        Gecode::BoolVar b = Gecode::expr(*this,y[0] == 0);
+        for (int i=1; i<y.size(); i++)
+          for (int j=i+1; j<y.size(); j++)
+            Gecode::rel(*this,y[i],Gecode::IRT_NQ,y[j],
+                        Gecode::Reify(b,Gecode::RM_IMP));
+      }
+      LateMasterBrancher(LateMasterBrancher& s)
+        : Gecode::Space(s), z_branching(s.z_branching) {
+        y.update(*this,s.y);
+        z.update(*this,s.z);
+      }
+      Gecode::Space* copy(void) override {
+        return new LateMasterBrancher(*this);
+      }
+      bool master(const Gecode::MetaInfo& mi) override {
+        if ((mi.type() == Gecode::MetaInfo::RESTART) &&
+            (mi.reason() == Gecode::MetaInfo::RR_LIM) && !z_branching) {
+          Gecode::branch(*this,z,Gecode::INT_VAR_NONE(),
+                         Gecode::INT_VAL_MIN());
+          z_branching = true;
+        }
+        // The no-goods refer to the brancher of the first slave
+        return Gecode::Space::master(mi);
+      }
+      bool slave(const Gecode::MetaInfo& mi) override {
+        // The first slave searches y0 = 0 first and reaches the cutoff
+        Gecode::branch(*this,y,Gecode::INT_VAR_NONE(),
+                       (mi.restart() == 0) ? Gecode::INT_VAL_MIN() :
+                       Gecode::INT_VAL_MAX());
+        return true;
+      }
+    };
+
+    /// A brancher posted by master() does not take the identity of a slave brancher
+    class RBSLateMasterBrancher : public Base {
+    public:
+      RBSLateMasterBrancher(void) : Base("Search::RBS::LateMasterBrancher") {}
+      bool run(void) override {
+        LateMasterBrancher* m = new LateMasterBrancher;
+        Gecode::Search::Options o;
+        o.threads = 1;
+        o.nogoods_limit = 128U;
+        o.cutoff = Gecode::Search::Cutoff::constant(3);
+        Gecode::RBS<LateMasterBrancher,Gecode::DFS> rbs(m,o);
+        delete m;
+        // A no-good taken for one on z would rule out z = (0,0)
+        LateMasterBrancher* s = rbs.next();
+        const bool ok = (s != nullptr) &&
+          (s->z[0].val() == 0) && (s->z[1].val() == 0);
+        delete s;
+        return ok;
+      }
+    };
+
+    RBSLateMasterBrancher rbs_late_master_brancher;
+
     /// Space without solutions whose restricted slaves fail at the root
     class FailingSlave : public NoSolution {
     public:

@@ -357,6 +357,17 @@ the slaves.
 A master() that posted a constraint made the portfolio throw
 SpaceNotStable. A master that fails now ends the portfolio as exhausted.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Do not let a brancher that master() posts take the identity of a brancher
+that slave() posted earlier.
+[MORE]
+Restart-based search then posted the no-goods of that slave for the wrong
+brancher, which could lose solutions.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

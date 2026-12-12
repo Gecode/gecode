@@ -135,6 +135,7 @@ namespace Gecode {
       std::unique_ptr<Space> slave(master->clone());
       MetaInfo mi(0,MetaInfo::RR_INIT,0,0,nullptr,NoGoods::eng);
       bool complete = slave->slave(mi);
+      master->reserve_brancher_ids(*slave);
       std::unique_ptr<Search::Engine> leaf(
         Search::build<T,E>(slave.get(),e_opt));
       e = Search::Seq::rbsengine(master.get(),stop.get(),leaf.get(),
