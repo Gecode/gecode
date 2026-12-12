@@ -589,6 +589,77 @@ namespace Test::Int::Rel {
         }
     };
 
+    const int sr[3][2] = {{-200, -199}, {0, 1}, {200, 201}};
+    Gecode::IntSet sd(sr, 3);
+
+    /// %Test for sparse equality relation between integer variables
+    class SparseIntVarXYEq : public Test {
+    public:
+        /// Create and register test
+        SparseIntVarXYEq(int n)
+            : Test("Rel::Int::Sparse::Var::XY::" + str(Gecode::IRT_EQ) + "::" + str(Gecode::IPL_DOM) + "::" + str(n),
+                   n + 1, sd, n == 1, Gecode::IPL_DOM) {
+            consistency_test_level = CTL_DOMAIN;
+        }
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            if (x.size() == 2)
+                return cmp(x[0], Gecode::IRT_EQ, x[1]);
+            return cmp(x[0], Gecode::IRT_EQ, x[2]) && cmp(x[1], Gecode::IRT_EQ, x[2]);
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            if (x.size() == 2) {
+                rel(home, x[0], IRT_EQ, x[1], IPL_DOM);
+            } else {
+                IntVarArgs y(2);
+                y[0] = x[0];
+                y[1] = x[1];
+                rel(home, y, IRT_EQ, x[2], IPL_DOM);
+            }
+        }
+        /// Post reified constraint on \a x for \a r
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x, Gecode::Reify r) override {
+            assert(x.size() == 2);
+            Gecode::rel(home, x[0], Gecode::IRT_EQ, x[1], r, Gecode::IPL_DOM);
+        }
+    };
+
+    /// %Test for sparse shared equality sequence
+    class SparseIntSharedSeqEq : public Test {
+    public:
+        /// Create and register test
+        SparseIntSharedSeqEq(int n)
+            : Test("Rel::Int::Seq::Sparse::Shared::" + str(n) + "::" + str(Gecode::IRT_EQ) +
+                       "::" + str(Gecode::IPL_DOM),
+                   n, sd, false, Gecode::IPL_DOM) {
+            consistency_test_level = CTL_DOMAIN;
+        }
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            int n = x.size();
+            for (int i = 0; i < 2 * n - 1; i++)
+                if (!cmp(x[i % n], Gecode::IRT_EQ, x[(i + 1) % n]))
+                    return false;
+            return true;
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            int n = x.size();
+            IntVarArgs y(2 * n);
+            for (int i = n; i--;)
+                y[i] = y[n + i] = x[i];
+            rel(home, y, IRT_EQ, IPL_DOM);
+        }
+    };
+
     /// Help class to create and register tests
     class Create {
     public:
@@ -636,6 +707,9 @@ namespace Test::Int::Rel {
                 (void)new BoolArrayVar(irts.irt());
                 (void)new BoolArrayInt(irts.irt());
             }
+            (void)new SparseIntVarXYEq(1);
+            (void)new SparseIntVarXYEq(2);
+            (void)new SparseIntSharedSeqEq(4);
         }
     };
 
