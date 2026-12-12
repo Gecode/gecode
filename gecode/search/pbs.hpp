@@ -56,6 +56,27 @@ namespace Gecode { namespace Search {
       delete sebs[i];
   }
 
+  /**
+   * \brief Run master() on the master \a master of a portfolio and
+   *        propagate it
+   *
+   * Return whether the portfolio must be built. Otherwise the master has
+   * failed and \a master is deleted. If master() or status() throws,
+   * \a master is deleted as well.
+   */
+  template<class T>
+  bool
+  pbs_start(T* master, Statistics& stat) {
+    std::unique_ptr<T> owned(master);
+    (void) master->master(0);
+    if (master->status(stat) == SS_FAILED) {
+      stat.fail++;
+      return false;
+    }
+    (void) owned.release();
+    return true;
+  }
+
   /// Validate worker-control placement for a homogeneous portfolio
   forceinline void
   pbscontrol(const Options& opt) {
@@ -537,7 +558,12 @@ namespace Gecode {
     opt.clone = false;
 
     // Always execute master function
-    (void) master->master(0);
+    if (!Search::pbs_start(master,stat)) {
+      e = Search::Seq::dead(opt,stat);
+      if (Search::PbsOwnsCutoff<E<T> >::value)
+        delete opt.cutoff;
+      return;
+    }
 
     // No need to create a portfolio engine but must run slave function
     if (o.assets == 1) {
@@ -591,7 +617,18 @@ namespace Gecode {
     opt.clone = false;
 
     // Always execute master function
-    (void) master->master(0);
+    bool started;
+    try {
+      started = Search::pbs_start(master,stat);
+    } catch (...) {
+      Search::pbscleanup(sebs);
+      throw;
+    }
+    if (!started) {
+      Search::pbscleanup(sebs);
+      e = Search::Seq::dead(opt,stat);
+      return;
+    }
 
 #ifdef GECODE_HAS_THREADS
     if (opt.threads > 1.0)

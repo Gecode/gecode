@@ -829,6 +829,102 @@ namespace Test {
 
     BuilderWrongSpace builder_wrong_space;
 
+    /// What master() posts in a portfolio
+    enum class MasterBound {
+      AtMostOne, ///< c <= 1
+      Fail,      ///< c >= 5, which fails
+    };
+
+    /// Space whose master() posts a bound in a portfolio and keeps the branchers
+    class BoundInMaster : public Gecode::Space {
+    public:
+      /// Variable to enumerate from its largest value
+      Gecode::IntVar c;
+      /// What master() posts
+      MasterBound bound;
+      /// Number of live spaces
+      int& live;
+      /// Initialize with \a b and live counter \a l
+      BoundInMaster(MasterBound b, int& l)
+        : c(*this,0,3), bound(b), live(l) {
+        Gecode::branch(*this,c,Gecode::INT_VAL_MAX());
+        ++live;
+      }
+      /// Clone \a s
+      BoundInMaster(BoundInMaster& s)
+        : Gecode::Space(s), bound(s.bound), live(s.live) {
+        c.update(*this,s.c);
+        ++live;
+      }
+      Gecode::Space* copy(void) override { return new BoundInMaster(*this); }
+      bool master(const Gecode::MetaInfo& mi) override {
+        if (mi.type() != Gecode::MetaInfo::PORTFOLIO)
+          return Gecode::Space::master(mi);
+        if (bound == MasterBound::AtMostOne)
+          Gecode::rel(*this,c,Gecode::IRT_LQ,1);
+        else
+          Gecode::rel(*this,c,Gecode::IRT_GQ,5);
+        return true;
+      }
+      ~BoundInMaster(void) override { --live; }
+    };
+
+    /// A constraint posted by master() in a portfolio is propagated
+    class PBSMasterConstraint : public Base {
+      /**
+       * \brief Whether a portfolio of two DFS assets with \a threads threads
+       *        first finds c = \a expected (no solution if negative)
+       *
+       * The assets are given by builders if \a builders.
+       */
+      static bool first(MasterBound b, unsigned int threads, bool builders,
+                        int expected) {
+        int live = 0;
+        {
+          BoundInMaster* m = new BoundInMaster(b,live);
+          Gecode::Search::Options o;
+          o.threads = threads;
+          std::unique_ptr<Gecode::PBS<BoundInMaster,Gecode::DFS>> pbs;
+          try {
+            if (builders) {
+              Gecode::SEBs sebs(2);
+              sebs[0] = Gecode::dfs<BoundInMaster>();
+              sebs[1] = Gecode::dfs<BoundInMaster>();
+              pbs.reset(new Gecode::PBS<BoundInMaster,Gecode::DFS>(m,sebs,o));
+            } else {
+              o.assets = 2;
+              pbs.reset(new Gecode::PBS<BoundInMaster,Gecode::DFS>(m,o));
+            }
+          } catch (const Gecode::SpaceNotStable&) {
+            delete m;
+            return false;
+          }
+          delete m;
+          BoundInMaster* s = pbs->next();
+          const bool ok = (expected < 0) ?
+            ((s == nullptr) && !pbs->stopped()) :
+            ((s != nullptr) && (s->c.val() == expected));
+          delete s;
+          if (!ok)
+            return false;
+        }
+        return live == 0;
+      }
+    public:
+      PBSMasterConstraint(void)
+        : Base("Search::PBS::MasterConstraint", TestTags::check()) {}
+      bool run(void) override {
+        for (unsigned int threads : {1U,2U})
+          for (bool builders : {false,true})
+            if (!first(MasterBound::AtMostOne,threads,builders,1) ||
+                !first(MasterBound::Fail,threads,builders,-1))
+              return false;
+        return true;
+      }
+    };
+
+    PBSMasterConstraint pbs_master_constraint;
+
     /// Pause before search or after its first node, then resume enumeration
     class WorkerControlSequentialPause : public Base {
       class Pause : public Gecode::Search::Stop {

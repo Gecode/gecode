@@ -346,6 +346,17 @@ Issue:  331
 A search engine builder applied to a space of another type, for example
 through PBS, now throws DynamicCastFailed instead of crashing.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Propagate the master of portfolio search after master() and before cloning
+the slaves.
+[MORE]
+A master() that posted a constraint made the portfolio throw
+SpaceNotStable. A master that fails now ends the portfolio as exhausted.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
