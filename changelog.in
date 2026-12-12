@@ -728,6 +728,16 @@ union/disjoint-union rel with a constant set, and weights.
 
 [ENTRY]
 Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Iter::Ranges::NaryAppend dropped the last range of its last non-empty input,
+so sequenced union (sequence on set variables) left that range out of the
+lower bound of y. Copies of a NaryAppend also shared their position with the
+original. Both are fixed; copies now iterate independently.
+
+[ENTRY]
+Module: set
 What:   documentation
 Rank:   minor
 [DESCRIPTION]
