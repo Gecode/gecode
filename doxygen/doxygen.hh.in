@@ -318,6 +318,15 @@
  */
 
 /**
+ * \defgroup TaskModelModelPasses Compilation passes
+ *
+ * Settings of the built-in compilation passes.
+ *
+ * Requires \code #include <gecode/model/passes.hh> \endcode
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskModelModelDriver Script driver
  *
  * Requires \code #include <gecode/model/driver.hh> \endcode

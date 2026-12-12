@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <gecode/model.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -905,24 +906,9 @@ namespace Test::Model { namespace {
      * A compile through a const reference shares the automata of the model
      * with the compile store, so regular-to-dfa must copy them before it
      * edits them. Whether the stores share them is a memory property; the
-     * source automata show that the compiles leave them unchanged.
+     * printed source model shows that the compiles leave it unchanged.
      */
     class RegularToDfaSharedAutomata : public Test::Base {
-        /// The regular and cost-regular source data of \a model.
-        static std::vector<int>
-        regular_sources(const Gecode::Model& model) {
-            std::vector<int> data;
-            const auto& automata = Inspector::model_store(model).automata;
-            if (!automata)
-                return data;
-            data.push_back(static_cast<int>(automata->regular_records.size()));
-            data.push_back(static_cast<int>(automata->cost_regular_records.size()));
-            data.insert(data.end(), automata->regular_transitions.begin(), automata->regular_transitions.end());
-            data.insert(data.end(), automata->regular_costs.begin(), automata->regular_costs.end());
-            data.insert(data.end(), automata->regular_finals.begin(), automata->regular_finals.end());
-            return data;
-        }
-
     public:
         RegularToDfaSharedAutomata() : Test::Base("Model::Compile::Legalize::RegularToDfaSharedAutomata") {}
         bool
@@ -937,12 +923,15 @@ namespace Test::Model { namespace {
             cost_regular(model, {x[1], x[2]}, 2, 2, IntArgs({2, 1, 1, 2}), 1, IntSet({1, 2}), IntArgs({0, 1, 1, 0}),
                          c2);
             branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
-            const std::vector<int> before = regular_sources(model);
+            std::ostringstream before;
+            print(before, model);
             CompiledModel first = model.compile(ModelCompileLevel::Direct);
             CompiledModel second = model.compile(ModelCompileLevel::Direct);
             Gecode::Model copy(model);
             CompiledModel moved = std::move(copy).compile(ModelCompileLevel::Direct);
-            if (!check(regular_sources(model) == before, "source automata unchanged"))
+            std::ostringstream after;
+            print(after, model);
+            if (!check(after.str() == before.str(), "source automata unchanged"))
                 return false;
             for (const CompiledModel* artifact : {&first, &second, &moved})
                 if (!check(

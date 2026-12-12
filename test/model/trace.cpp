@@ -38,7 +38,6 @@
 #include "test/test.hh"
 #include "test/model/support.hh"
 
-#include <cstdint>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -206,31 +205,12 @@ namespace Test::Model { namespace {
     } set_traces;
 #endif
 
-    /**
-     * Whether \a model compiled at \a level keeps one integer trace of the
-     * variables 0, 1 and 2 for \a events and one general trace for
-     * \a general_events.
-     */
-    bool
-    keeps_traces(const Gecode::Model& model, ModelCompileLevel level, int events, int general_events) {
-        using ModelDetail::OperationKind;
-        using ModelDetail::TraceKind;
-        const CompiledModel compiled = model.compile(level);
-        const auto& store = Inspector::store(compiled);
-        bool integer = false, general = false;
-        for (std::uint32_t i : ModelSupport::operation_records(store, OperationKind::Trace)) {
-            const auto& record = store.custom->traces[i];
-            if (record.kind == TraceKind::General) {
-                general = !general && record.events == general_events;
-            } else if (record.kind == TraceKind::Integer && record.count == 3 && record.events == events) {
-                const auto& variables = store.custom->int_dependencies;
-                integer = !integer && variables[record.first] == 0 && variables[record.first + 1] == 1 &&
-                          variables[record.first + 2] == 2;
-            } else {
-                return false;
-            }
-        }
-        return integer && general;
+    /// Return the text that print() writes for \a model compiled at \a level.
+    std::string
+    printed(const Gecode::Model& model, ModelCompileLevel level) {
+        std::ostringstream out;
+        print(out, model.compile(level));
+        return out.str();
     }
 
     /**
@@ -250,14 +230,42 @@ namespace Test::Model { namespace {
             trace(model, TE_POST);
             for (ModelCompileLevel level :
                  {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Full}) {
-                if (!keeps_traces(model, level, TE_INIT, TE_POST)) {
-                    olog << "traces change at level " << static_cast<int>(level) << '\n';
+                const std::string text = printed(model, level);
+                if (!text.contains("trace.int [i0 i1 i2] events=1") || !text.contains("trace.general events=128")) {
+                    olog << text;
                     return false;
                 }
             }
             return true;
         }
     } traced_variables;
+
+    /// Float and set traces print their kind and variables.
+    class PrintedTraces : public Test::Base {
+    public:
+        PrintedTraces() : Test::Base("Model::Trace::Print") {}
+        bool
+        run() override {
+            Gecode::Model model;
+#ifdef GECODE_HAS_FLOAT_VARS
+            trace(model, model.float_vars(2, 0, 1), TE_FIX);
+#endif
+#ifdef GECODE_HAS_SET_VARS
+            trace(model, model.set_vars(1, IntSet::empty, IntSet(1, 2)), TE_DONE);
+#endif
+            const std::string text = printed(model, ModelCompileLevel::Direct);
+            bool ok = true;
+#ifdef GECODE_HAS_FLOAT_VARS
+            ok &= text.contains("trace.float [f0 f1] events=4");
+#endif
+#ifdef GECODE_HAS_SET_VARS
+            ok &= text.contains("trace.set [s0] events=16");
+#endif
+            if (!ok)
+                olog << text;
+            return ok;
+        }
+    } printed_traces;
 
     /// Invalid declarations throw, and declarations that trace nothing
     /// record nothing.

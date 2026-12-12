@@ -274,6 +274,7 @@ set(GECODE_MODEL_SOURCES
   gecode/model/optimize/lowering-preparation.cpp
   gecode/model/output.cpp
   gecode/model/payload-cache.cpp
+  gecode/model/print.cpp
   gecode/model/runtime.cpp
   gecode/model/solve.cpp
 )
@@ -304,6 +305,8 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/exception.hpp
   gecode/model/float.hh
   gecode/model/int.hh
+  gecode/model/passes.hh
+  gecode/model/print.hh
   gecode/model/runtime.hh
   gecode/model/set.hh
   gecode/model/solve.hh
@@ -577,6 +580,7 @@ set(GECODE_TEST_SOURCES
   test/model/posting-int.cpp
   test/model/posting-scheduling.cpp
   test/model/posting-set.cpp
+  test/model/print.cpp
   test/model/runtime.cpp
   test/model/semantic-arithmetic.cpp
   test/model/semantic-bool.cpp

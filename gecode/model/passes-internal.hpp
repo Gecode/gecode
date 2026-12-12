@@ -30,13 +30,23 @@
 #ifndef GECODE_MODEL_PASSES_INTERNAL_HPP
 #define GECODE_MODEL_PASSES_INTERNAL_HPP
 
-#include <gecode/model/core.hh>
+#include <gecode/model/passes.hh>
 #include <gecode/model/access.hpp>
 // Defines the inline callback byte counts that store.hpp declares.
 #include <gecode/model/model-internal.hpp>
 #include <gecode/model/identity.hpp>
+#include <iosfwd>
+#include <limits>
 
 namespace Gecode::ModelDetail {
+
+    /// Pass configuration carried privately by ModelCompileOptions.
+    struct PassSettings {
+        /// Key of the pass to dump around; empty when no dump is requested.
+        std::string dump_key;
+        /// Stream that receives the dump; set exactly when dump_key is not empty.
+        std::ostream* dump_out = nullptr;
+    };
 
     /// The canonical definitions remain owned by compile-pipeline.cpp.
     std::size_t builtin_pass_count() noexcept;
@@ -47,16 +57,42 @@ namespace Gecode::ModelDetail {
         return std::uint64_t{1} << slot;
     }
 
+    /// The built-in pass to dump around; slot none matches nothing.
+    struct DumpPoint {
+        /// Slot value that matches no pipeline step.
+        static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+        std::size_t slot = none;
+        /// Key of the dumped pass, owned by the pass settings.
+        const std::string* key = nullptr;
+        std::ostream* out = nullptr;
+        /// Return whether the step at \a slot0 is dumped.
+        bool
+        matches(std::size_t slot0) const noexcept {
+            return slot == slot0;
+        }
+    };
     struct PassPipeline {
         /// Pass mask of the selected built-in passes.
         std::uint64_t mask = 0;
+        /// The step to dump around, if the options request a dump.
+        DumpPoint dump;
     };
     /**
-     * Resolve the pipeline that \a options select.
+     * Resolve the pipeline that \a options select, including the dump point.
      * \exception ModelInvalidArgument for an unknown or contradictory pass
-     * name.
+     * name, or a dump key that names no step of the pipeline.
      */
     PassPipeline resolve_pass_pipeline(const ModelCompileOptions&);
+
+    /// Whether a pass dump shows the records before or after the pass.
+    enum class DumpPhase : unsigned char { Before, After };
+    /**
+     * Write the records \a r of a compilation in progress to \a out, headed
+     * by \a phase and the pass \a key, with the Boolean views \a views.
+     * Defined beside print(); the format is the unstable printing format.
+     */
+    void print_pass_dump(std::ostream& out, const Records& r, const Pool<Bool2IntView>& views, DumpPhase phase,
+                         const std::string& key);
 
     void compose_pass_map(HandleMap&, std::unique_ptr<HandleMap::LocalMap>);
     void align_pass_retention(Store&);

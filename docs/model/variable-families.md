@@ -11,7 +11,7 @@ family alike walks it with `for_each_family` or `visit_family` and keeps
 per-family state in a `FamilyArray` indexed by `family_index`. The
 [family table recipe](#the-family-table-recipe) adds a new family to that code.
 The remaining [seams](#seams) are family-specific: public vocabulary, records,
-expressions, dependencies, branching, output and objectives. They
+expressions, dependencies, branching, output, objectives and printing. They
 name each family directly under its guard. The native module comes first,
 because Model lowers to ordinary native variables, propagators and branchers.
 Model adds no variable implementation of its own.
@@ -123,6 +123,7 @@ Paths are relative to `gecode/model/` unless they say otherwise.
 | Runtime accessors | [runtime.cpp](../../gecode/model/runtime.cpp) | Define the `ModelDependencyView`, `ModelSpace` and `ModelSolution` accessors by forwarding to the family templates. | `ModelSpace::var(SetRef)` |
 | `root(plan)` | [runtime.cpp](../../gecode/model/runtime.cpp) | Reject recorded word branching, as for sets and floats. | `SetBranch` case |
 | Output | [output.cpp](../../gecode/model/output.cpp), [model.cpp](../../gecode/model/model.cpp) | New `ModelOutputKind` values, a writer, the context readers, and the callback dependency count. | `write_set`, `SetScalar` |
+| Printing | [print.cpp](../../gecode/model/print.cpp) | Names for kinds, selectors and output kinds, record labels, the dependency letter, variable runs, and the summary count. | `set_value_names`, `format_set_expression` |
 
 ### FlatZinc, build, tests and documentation
 
@@ -131,7 +132,7 @@ Paths are relative to `gecode/model/` unless they say otherwise.
 | FlatZinc model route | `gecode/flatzinc/model-route*.{hh,cpp}`, [variable-slots.hh](../../gecode/flatzinc/variable-slots.hh), [plugin.hh](../../gecode/flatzinc/plugin.hh) | Needed only when FlatZinc has the family. Then it needs declarations, aliases, output, search annotations, restart values, predicate rows, slots and plugin arguments. | `new_set_var`, `post_set_search`, [model-route-set.cpp](../../gecode/flatzinc/model-route-set.cpp) |
 | Sources | [cmake/GecodeSources.cmake](../../cmake/GecodeSources.cmake), [CMakeLists.txt](../../CMakeLists.txt) | `GECODE_MODEL_WORD_SOURCES`, appended when the native module is enabled, and the module in `model_deps`. A public header goes in `GECODE_MODEL_PUBLIC_HEADERS`, which drives installation and Doxygen. | `GECODE_MODEL_SET_SOURCES` |
 | Guard | [config.hpp.in](../../gecode/support/config.hpp.in) | The native module defines the guard. Model reuses it and adds no option. | `GECODE_HAS_SET_VARS` |
-| Tests | `test/model/` | Lifecycle, readback, branching and output in `runtime.cpp`. Validation in `compile.cpp`, rollback in `fault.cpp`. `support.hh` accessors. Matrices in [test/model.cpp](../../test/model.cpp). | the set and float cases in each file |
+| Tests | `test/model/` | Lifecycle, readback, branching and output in `runtime.cpp`. Validation in `compile.cpp`, print labels in `print.cpp`, rollback in `fault.cpp`. `support.hh` accessors. Matrices in [test/model.cpp](../../test/model.cpp). | the set and float cases in each file |
 | Doxygen | [doxygen.conf.in](../../doxygen/doxygen.conf.in), [exception.hpp](../../gecode/model/exception.hpp) | Add `GECODE_HAS_WORD_VARS=1` to `PREDEFINED`, so the guarded declarations are documented. Model exceptions stay in `FuncThrowModel`. Each new file carries `// STATISTICS: model-any`. | `GECODE_HAS_SET_VARS=1` |
 
 ## Places that enumerate families
@@ -144,18 +145,18 @@ directly.
 | Family table ([store.hpp](../../gecode/model/store.hpp), [runtime.hh](../../gecode/model/runtime.hh)) | `Families` and `SpaceVariables`: integer, Boolean, float, set | See [the recipe](#the-family-table-recipe). |
 | `ModelVariableType` ([runtime.hh](../../gecode/model/runtime.hh)) | `Integer, Boolean, Set, Float`, unguarded | Append `Word`, and add a case to the switches over it: group readability in compile.cpp, `variable_group` in model.cpp and branch-symmetry. |
 | `OperandRole` ([record-families.hpp](../../gecode/model/record-families.hpp)) | `Integer = 1, Boolean, Set, Float`, used in CSE keys | Append `Word`. |
-| Describers ([record-families.hpp](../../gecode/model/record-families.hpp)) | `integer`, `boolean`, `set`, `floating` methods; `for_each_operand` and `remap_operands` take four sinks | Each describer gains a `word` method, and both functions take a fifth sink. That changes callers in basic and passes. |
+| Describers ([record-families.hpp](../../gecode/model/record-families.hpp), [print.cpp](../../gecode/model/print.cpp)) | `integer`, `boolean`, `set`, `floating` methods; `for_each_operand` and `remap_operands` take four sinks | Each describer gains a `word` method, and both functions take a fifth sink. That changes callers in basic and passes. |
 | `OperationKind` ([store.hpp](../../gecode/model/store.hpp)) | guarded float and set blocks before `End`; `FloatExpression` beside the other expression kinds | Append a guarded block before `End`. `operation_kind_count` follows. |
-| `BoolExpressionNode::Kind`, `IntExpressionNode::Kind` ([model-internal.hpp](../../gecode/model/model-internal.hpp)) | guarded float and set kinds | Add kinds only for cross-family relations and integer results. Their readers in int-expr, legalize-expr, expression-walk and basic switch on them. |
-| `ModelOutputKind` ([runtime.hh](../../gecode/model/runtime.hh)) | set kinds unguarded, float kinds guarded and last | Append guarded word kinds. |
+| `BoolExpressionNode::Kind`, `IntExpressionNode::Kind` ([model-internal.hpp](../../gecode/model/model-internal.hpp)) | guarded float and set kinds | Add kinds only for cross-family relations and integer results. Their readers in int-expr, legalize-expr, expression-walk, basic and print switch on them. |
+| `ModelOutputKind` ([runtime.hh](../../gecode/model/runtime.hh)) | set kinds unguarded, float kinds guarded and last | Append guarded word kinds. The `static_assert` on `output_names` in print.cpp names the last kind. |
 | `ModelOrderKind` ([record-kinds.hh](../../gecode/model/record-kinds.hh)) | `Integer, Boolean, Set`, public; sets share `OrderRecord` and `OrderPools::sets` | Extend it only if word orders share the order record. Then also extend `record_order` in posting-internal.hpp and the `lower_order` switch in [lower-int.cpp](../../gecode/model/lower-int.cpp). Floats instead have their own `FloatOrder` kind. |
 | `ObjectiveKind` ([store.hpp](../../gecode/model/store.hpp)) | `Float` is the only variable-family kind | Change only for a word objective. That also needs `ModelSpace` objective state and, if search steps the bound as it does for floats, a driver check. |
 | `Records` ([store.hpp](../../gecode/model/store.hpp)) | `floats`/`float_retained`, `sets`/`set_retained` | The module slot in the recipe. |
 | `CustomStore` ([store.hpp](../../gecode/model/store.hpp)) | `*_dependencies`; `*_branch_functions` per family | One dependency pool, one `BranchFunctionPool`, and a `branch_function_pool` case. A family with native LDSB also adds a `BranchSymmetryPool` and a `branch_symmetry_pool` case. |
 | `BranchStateStore` ([store.hpp](../../gecode/model/store.hpp)) | one `selectors` pool shared by all families | No new field. Word branch records keep a `state_index` into it. |
-| `CustomRecord`, `OutputCallbackRecord`, `CustomObjective` ([store.hpp](../../gecode/model/store.hpp)) | `*_first/*_count` spans; `CustomObjective` pools | One span or pool each. Also update `dependency_spans` in [runtime-internal.hpp](../../gecode/model/runtime-internal.hpp) and callback lowering in [lower.cpp](../../gecode/model/lower.cpp). |
+| `CustomRecord`, `OutputCallbackRecord`, `CustomObjective` ([store.hpp](../../gecode/model/store.hpp)) | `*_first/*_count` spans; `CustomObjective` pools | One span or pool each. Also update `dependency_spans` in [runtime-internal.hpp](../../gecode/model/runtime-internal.hpp), callback lowering in [lower.cpp](../../gecode/model/lower.cpp), and the print helpers. |
 | `ModelDependencies`, `DependencySpans` ([runtime.hh](../../gecode/model/runtime.hh)) | one field per family | One field, returned by `WordFamily::declared`. Callers name the optional fields because their positions depend on the build. |
-| Native selector agreement ([store.hpp](../../gecode/model/store.hpp)) | `static_assert` that set and float codes equal `IntVarBranch` codes | See [Branch selector codes](#branch-selector-codes). |
+| Native selector agreement ([store.hpp](../../gecode/model/store.hpp), [print.cpp](../../gecode/model/print.cpp)) | `static_assert` that set and float codes equal `IntVarBranch` codes | See [Branch selector codes](#branch-selector-codes). |
 | `VariableSlots` ([variable-slots.hh](../../gecode/flatzinc/variable-slots.hh)), plugin arguments ([plugin.hh](../../gecode/flatzinc/plugin.hh)) | `Int, Bool, Set, Float` | Only with FlatZinc support. |
 | Test footprints ([fault.cpp](../../test/model/fault.cpp)) | `Footprint` counts per family | One count, so rollback checks cover the family. |
 
@@ -165,9 +166,9 @@ directly.
 
 Branch records store the native selector code. One classification, written
 with `IntVarBranch` codes, decides which selectors keep a decay or a
-generator, and which take a merit function. Set and float can share it because
-their codes equal the `IntVarBranch` codes, which `static_assert`s in store.hpp
-check.
+generator, which take a merit function, and how a selector is printed. Set and
+float can share it because their codes equal the `IntVarBranch` codes, which
+`static_assert`s in store.hpp and print.cpp check.
 
 `WordVarBranch` breaks that agreement. It has no `SEL_MIN_*` and `SEL_MAX_*`
 selectors, so every code from `SEL_SIZE_MIN` on is four lower than its

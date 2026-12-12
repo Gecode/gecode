@@ -37,6 +37,8 @@
 
 #include <gecode/model.hh>
 #include <gecode/model/driver.hh>
+#include <gecode/model/passes.hh>
+#include <gecode/model/print.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -280,6 +282,24 @@ namespace {
         }
     } driver_neighbourhood;
 
+    /// Debugging: print a model and the model it compiles to
+    class Print : public Test::Base {
+    public:
+        Print() : Test::Base("Model::Guide::Print") {}
+        bool
+        run() override {
+            std::ostringstream out;
+            Model model;
+            IntRefArray x = model.int_vars(2, 0, 2);
+            rel(model, x[0] == x[1]);
+            branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+            const CompiledModel compiled = model.compile();
+            print(out, model);
+            out << compiled;
+            return out.str().contains("linear") && out.str().contains("branch-int");
+        }
+    } print_model;
+
     /// Debugging: a model has the same solutions at O0 as by default
     class Direct : public Test::Base {
     public:
@@ -336,6 +356,50 @@ namespace {
             return result.status().solution == ModelSolutionStatus::Found && !out.str().empty();
         }
     } trace_variables;
+
+#if defined(GECODE_HAS_SET_VARS) && defined(GECODE_HAS_FLOAT_VARS)
+    /// Printing models: the dump around aliasing that the guide shows
+    /// (it counts only the variable families the build has)
+    class DumpPass : public Test::Base {
+    public:
+        DumpPass() : Test::Base("Model::Guide::DumpPass") {}
+        bool
+        run() override {
+            static const char expected[] = R"(
+model before pass aliasing: 2 int, 0 bool, 0 float, 0 set, 2 operations
+variables:
+  i0..i1 in 0..2
+operations:
+  #0 linear [1*i0 -1*i1] == 0
+  #1 branch-int [i0 i1] var=none val=min
+objective: none
+output: none
+relax: none
+model after pass aliasing: 1 int, 0 bool, 0 float, 0 set, 1 operations
+variables:
+  i0 in 0..2
+operations:
+  #0 branch-int [i0] var=none val=min
+objective: none
+output: none
+relax: none
+)";
+            std::ostringstream out;
+            Model model;
+            IntRefArray x = model.int_vars(2, 0, 2);
+            rel(model, x[0] == x[1]);
+            branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+            ModelCompileOptions options;
+            model_dump_pass(options, "aliasing", out);
+            CompiledModel compiled = model.compile(options);
+            if (out.str() != expected + 1) {
+                Test::olog << "dump:\n" << out.str();
+                return false;
+            }
+            return !compiled.pass_names().empty();
+        }
+    } dump_pass;
+#endif
 
 #ifdef GECODE_HAS_FLOAT_VARS
     /// Objectives: a float objective with a step finishes within the step

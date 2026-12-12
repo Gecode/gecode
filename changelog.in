@@ -142,6 +142,17 @@ Module: model
 What:   new
 Rank:   minor
 [DESCRIPTION]
+Add print() and operator<< in gecode/model/print.hh, which write a Model or
+a CompiledModel as text for people to read, and model_dump_pass() in
+gecode/model/passes.hh, which prints the model just before and after one
+compilation pass. ModelDriverOptions add the options -model-print and
+-model-dump-pass. The printed format is unstable.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
 Add solve(), solve_best() and solutions(), which search a compiled model
 without the driver and return ModelSolution values that read variables by
 handle and stay valid after the search.
