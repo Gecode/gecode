@@ -30,6 +30,7 @@
  *
  */
 
+#include <bit>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +54,34 @@ namespace Gecode::Support {
     static_assert(std::numeric_limits<uptrint_t>::digits >= sizeof(void*) * CHAR_BIT,
                   "Pointer encoding requires a pointer-wide integer");
 #endif
+
+    /// Count leading zeros in a non-zero 64-bit value
+    forceinline unsigned int
+    count_leading_zeros_64_nz(std::uint64_t value) {
+        assert(value != 0U);
+#if defined(__GNUC__) || defined(__clang__)
+        return static_cast<unsigned int>(__builtin_clzll(value));
+#else
+        return static_cast<unsigned int>(std::countl_zero(value));
+#endif
+    }
+
+    /// Count trailing zeros in a non-zero 64-bit value
+    forceinline unsigned int
+    count_trailing_zeros_64_nz(std::uint64_t value) {
+        assert(value != 0U);
+#if defined(__GNUC__) || defined(__clang__)
+        return static_cast<unsigned int>(__builtin_ctzll(value));
+#else
+        return static_cast<unsigned int>(std::countr_zero(value));
+#endif
+    }
+
+    /// Count set bits in a 64-bit value: zero gives 0, all ones gives 64
+    forceinline unsigned int
+    popcount_64(std::uint64_t value) {
+        return static_cast<unsigned int>(std::popcount(value));
+    }
 
     /// Description of integer types
     enum class IntType {
