@@ -262,9 +262,9 @@ roots, from any number of threads. The reference group is *Compilation*.
 
 The default level `O1` suits most models and the rest of the guide uses it;
 [Compiling in detail](#compiling-in-detail) describes the four levels (`O0`
-to `O3`) and enabling and disabling passes by name; and
-[Debugging](#debugging) shows how to print a compiled model and dump the
-model around one pass.
+to `O3`), enabling and disabling passes by name and the caps on the costlier
+passes; and [Debugging](#debugging) shows how to print a compiled model and
+dump the model around one pass.
 
 ## Solving without the driver
 
@@ -533,6 +533,7 @@ main(int argc, char* argv[]) {
 | `-model-optimization O0..O3` | Compilation level; `O1` by default |
 | `-model-enable-passes a,b` | Enable passes by name |
 | `-model-disable-passes a,b` | Disable passes by name |
+| `-model-distinct-clique-min-size n` | Smallest clique that `distinct-clique` replaces; 3 by default, at least 2 |
 | `-model-print` | Print the compiled model instead of searching |
 | `-model-dump-pass key` | Print the model around one pass instead of searching |
 
@@ -870,8 +871,9 @@ trace(model, x, TE_PRUNE | TE_FIX, tracer);
 ## Compiling in detail
 
 `compile()` runs a pipeline of named passes selected by a preset level. This
-section covers choosing a level other than the default `O1` and enabling or
-disabling passes by name.
+section covers choosing a level other than the default `O1`, enabling or
+disabling passes by name and bounding the work of the costlier optional
+passes.
 
 ### Levels and passes
 
@@ -884,14 +886,14 @@ four preset levels and adjusts it by pass name:
 | --- | --- | --- |
 | `Direct` | `O0` | Legalization and preparation only |
 | `Basic` | `O1` | Adds `normalization`, `aliasing` and `liveness`; the default |
-| `Advanced` | `O2` | Adds `cse` |
-| `Full` | `O3` | The same passes as `O2` |
+| `Advanced` | `O2` | Adds `implication-chain` and `cse` |
+| `Full` | `O3` | Adds `auto-table`, `distinct-clique` and `lifted-cumulative` |
 
 <!-- snippet: test/model/guide.cpp -->
 ```cpp
-ModelCompileOptions options(ModelCompileLevel::Basic);
-options.enable_passes = {"cse"};
-options.disable_passes = {"liveness"};
+ModelCompileOptions options(ModelCompileLevel::Advanced);
+options.enable_passes = {"distinct-clique"};
+options.disable_passes = {"cse"};
 for (const std::string& name : model_compile_pipeline(options))
     out << name << '\n';
 CompiledModel compiled = model.compile(options);
@@ -917,9 +919,17 @@ between variables (`aliasing`), and remove auxiliaries that nothing uses
 the model close to how it was posted, or to check whether a simplification
 changes the behavior you observe.
 
-`O2` and `O3` add `cse`, which merges exact duplicate constraints. It spends
-more compilation time and helps only when the model has duplicates, so
-compare levels on your own models before changing the default.
+`O2` and `O3` add passes that look for structure across constraints, such as
+exact duplicates (`cse`) or cliques of disequalities that one `distinct` can
+replace (`distinct-clique`). `auto-table` replaces small groups of
+constraints by one table constraint, following Dekker et al.,
+[Auto-tabling for subproblem presolving in MiniZinc](https://doi.org/10.1007/s10601-017-9270-5)
+(Constraints, 2017). `lifted-cumulative` adds cumulative constraints that
+capture how several resources interact, following Sidorov,
+[On inferring cumulative constraints](https://doi.org/10.4230/LIPIcs.CP.2026.50)
+(CP 2026). These passes spend more compilation time and help only
+when the model has that structure, so compare levels on your own models
+before changing the default.
 
 Levels can post different propagators, so propagation and node counts can
 differ between levels even though the solutions are the same.
@@ -940,6 +950,36 @@ and `disable_passes` do. To see which passes a choice selects, use
 `-model-pipeline` with `fzn-gecode`.
 [Running with the driver](#running-with-the-driver) and
 [fzn-gecode](fzn-gecode.md) list all options.
+
+### Cost of the optional passes
+
+The passes that `O2` and `O3` add have bounded cost. Below, n is the size of
+the model: its operations, their operands and its variables.
+
+| Pass | Level | Caps | Cost |
+| --- | --- | --- | --- |
+| `implication-chain` | `O2` | None | Linear in n |
+| `cse` | `O2` | None | One hash lookup per operation |
+| `auto-table` | `O3` | 256 candidates, 100,000 nodes per search | O(n log n), at most 1,048,575 discovery steps, one search per candidate |
+| `distinct-clique` | `O3` | 16 probes per edge | Sorting the E disequalities, then at most max(64, 16·E<sub>c</sub>) probes per component |
+| `lifted-cumulative` | `O3` | 250,000 cover checks, 128 proofs, 2,048 states per proof | Grouping the cumulative rows, then at most the capped checks and proofs |
+
+- The hash lookups of `cse` make it linear when keys fall into different
+  slots, and quadratic in the worst case.
+- `auto-table` searches each candidate, a component of at most 24 operations
+  over 16 variables, on its own; candidates with equal relations share one
+  search. So the pass runs at most 256 searches, and each stops once it counts
+  more than 100,000 nodes or 16,384 solutions.
+- `distinct-clique` spends one probe per edge on a component that is a clique,
+  and at most max(64, 16·E<sub>c</sub>) probes on any other component of
+  E<sub>c</sub> edges. A probe is a binary search in one variable's
+  neighbours, and the cliques that the probes find are sorted once.
+- `lifted-cumulative` groups cumulative rows of at most 64 tasks by their
+  starts. Its caps bound the cover checks, the proofs and the states per
+  proof for the whole pass.
+
+A pass that reaches a cap rewrites less, but never changes the solutions or
+the legalization. The caps are fixed.
 
 ## More about models
 

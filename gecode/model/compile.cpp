@@ -176,10 +176,15 @@ namespace Gecode {
                 apply_basic_result(handles, report,
                                    Optimizer::basic_stage(*owned, stages, &artifact.bool2int_views, &handles));
             }
+            payload_cleanup_pending = false;
         }
 
         void
         PipelineRun::finish_legalization() {
+            // Graph provenance serves only auto-table; release it before optimization.
+            if (graph_provenance)
+                for (auto& operation : owned->operations)
+                    ModelDetail::clear_graph_generated(operation);
             // Legalizers add own-origin auxiliaries that readback must accept. A
             // remapping for a dump has no entries for them, so after one the range
             // keeps its entry extent.
@@ -217,8 +222,12 @@ namespace Gecode {
 
         void
         PipelineRun::settle() {
+            // Auto-table leaves consumed family records until reconstruction. A
+            // dump must show only surviving typed records.
             if (pending_basic.first)
                 flush_basic();
+            else if (payload_cleanup_pending)
+                execute_basic({});
         }
 
         void

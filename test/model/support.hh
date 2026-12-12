@@ -531,6 +531,12 @@ namespace Test::ModelSupport {
     }
 } // namespace Test::ModelSupport
 
+/// Return the compile diagnostics recorded for \a model
+inline const Gecode::ModelDetail::CompileDiagnostics&
+diagnostics(const Gecode::CompiledModel& model) {
+    return Gecode::ModelDetail::Access::store(model)->artifact.diagnostics;
+}
+
 #endif
 
 // STATISTICS: test-model
