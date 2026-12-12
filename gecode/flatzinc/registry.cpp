@@ -2223,6 +2223,7 @@ namespace Gecode::FlatZinc {
                 registry().add("gecode_schedule_unary", &p_schedule_unary);
                 registry().add("gecode_schedule_unary_optional", &p_schedule_unary_optional);
                 registry().add("gecode_schedule_cumulative_optional", &p_cumulative_opt);
+                registry().add("gecode_schedule_cumulative_end", &RegistryDetail::post_cumulative_end);
 
                 registry().add("gecode_circuit", &p_circuit);
                 registry().add("gecode_circuit_cost_array", &p_circuit_cost_array);

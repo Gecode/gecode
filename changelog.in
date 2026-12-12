@@ -849,6 +849,16 @@ below 1. The MiniZinc solver configurations list --step and --rel-step.
 
 [ENTRY]
 Module: flatzinc
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add the gecode_schedule_cumulative_end and gecode_schedule_stock_end MiniZinc
+predicates: a signed cumulative profile with explicit end variables, optional
+tasks, and resource membership that must stay within lower and upper bounds
+at every point of a fixed horizon.
+
+[ENTRY]
+Module: flatzinc
 What:   change
 Rank:   minor
 [DESCRIPTION]

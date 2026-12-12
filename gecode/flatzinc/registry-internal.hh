@@ -42,6 +42,7 @@
 namespace Gecode::FlatZinc::RegistryDetail {
 
     void post_cumulatives(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann);
+    void post_cumulative_end(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann);
 
     void post_int_in_reif(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann);
     void post_int_in_imp(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann);
