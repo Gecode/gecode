@@ -337,6 +337,15 @@ Rank:   minor
 Report the alternative actually taken to tracers of parallel DFS and BAB after
 work stealing, instead of possibly a later one.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  331
+[DESCRIPTION]
+A search engine builder applied to a space of another type, for example
+through PBS, now throws DynamicCastFailed instead of crashing.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

@@ -790,6 +790,45 @@ namespace Test {
 
     PBSConstructionFailure pbs_construction_failure;
 
+    /// A builder rejects a space of another type, also inside a portfolio
+    class BuilderWrongSpace : public Base {
+      /// Whether a builder rejects \a root
+      static bool builder_rejects(SolveImmediate& root) {
+        std::unique_ptr<Gecode::Search::Builder>
+          b(Gecode::dfs<FailImmediate>());
+        try {
+          std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+        } catch (const Gecode::DynamicCastFailed&) {
+          return true;
+        }
+        return false;
+      }
+      /// Whether a portfolio with \a threads rejects \a root for a builder
+      static bool portfolio_rejects(SolveImmediate& root,
+                                    unsigned int threads) {
+        Gecode::Search::Options o;
+        o.threads = threads;
+        Gecode::SEBs sebs(2);
+        sebs[0] = Gecode::dfs<SolveImmediate>();
+        sebs[1] = Gecode::dfs<FailImmediate>();
+        try {
+          Gecode::PBS<SolveImmediate> engine(&root,sebs,o);
+        } catch (const Gecode::DynamicCastFailed&) {
+          return true;
+        }
+        return false;
+      }
+    public:
+      BuilderWrongSpace(void) : Base("Search::Builder::WrongSpace") {}
+      bool run(void) override {
+        SolveImmediate root(HTB_NONE,HTB_NONE,HTB_NONE);
+        return builder_rejects(root) && portfolio_rejects(root,1U) &&
+          portfolio_rejects(root,2U);
+      }
+    };
+
+    BuilderWrongSpace builder_wrong_space;
+
     /// Pause before search or after its first node, then resume enumeration
     class WorkerControlSequentialPause : public Base {
       class Pause : public Gecode::Search::Stop {
@@ -2152,19 +2191,29 @@ namespace Test {
 
     /// An RBS builder deletes its cutoff if it builds no engine
     class RBSBuilderCutoffDeleted : public Base {
-      /// Whether the cutoff of an RBS builder is deleted exactly once
-      static bool deleted_once(bool build) {
+      /// How the builder is used before it is deleted
+      enum class Use { None, Build, WrongSpace };
+      /// Whether the cutoff of an RBS builder used as \a use is deleted once
+      static bool deleted_once(Use use) {
         std::atomic<unsigned int> deleted{0U};
         {
           Gecode::Search::Options o;
           o.cutoff = new CountingCutoff(deleted);
           std::unique_ptr<Gecode::Search::Builder>
             b(Gecode::rbs<NoSolution,Gecode::DFS>(o));
-          if (build) {
+          if (use == Use::Build) {
             NoSolution root;
             std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
             if (e->next() != nullptr)
               return false;
+          } else if (use == Use::WrongSpace) {
+            SolveImmediate root(HTB_NONE,HTB_NONE,HTB_NONE);
+            try {
+              std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+              return false;
+            } catch (const Gecode::DynamicCastFailed&) {
+              // Expected: the builder keeps the cutoff
+            }
           }
         }
         return deleted == 1U;
@@ -2173,7 +2222,8 @@ namespace Test {
       RBSBuilderCutoffDeleted(void)
         : Base("Search::RBS::Builder::CutoffDeleted") {}
       bool run(void) override {
-        return deleted_once(false) && deleted_once(true);
+        return deleted_once(Use::None) && deleted_once(Use::Build) &&
+          deleted_once(Use::WrongSpace);
       }
     };
 

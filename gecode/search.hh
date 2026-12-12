@@ -1129,10 +1129,18 @@ namespace Gecode { namespace Search {
 
 namespace Gecode { namespace Search {
 
-  /// Build an engine of type \a E for a script \a T
+  /**
+   * \brief Build an engine of type \a E for a script \a T
+   *
+   * Throws DynamicCastFailed if \a s is not of type \a T.
+   */
   template<class T, class E>
   Engine* build(Space* s, const Options& opt);
-  /// Build a parametric engine of type \a E for a script \a T
+  /**
+   * \brief Build a parametric engine of type \a E for a script \a T
+   *
+   * Throws DynamicCastFailed if \a s is not of type \a T.
+   */
   template<class T, template<class> class E>
   Engine* build(Space* s, const Options& opt);
 

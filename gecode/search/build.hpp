@@ -53,7 +53,11 @@ namespace Gecode { namespace Search {
   template<class T, class E>
   forceinline Engine*
   build(Space* s, const Options& opt) {
-    E engine(dynamic_cast<T*>(s),opt);
+    // Reject a space of another type before an engine takes ownership
+    T* t = dynamic_cast<T*>(s);
+    if ((s != nullptr) && (t == nullptr))
+      throw DynamicCastFailed("Search::build");
+    E engine(t,opt);
     Base<T>* eb = &engine;
     Engine* e = eb->e;
     eb->e = nullptr;
@@ -63,7 +67,11 @@ namespace Gecode { namespace Search {
   template<class T, template<class> class E>
   forceinline Engine*
   build(Space* s, const Options& opt) {
-    E<T> engine(dynamic_cast<T*>(s),opt);
+    // Reject a space of another type before an engine takes ownership
+    T* t = dynamic_cast<T*>(s);
+    if ((s != nullptr) && (t == nullptr))
+      throw DynamicCastFailed("Search::build");
+    E<T> engine(t,opt);
     Base<T>* eb = &engine;
     Engine* e = eb->e;
     eb->e = nullptr;
