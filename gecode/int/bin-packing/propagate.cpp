@@ -36,6 +36,8 @@
 
 #include <gecode/int/bin-packing.hh>
 
+#include <utility>
+
 namespace Gecode::Int::BinPacking {
 
     /*
@@ -210,7 +212,8 @@ namespace Gecode::Int::BinPacking {
                         l[j].offset(l[j].offset() - bs[i].size());
                         t -= bs[i].size();
                     } else {
-                        bs[k++] = bs[i];
+                        // Swap, so that a failing tell leaves each item listed once
+                        std::swap(bs[k++], bs[i]);
                     }
                 }
                 n = k;
@@ -278,7 +281,8 @@ namespace Gecode::Int::BinPacking {
                     l[j].offset(l[j].offset() - bs[i].size());
                     t -= bs[i].size();
                 } else {
-                    bs[k++] = bs[i];
+                    // Swap, so that a failing tell leaves each item listed once
+                    std::swap(bs[k++], bs[i]);
                 }
             }
             n = k;

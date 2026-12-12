@@ -93,8 +93,9 @@ namespace Gecode::Int::Unary {
                 GECODE_ME_CHECK(t[i].excluded(home));
                 t[i].cancel(home, p, PL::pc);
                 t[i] = t[--n];
+                // Shrink at once, so that a failing tell leaves each task listed once
+                t.size(n);
             }
-        t.size(n);
 
         return (t.size() < 2) ? home.ES_SUBSUMED(p) : ES_OK;
     }

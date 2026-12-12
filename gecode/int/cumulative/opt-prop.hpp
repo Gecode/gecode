@@ -153,11 +153,14 @@ namespace Gecode::Int::Cumulative {
             if (i > 1) {
                 // Truncate array to only contain mandatory tasks
                 t.size(i);
+                ExecStatus es = ES_OK;
                 if (IntView::me(med) != ME_INT_DOM)
-                    GECODE_ES_CHECK(knapsack_overload(home, c.max(), t));
-                GECODE_ES_CHECK(edge_finding(home, c.max(), t));
-                // Restore to also include optional tasks
+                    es = knapsack_overload(home, c.max(), t);
+                if (es >= ES_OK)
+                    es = edge_finding(home, c.max(), t);
+                // Restore to also include optional tasks, also on failure
                 t.size(n);
+                GECODE_ES_CHECK(es);
             }
         }
 

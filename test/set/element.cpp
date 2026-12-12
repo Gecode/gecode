@@ -600,6 +600,48 @@ namespace Test::Set::Element {
 
     MatrixIntSet _emis;
 
+    /// %Test that a failed non-failing propagator cancels each subscription once
+    class Retirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::SetVarArray x;
+            Gecode::SetVar y, z;
+            TestSpace()
+                : x(*this, 3, Gecode::IntSet::empty, 0, 5), y(*this, Gecode::IntSet::empty, 0, 2),
+                  z(*this, Gecode::IntSet::empty, 0, 5) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                x.update(*this, s.x);
+                y.update(*this, s.y);
+                z.update(*this, s.z);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        Retirement() : ::Test::Base("Set::Element::Retirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            element(non_failing(s), SOT_UNION, s.x, s.y, s.z);
+            // Drop x[0], then fail on x[1], which must be selected but is not a subset of z
+            dom(s, s.y, SRT_SUP, 1);
+            dom(s, s.y, SRT_SUB, 1, 2);
+            dom(s, s.z, SRT_EQ, IntSet::empty);
+            dom(s, s.x[1], SRT_SUP, 5);
+            if (s.status() == SS_FAILED)
+                return false;
+            return (s.x[0].degree() == 0) && (s.x[1].degree() == 0) && (s.x[2].degree() == 0) && (s.y.degree() == 0);
+        }
+    };
+
+    Retirement _retirement;
+
     //@}
 
 } // namespace Test::Set::Element
