@@ -78,4 +78,16 @@ MZN
   )
   [[ "$result" == *"regular-x=3"* ]]
 
+  # An absent stock source may keep endpoints outside the horizon.
+  result=$("$prefix/bin/mzn-gecode" -a - <<'MZN'
+include "gecode_schedule_stock_end.mzn";
+var -1..1: s;
+var bool: p;
+constraint gecode_schedule_stock_end([s],[1],[1],[0],[0],[p],[true],0,0,2,0,1);
+solve satisfy;
+output ["s=", show(s), " p=", show(p), "\n"];
+MZN
+  )
+  [[ "$(sort <<<"$result" | grep '^s=' | tr '\n' ' ')" == "s=-1 p=false s=0 p=false s=0 p=true s=1 p=false " ]]
+
 fi

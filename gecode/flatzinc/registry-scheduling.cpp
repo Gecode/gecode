@@ -36,8 +36,17 @@
 
 #include <gecode/flatzinc/registry-internal.hh>
 #include <gecode/minimodel.hh>
+#include <gecode/int/cumulatives/end-aware.hpp>
 
 namespace Gecode::FlatZinc::RegistryDetail {
+
+    void
+    post_cumulative_end(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann) {
+        Int::Cumulatives::post_end_aware(s, s.to_int_var_args(ce[0]), s.to_int_var_args(ce[1]),
+                                         s.to_int_var_args(ce[2]), s.to_int_var_args(ce[3]), s.to_bool_var_args(ce[4]),
+                                         s.to_bool_var_args(ce[5]), ce[6]->get_int(), ce[7]->get_int(),
+                                         ce[8]->get_int(), ce[9]->get_int(), s.annotation_to_int_prop_level(ann));
+    }
 
     void
     post_cumulatives(FlatZincSpace& s, const ConExpr& ce, AST::Node* ann) {
