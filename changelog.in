@@ -94,6 +94,16 @@ could print values that do not parse, such as 1e+19.0, or overflow, such
 as 1.79769313486232e+308. The output uses std::to_chars, so building with
 Apple's libc++ needs a deployment target of macOS 13.3 or later.
 
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The final states of a regular constraint given as an interval with a maximum
+below its minimum are treated as empty. Such an interval previously requested
+zero bytes or a huge size and could write before the allocated block. The
+final-state buffer is also released with the heap that allocated it.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
