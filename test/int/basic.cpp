@@ -71,6 +71,39 @@ namespace Test { namespace Int {
      Gecode::IntArgs i({1,2,3,4});
      Basic b1(3);
      Basic b2(i);
+
+     /// %Test comparing cached integer views
+     class CachedViewCompare : public ::Test::Base {
+     private:
+       /// Space for the variables behind the views
+       class Fixture : public Gecode::Space {
+       public:
+         Fixture(void) {}
+         Fixture(Fixture& fixture) : Gecode::Space(fixture) {}
+         virtual Gecode::Space* copy(void) {
+           return new Fixture(*this);
+         }
+       };
+     public:
+       /// Create and register test
+       CachedViewCompare(void)
+         : ::Test::Base("Int::Basic::View::Compare::Cached") {}
+       /// Perform test
+       virtual bool run(void) {
+         using namespace Gecode;
+         using namespace Gecode::Int;
+         Fixture home;
+         IntView x(IntVar(home,0,3));
+         IntView y(IntVar(home,0,3));
+         CachedView<IntView> cx(x);
+         return (cx == CachedView<IntView>(x)) &&
+           !(cx != CachedView<IntView>(x)) &&
+           !(cx == CachedView<IntView>(y)) &&
+           (cx != CachedView<IntView>(y));
+       }
+     };
+
+     CachedViewCompare cached_view_compare;
      //@}
 
    }

@@ -231,6 +231,15 @@ was ignored unless a tie-breaking selection was also in effect. Models that
 pass a selection to assign now assign variables in that order, so their
 search order changes.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix operator== of Int::CachedView. It used a member that the view does not
+have, so comparing two cached integer views did not compile. It now compares
+the base views, like Set::CachedView.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
