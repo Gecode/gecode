@@ -91,6 +91,15 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+An RBS or PBS engine that ends before searching, because its root fails or
+hub() finishes at the start, accepts a bound through Engine::constrain()
+instead of throwing NoBest.
+
+[ENTRY]
 Module: other
 What:   change
 Rank:   major
