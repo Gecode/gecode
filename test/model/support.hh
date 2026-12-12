@@ -39,6 +39,8 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/passes.hh>
+#include <gecode/model/print.hh>
 #include <gecode/model/passes-internal.hpp>
 #include <gecode/model/model-internal.hpp>
 #include <gecode/model/runtime-internal.hpp>
@@ -72,11 +74,6 @@ namespace Test::ModelSupport {
     struct Inspector {
         static const CompiledStore&
         store(const CompiledModel& model) {
-            return *Access::store(model);
-        }
-        /// Return the records of \a model, as the first pass receives them
-        static const Store&
-        model_store(const Gecode::Model& model) {
             return *Access::store(model);
         }
         // Model has no public edit counter; tests read the identity and
@@ -433,6 +430,29 @@ namespace Test::ModelSupport {
         for (const auto& linear : int_linears(model.compile(options)))
             levels.push_back(linear.ipl);
         return levels;
+    }
+
+    /**
+     * Return the lines of section \a heading of print(\a model), without
+     * their indentation. The print format is for reading, not a stable
+     * interface; use this only where no typed view shows the property.
+     */
+    inline std::vector<std::string>
+    printed_section(const Gecode::CompiledModel& model, std::string_view heading) {
+        std::ostringstream text;
+        Gecode::print(text, model);
+        std::istringstream in(text.str());
+        std::vector<std::string> section;
+        bool inside = false;
+        for (std::string line; std::getline(in, line);) {
+            if (!line.starts_with("  ")) {
+                inside = line.size() == heading.size() + 1 && line.starts_with(heading) && line.back() == ':';
+                continue;
+            }
+            if (inside)
+                section.push_back(line.substr(2));
+        }
+        return section;
     }
 
     // Helpers shared by several Model test files

@@ -181,8 +181,8 @@ namespace Gecode {
         void
         PipelineRun::finish_legalization() {
             // Legalizers add own-origin auxiliaries that readback must accept. A
-            // pass-local remapping has no entries for them, so after one the
-            // range keeps its entry extent.
+            // remapping for a dump has no entries for them, so after one the range
+            // keeps its entry extent.
             if (!handles.local)
                 capture_own_origin();
         }
@@ -213,6 +213,20 @@ namespace Gecode {
             if (!span.stages.normalization)
                 validate_normalized(*owned, span.first);
             execute_basic(span.stages);
+        }
+
+        void
+        PipelineRun::settle() {
+            if (pending_basic.first)
+                flush_basic();
+        }
+
+        void
+        PipelineRun::write_dump(const ModelDetail::DumpPoint& point, ModelDetail::DumpPhase phase) {
+            // Settling splits a pending Basic span at the dump point. Printing
+            // makes no edits.
+            settle();
+            ModelDetail::print_pass_dump(*point.out, *owned, artifact.bool2int_views, phase, *point.key);
         }
 
         namespace {
@@ -274,12 +288,13 @@ namespace Gecode {
                 ModelDetail::ArtifactState artifact;
                 PipelineRun run(owned, *handles, report, artifact, options, pipeline.mask);
                 run.capture_own_origin();
+                const ModelDetail::DumpPoint& dump = pipeline.dump;
                 for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot) {
                     const auto pass = static_cast<BuiltinPass>(slot);
                     if (slot == stage_end(PassStage::Legalization))
                         run.finish_legalization();
                     if (pipeline.mask & builtin_pass_bit(slot))
-                        run.run_builtin(pass);
+                        run.run_step(dump, slot, [&]() { run.run_builtin(pass); });
                 }
                 run.flush_basic();
                 ModelDetail::align_pass_retention(*owned);

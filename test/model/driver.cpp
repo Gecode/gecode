@@ -188,6 +188,76 @@ namespace Test::Model { namespace {
         }
     } driver_adapter;
 
+    /// The inspection flags compile, write the requested text and skip search.
+    class DriverPrint : public Test::Base {
+        static Gecode::Model
+        model() {
+            Gecode::Model m;
+            const auto x = m.int_vars(2, 0, 2);
+            rel(m, x[0] == x[1]);
+            branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+            output_text(m, "solution=");
+            output(m, x[0]);
+            return m;
+        }
+        /// The entry point that runs the model.
+        enum class Runner { RunModel, ModelScript };
+        /// Run \a model with the flags \a flags and return the output written.
+        static std::string
+        inspect(std::vector<std::string> flags, const DriverFiles& files, Runner runner = Runner::RunModel) {
+            ModelOptions options("ModelDriverPrint");
+            std::vector<char*> arguments;
+            char program[] = "model-driver";
+            arguments.push_back(program);
+            for (std::string& flag : flags)
+                arguments.push_back(flag.data());
+            int count = static_cast<int>(arguments.size());
+            options.parse(count, arguments.data());
+            options.out_file(files.out.c_str());
+            if (runner == Runner::RunModel)
+                run_model(options, model());
+            else
+                ModelScript::run<ModelScript, DFS>(options, model());
+            return read_file(files.out);
+        }
+
+    public:
+        DriverPrint() : Test::Base("Model::Runtime::Driver::Print") {}
+        bool
+        run() override {
+            const DriverFiles files("print");
+            const std::string printed = inspect({"-model-print", "-model-optimization", "O0"}, files);
+            const std::string dumped = inspect({"-model-dump-pass", "aliasing"}, files);
+            const std::string both = inspect({"-model-print", "-model-dump-pass", "aliasing"}, files);
+            const std::string custom = inspect({"-model-print"}, files, Runner::ModelScript);
+            if (!printed.starts_with("compiled model O0") || printed.contains("solution=0") ||
+                !dumped.starts_with("model before pass aliasing") || !dumped.contains("model after pass aliasing") ||
+                dumped.contains("compiled model") || dumped.contains("solution=0") ||
+                !both.contains("model after pass aliasing") ||
+                both.find("compiled model") < both.find("model after pass aliasing") ||
+                !custom.starts_with("compiled model O1") || custom.contains("solution=0")) {
+                olog << ind(2) << "printed:\n" << printed << "dumped:\n" << dumped;
+                olog << "both:\n" << both << "custom:\n" << custom;
+                return false;
+            }
+            // parse() exits on invalid options, so check the call it makes.
+            ModelOptions invalid("ModelDriverPrint");
+            char program[] = "model-driver";
+            char flag[] = "-model-dump-pass";
+            char key[] = "cse";
+            char* arguments[] = {program, flag, key};
+            int count = 3;
+            invalid.Gecode::Options::parse(count, arguments);
+            try {
+                (void)invalid.model_compile_options();
+                return false;
+            } catch (const ModelInvalidArgument&) {
+                // Expected
+            }
+            return invalid.model_inspection() && !invalid.model_print();
+        }
+    } driver_print;
+
     class DriverRestartRelax : public Test::Base {
     public:
         DriverRestartRelax() : Test::Base("Model::Runtime::Driver::RestartRelax") {}

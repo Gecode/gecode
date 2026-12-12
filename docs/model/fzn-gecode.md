@@ -37,6 +37,9 @@ $ fzn-gecode -model-optimization O2 -model-pipeline model.fzn
 %%%mzn-model-pipeline: O2 graph-legalization ... normalization aliasing liveness cse lowering-preparation ...
 ```
 
+The C++ driver options `-model-print` and `-model-dump-pass` are not
+available, because FlatZinc output follows its own protocol.
+
 ## Errors
 
 An unknown level, an unknown pass name or a mandatory pass in

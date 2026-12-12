@@ -334,6 +334,12 @@ namespace Test::Model { namespace {
                 !rejects<ModelInvalidArgument>(model, [&] { (void)compiled.output_text(1); }) ||
                 !rejects<ModelOutOfRange>(model, [&] { (void)compiled.output_text(segments.size()); }))
                 return false;
+            const auto output_lines = ModelSupport::printed_section(compiled, "output");
+            if (!check(
+                    std::ranges::any_of(
+                        output_lines, [](const std::string& line) { return line.starts_with("callback \"suffix\""); }),
+                    "the output section names the suffix callback"))
+                return false;
             DFS<ModelSpace> search(compiled.root().get());
             std::unique_ptr<ModelSpace> solution(search.next());
             if (!solution)

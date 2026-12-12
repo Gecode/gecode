@@ -32,11 +32,14 @@
 #define GECODE_MODEL_DRIVER_HH
 
 #include <gecode/model.hh>
+#include <gecode/model/passes.hh>
+#include <gecode/model/print.hh>
 #include <gecode/driver.hh>
 
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -49,12 +52,18 @@ namespace Gecode {
     /// \addtogroup TaskModelModelDriver
     /// @{
 
-    /// Driver options with model compilation settings.
+    /**
+     * Driver options with model compilation settings. \c -model-print and
+     * \c -model-dump-pass make run_model() inspect the model instead of
+     * searching it.
+     */
     template <class Base>
     class ModelDriverOptions : public Base {
         Driver::StringOption _model_optimization;
         Driver::StringValueOption _model_enable_passes;
         Driver::StringValueOption _model_disable_passes;
+        Driver::BoolOption _model_print;
+        Driver::StringValueOption _model_dump_pass;
 
         static std::vector<std::string>
         pass_names(const char* value) {
@@ -83,7 +92,10 @@ namespace Gecode {
               _model_optimization("model-optimization", "model compilation optimization level",
                                   static_cast<int>(ModelCompileLevel::Basic)),
               _model_enable_passes("model-enable-passes", "comma-separated built-in model passes to enable"),
-              _model_disable_passes("model-disable-passes", "comma-separated built-in model passes to disable") {
+              _model_disable_passes("model-disable-passes", "comma-separated built-in model passes to disable"),
+              _model_print("model-print", "print the compiled model instead of searching", false),
+              _model_dump_pass("model-dump-pass", "print the model before and after this compile pass "
+                                                  "instead of searching") {
             _model_optimization.add(static_cast<int>(ModelCompileLevel::Direct), "O0", "direct lowering");
             _model_optimization.add(static_cast<int>(ModelCompileLevel::Basic), "O1", "conservative optimization");
             _model_optimization.add(static_cast<int>(ModelCompileLevel::Advanced), "O2", "advanced optimization");
@@ -91,6 +103,8 @@ namespace Gecode {
             this->add(_model_optimization);
             this->add(_model_enable_passes);
             this->add(_model_disable_passes);
+            this->add(_model_print);
+            this->add(_model_dump_pass);
         }
         /// Return the optimization level of \c -model-optimization
         ModelCompileLevel
@@ -101,6 +115,21 @@ namespace Gecode {
         void
         model_compile_level(ModelCompileLevel level) {
             _model_optimization.value(static_cast<int>(level));
+        }
+        /// Whether \c -model-print asks to print the compiled model.
+        bool
+        model_print() const noexcept {
+            return _model_print.value();
+        }
+        /// The pass that \c -model-dump-pass names, or null without the option.
+        const char*
+        model_dump_key() const noexcept {
+            return _model_dump_pass.value();
+        }
+        /// Whether the options ask for model inspection instead of search.
+        bool
+        model_inspection() const noexcept {
+            return model_print() || model_dump_key() != nullptr;
         }
         /**
          * \brief Parse the options in \a argv
@@ -120,8 +149,10 @@ namespace Gecode {
             check_model_compile_options();
         }
         /**
-         * Return the compile options that these options select.
-         * \exception ModelInvalidArgument if the pass selection is invalid.
+         * Return the compile options that these options select, without a
+         * dump; inspect_model() adds the dump that \c -model-dump-pass names.
+         * \exception ModelInvalidArgument if the pass selection or the dump
+         * pass is invalid.
          */
         ModelCompileOptions
         model_compile_options() const {
@@ -129,8 +160,11 @@ namespace Gecode {
             options.level = model_compile_level();
             options.enable_passes = pass_names(_model_enable_passes.value());
             options.disable_passes = pass_names(_model_disable_passes.value());
-            // Resolving the pipeline checks the options.
-            (void)model_compile_pipeline(options);
+            // Resolving the pipeline checks the options and writes nothing.
+            ModelCompileOptions checked = options;
+            if (model_dump_key() != nullptr)
+                Gecode::model_dump_pass(checked, model_dump_key(), std::cout);
+            (void)model_compile_pipeline(checked);
             return options;
         }
 
@@ -411,10 +445,35 @@ namespace Gecode {
          */
         template <class Script, template <class> class Engine, class Opt, class... Args>
         static void run(const Opt& options, const CompiledModel& model, const Args&... args);
-        /// Compile \a model with model-aware \a options and run it as above.
+        /**
+         * Compile \a model with model-aware \a options and run it as above, or
+         * only inspect it (see inspect_model()).
+         */
         template <class Script, template <class> class Engine, class Opt, class... Args>
         static void run(const Opt& options, Model model, const Args&... args);
     };
+
+    /**
+     * Compile \a model with \a options and write what the inspection options
+     * ask for to the solution output stream of \a options, without search.
+     *
+     * With \c -model-dump-pass, compilation writes the model before and after
+     * the named pass (see model_dump_pass()); with \c -model-print, the
+     * compiled model follows (see print()). The text is for people, and its
+     * format is unstable.
+     */
+    template <class Base>
+    inline void
+    inspect_model(const ModelDriverOptions<Base>& options, Model model) {
+        std::ofstream file;
+        std::ostream& out = ModelDriverDetail::Base::select_ostream(options.out_file(), file);
+        ModelCompileOptions compile_options = options.model_compile_options();
+        if (options.model_dump_key() != nullptr)
+            model_dump_pass(compile_options, options.model_dump_key(), out);
+        const CompiledModel compiled = std::move(model).compile(compile_options);
+        if (options.model_print())
+            Gecode::print(out, compiled);
+    }
 
     template <class Script, template <class> class Engine, class Opt, class... Args>
     void
@@ -432,6 +491,10 @@ namespace Gecode {
     void
     ModelScript::run(const Opt& options, Model model, const Args&... args) {
         static_assert(std::is_base_of_v<ModelScript, Script>, "Script must derive from ModelScript");
+        if (options.model_inspection()) {
+            inspect_model(options, std::move(model));
+            return;
+        }
         run<Script, Engine>(options, std::move(model).compile(options.model_compile_options()), args...);
     }
 
@@ -452,12 +515,17 @@ namespace Gecode {
 
     /**
      * Compile a model at the optimization selected by model-aware options and
-     * run it.
+     * run it, or only inspect it (see inspect_model()) when
+     * ModelDriverOptions::model_inspection() holds.
      */
     template <class Base>
     inline void
     run_model(const ModelDriverOptions<Base>& options, Model model,
               ModelSolutionRestart solution_restart = ModelSolutionRestart::Restart) {
+        if (options.model_inspection()) {
+            inspect_model(options, std::move(model));
+            return;
+        }
         run_model(static_cast<const Options&>(options), std::move(model).compile(options.model_compile_options()),
                   solution_restart);
     }
