@@ -123,6 +123,14 @@ tail was computed with the wrong sign, so shrinking destroyed objects past the
 block and handed memory outside it to the space. Space::realloc for pointers
 also used the size of the pointed-to type, which lost pointers on growing.
 
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Define the GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX CMake
+options as numbers in config.hpp. A quoted value broke compilation.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

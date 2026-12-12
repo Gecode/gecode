@@ -819,7 +819,9 @@ foreach(i RANGE ${length})
       set(line "/* #${space}undef ${var} */\n")
     else()
       if("${${var}}" STREQUAL "/**/" OR "${var}" STREQUAL "GECODE_VERSION_NUMBER" OR
-         "${var}" STREQUAL "forceinline" OR var MATCHES "SIZEOF_.*")
+         "${var}" STREQUAL "forceinline" OR var MATCHES "SIZEOF_.*" OR
+         "${var}" STREQUAL "GECODE_FREELIST_SIZE_MAX32" OR
+         "${var}" STREQUAL "GECODE_FREELIST_SIZE_MAX64")
         set(value ${${var}})
       elseif(NOT (var MATCHES ^HAVE OR ${var} EQUAL 0 OR ${var} EQUAL 1))
         set(value \"${${var}}\")
