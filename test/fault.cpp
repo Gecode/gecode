@@ -36,6 +36,8 @@
 
 #include "test/test.hh"
 
+#include <memory>
+
 namespace Test { namespace Fault {
 
   using namespace Gecode;
@@ -830,6 +832,75 @@ namespace Test { namespace Fault {
   }
 #endif
 
+  /// Minimize x, trying the largest value first
+  class MinimizeSpace : public IntMinimizeSpace {
+  public:
+    IntVar x;
+    MinimizeSpace(void) : x(*this,0,3) {
+      branch(*this,x,INT_VAL_MAX());
+    }
+    MinimizeSpace(MinimizeSpace& s) : IntMinimizeSpace(s) {
+      x.update(*this,s.x);
+    }
+    virtual Space* copy(void) {
+      return new MinimizeSpace(*this);
+    }
+    virtual IntVar cost(void) const {
+      return x;
+    }
+  };
+
+  /// Engine keeping an incumbent
+  enum class Incumbent { BAB, RBS };
+
+  /// Return a sequential builder for an engine of kind \a kind
+  Search::Builder* incumbent_builder(Incumbent kind) {
+    Search::Options o;
+    o.threads = 1;
+    if (kind == Incumbent::BAB)
+      return bab<MinimizeSpace>(o);
+    o.cutoff = Search::Cutoff::constant(1000);
+    return rbs<MinimizeSpace,BAB>(o);
+  }
+
+  /// A failed clone of a new incumbent keeps the old one
+  bool constrain_heap_failures_keep_incumbent(Incumbent kind) {
+    FaultScope scope;
+    bool saw_failure = false;
+    for (unsigned long long budget = 0; budget < 64; budget++) {
+      MinimizeSpace root;
+      std::unique_ptr<Search::Builder> b(incumbent_builder(kind));
+      std::unique_ptr<Search::Engine> e((*b)(&root));
+      std::unique_ptr<MinimizeSpace>
+        first(static_cast<MinimizeSpace*>(e->next()));
+      if ((first == nullptr) || (first->x.val() != 3))
+        return false;
+      MinimizeSpace better;
+      rel(better,better.x,IRT_EQ,1);
+      if (better.status() != SS_SOLVED)
+        return false;
+      Support::FailPoint::fail_after(Phase::Heap,budget);
+      try {
+        e->constrain(better);
+        Support::FailPoint::reset();
+        std::unique_ptr<MinimizeSpace>
+          s(static_cast<MinimizeSpace*>(e->next()));
+        return saw_failure && (s != nullptr) && (s->x.val() == 0);
+      } catch (const MemoryExhausted&) {
+        Support::FailPoint::reset();
+        saw_failure = true;
+        std::unique_ptr<MinimizeSpace>
+          s(static_cast<MinimizeSpace*>(e->next()));
+        if ((s == nullptr) || (s->x.val() >= 3))
+          return false;
+      } catch (...) {
+        Support::FailPoint::reset();
+        return false;
+      }
+    }
+    return false;
+  }
+
   bool dispose_notice_initial_failure_does_not_dispose_actor(void) {
     FaultScope scope;
     NoticeDisposeActor::disposed = 0;
@@ -1114,6 +1185,26 @@ namespace Test { namespace Fault {
     }
   };
 
+  class BABConstrainHeapFailures : public Base {
+  public:
+    BABConstrainHeapFailures(void)
+      : Base("Fault::Search::BABConstrainHeapFailures") {}
+    virtual bool run(void) {
+      return constrain_heap_failures_keep_incumbent(Incumbent::BAB);
+    }
+  };
+
+  class RBSConstrainHeapFailures : public Base {
+  public:
+    RBSConstrainHeapFailures(void)
+      : Base("Fault::Search::RBSConstrainHeapFailures") {}
+    virtual bool run(void) {
+      return constrain_heap_failures_keep_incumbent(Incumbent::RBS);
+    }
+  };
+
+  BABConstrainHeapFailures bab_constrain_heap_failures;
+  RBSConstrainHeapFailures rbs_constrain_heap_failures;
   BranchActionHeapFailures branch_action_heap_failures;
   BranchChbHeapFailures branch_chb_heap_failures;
   CloneDisposalArray clone_disposal_array;

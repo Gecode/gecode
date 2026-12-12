@@ -169,10 +169,11 @@ namespace Gecode { namespace Search { namespace Seq {
       best->constrain(b);
       if (best->status(*this) != SS_FAILED)
         return;
-      else
-        delete best;
     }
-    best = b.clone();
+    // Clone first, so that best stays valid if cloning throws
+    Space* c = b.clone();
+    delete best;
+    best = c;
     if (cur != nullptr)
       cur->constrain(b);
     mark = path.entries();

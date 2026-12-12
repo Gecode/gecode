@@ -38,6 +38,8 @@
 
 #include <gecode/search/seq/rbs.hh>
 
+#include <memory>
+
 namespace Gecode { namespace Search { namespace Seq {
 
   bool
@@ -109,11 +111,14 @@ namespace Gecode { namespace Search { namespace Seq {
     while (true) {
       Space* n = e->next();
       if (n != nullptr) {
-        // The engine found a solution
+        // The engine found a solution; clone first, so that last stays
+        // valid if cloning throws
+        std::unique_ptr<Space> s(n);
+        Space* c = n->clone();
         restart = true;
         delete last;
-        last = n->clone();
-        return n;
+        last = c;
+        return s.release();
       } else if ( (!complete && !e->stopped()) ||
                   (e->stopped() && stop->enginestopped()) ) {
         // The engine must perform a true restart
@@ -170,13 +175,13 @@ namespace Gecode { namespace Search { namespace Seq {
       return;
     if (last != nullptr) {
       last->constrain(b);
-      if (last->status() == SS_FAILED) {
-        delete last;
-      } else {
+      if (last->status() != SS_FAILED)
         return;
-      }
     }
-    last = b.clone();
+    // Clone first, so that last stays valid if cloning throws
+    Space* c = b.clone();
+    delete last;
+    last = c;
     master->constrain(b);
     e->constrain(b);
   }

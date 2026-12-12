@@ -119,9 +119,11 @@ namespace Gecode { namespace Search { namespace Par {
   template<class Tracer>
   forceinline void
   BAB<Tracer>::Worker::better(Space* b) {
+    // Clone first, so that best stays valid and m unlocked if cloning throws
+    Space* c = b->clone();
     m.acquire();
     delete best;
-    best = b->clone();
+    best = c;
     mark = path.entries();
     if (cur != nullptr)
       cur->constrain(*best);
@@ -137,13 +139,12 @@ namespace Gecode { namespace Search { namespace Par {
         delete s;
         m_search.release();
         return;
-      } else {
-        delete best;
-        best = s->clone();
       }
-    } else {
-      best = s->clone();
     }
+    // Clone first, so that best stays valid if cloning throws
+    Space* c = s->clone();
+    delete best;
+    best = c;
     // Announce better solutions
     for (unsigned int i=0U; i<workers(); i++)
       worker(i)->better(best);
@@ -202,20 +203,19 @@ namespace Gecode { namespace Search { namespace Par {
   template<class Tracer>
   void
   BAB<Tracer>::constrain(const Space& b) {
-    m_search.acquire();
+    Support::Lock lock(m_search);
     if (best != nullptr) {
       best->constrain(b);
-      if (best->status() != SS_FAILED) {
-        m_search.release();
+      if (best->status() != SS_FAILED)
         return;
-      }
-      delete best;
     }
-    best = b.clone();
+    // Clone first, so that best stays valid if cloning throws
+    Space* c = b.clone();
+    delete best;
+    best = c;
     // Announce better solutions
     for (unsigned int i=0U; i<workers(); i++)
       worker(i)->better(best);
-    m_search.release();
   }
 
   /*
