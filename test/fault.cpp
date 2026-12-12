@@ -850,6 +850,51 @@ namespace Test { namespace Fault {
     }
   };
 
+  /// Cutoff counting its deletions
+  class CountingCutoff : public Search::CutoffConstant {
+  public:
+    unsigned int& deleted;
+    CountingCutoff(unsigned int& d)
+      : Search::CutoffConstant(1000), deleted(d) {}
+    virtual ~CountingCutoff(void) {
+      deleted++;
+    }
+  };
+
+  /// An RBS builder deletes its cutoff once, also when building fails
+  bool rbs_build_heap_failures_delete_cutoff(void) {
+    FaultScope scope;
+    bool saw_failure = false;
+    for (unsigned long long budget = 0; budget < 64; budget++) {
+      unsigned int deleted = 0U;
+      bool built = false;
+      {
+        Search::Options o;
+        o.threads = 1;
+        o.cutoff = new CountingCutoff(deleted);
+        std::unique_ptr<Search::Builder> b(rbs<MinimizeSpace,DFS>(o));
+        MinimizeSpace root;
+        Support::FailPoint::fail_after(Phase::Heap,budget);
+        try {
+          std::unique_ptr<Search::Engine> e((*b)(&root));
+          Support::FailPoint::reset();
+          built = true;
+        } catch (const MemoryExhausted&) {
+          Support::FailPoint::reset();
+          saw_failure = true;
+        } catch (...) {
+          Support::FailPoint::reset();
+          return false;
+        }
+      }
+      if (deleted != 1U)
+        return false;
+      if (built)
+        return saw_failure;
+    }
+    return false;
+  }
+
   /// Engine keeping an incumbent
   enum class Incumbent { BAB, RBS };
 
@@ -1203,7 +1248,17 @@ namespace Test { namespace Fault {
     }
   };
 
+  class RBSBuildHeapFailures : public Base {
+  public:
+    RBSBuildHeapFailures(void)
+      : Base("Fault::Search::RBSBuildHeapFailures") {}
+    virtual bool run(void) {
+      return rbs_build_heap_failures_delete_cutoff();
+    }
+  };
+
   BABConstrainHeapFailures bab_constrain_heap_failures;
+  RBSBuildHeapFailures rbs_build_heap_failures;
   RBSConstrainHeapFailures rbs_constrain_heap_failures;
   BranchActionHeapFailures branch_action_heap_failures;
   BranchChbHeapFailures branch_chb_heap_failures;

@@ -2008,6 +2008,35 @@ namespace Test {
 
     PBSRestartCutoffDeleted pbs_restart_cutoff_deleted;
 
+    /// An RBS builder deletes its cutoff if it builds no engine
+    class RBSBuilderCutoffDeleted : public Base {
+      /// Whether the cutoff of an RBS builder is deleted exactly once
+      static bool deleted_once(bool build) {
+        std::atomic<unsigned int> deleted{0U};
+        {
+          Gecode::Search::Options o;
+          o.cutoff = new CountingCutoff(deleted);
+          std::unique_ptr<Gecode::Search::Builder>
+            b(Gecode::rbs<NoSolution,Gecode::DFS>(o));
+          if (build) {
+            NoSolution root;
+            std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+            if (e->next() != nullptr)
+              return false;
+          }
+        }
+        return deleted == 1U;
+      }
+    public:
+      RBSBuilderCutoffDeleted(void)
+        : Base("Search::RBS::Builder::CutoffDeleted") {}
+      bool run(void) override {
+        return deleted_once(false) && deleted_once(true);
+      }
+    };
+
+    RBSBuilderCutoffDeleted rbs_builder_cutoff_deleted;
+
     /// Iterator for branching types
     class BranchTypes {
     private:

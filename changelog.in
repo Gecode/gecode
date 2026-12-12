@@ -280,6 +280,15 @@ Sequential BAB, parallel BAB, and sequential RBS no longer delete their
 incumbent twice when cloning a new solution fails, and parallel BAB no longer
 leaves its mutexes locked in that case.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  331
+[DESCRIPTION]
+Deleting a restart-based search engine builder no longer leaks its cutoff when
+it built no engine, including when building the engine failed.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
