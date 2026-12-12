@@ -52,6 +52,8 @@ namespace Gecode::Search::Seq {
         Dead(const Options& o, const Statistics& stat0, EndReason r);
         /// Return next solution (nullptr, if none exists or search has been stopped)
         Space* next() override;
+        /// Accept the bound \a b, as no solution remains to be restricted
+        void constrain(const Space& b) override;
         /// Return statistics
         Statistics statistics() const override;
         /// Return why the last call to next() returned no solution
@@ -72,6 +74,12 @@ namespace Gecode::Search::Seq {
     Dead<Tracer>::next() {
         end = reason;
         return nullptr;
+    }
+
+    template <class Tracer>
+    void
+    Dead<Tracer>::constrain(const Space& b) {
+        (void)b;
     }
 
     template <class Tracer>
