@@ -306,6 +306,18 @@ Issue:  310
 The DFS and BAB engines no longer leak a clone when an allocation fails while
 they record a choice.
 
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Advance the generator that a cutoff generator from Cutoff::repeat()
+repeats. This changes the restart schedule of restart-based search with
+such a cutoff to the documented one.
+[MORE]
+It read the current value of that generator without advancing it, so after
+the first value it repeated the same value forever.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
