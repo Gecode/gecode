@@ -21,6 +21,7 @@ options that control the Model compilation.
 | `-model-optimization O0..O3` | Compilation level; `O1` by default |
 | `-model-enable-passes a,b` | Enable built-in passes by name |
 | `-model-disable-passes a,b` | Disable built-in passes by name |
+| `-model-distinct-clique-min-size n` | Smallest clique that `distinct-clique` replaces; 3 by default, at least 2 |
 | `-model-pipeline` | Print the selected passes before the solutions |
 
 Options can also be written with two dashes, as in `--model-pipeline`. The
@@ -42,9 +43,9 @@ available, because FlatZinc output follows its own protocol.
 
 ## Errors
 
-An unknown level, an unknown pass name or a mandatory pass in
-`-model-disable-passes` makes `fzn-gecode` print a message and exit with
-status 1 before it searches:
+An unknown level, an unknown pass name, a mandatory pass in
+`-model-disable-passes`, or a clique size below 2 makes `fzn-gecode` print a
+message and exit with status 1 before it searches:
 
 ```text
 $ fzn-gecode -model-enable-passes nosuch model.fzn

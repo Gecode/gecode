@@ -1192,6 +1192,18 @@ namespace Gecode::ModelDetail {
     void legalize_static_symmetry(Store&);
     void legalize_sort_by(Store&);
 
+    forceinline bool
+    is_graph_generated(const Operation& operation) noexcept {
+        return (operation.flags & OperationFlag::graph_generated) != 0;
+    }
+    forceinline void
+    mark_graph_generated(Operation& operation) noexcept {
+        operation.flags |= OperationFlag::graph_generated;
+    }
+    forceinline void
+    clear_graph_generated(Operation& operation) noexcept {
+        operation.flags &= static_cast<unsigned char>(~OperationFlag::graph_generated);
+    }
     struct ModelLegalizer {
         static void graphs(std::unique_ptr<Store>&);
     };
@@ -1212,15 +1224,38 @@ namespace Gecode::ModelDetail {
         ModelCompileReport report;
     };
 
+    /// Settings of the auto-table pass.
+    struct AutoTableSettings {
+        /// Most search nodes of one candidate enumeration.
+        unsigned long long nodes = 100000;
+    };
+    /// Settings of the distinct-clique pass (see passes.hh).
+    struct DistinctCliqueSettings {
+        /// Minimum clique arity that the pass replaces.
+        std::uint32_t min_size = 3;
+    };
+    /// Settings of the lifted-cumulative pass.
+    struct LiftedCumulativeSettings {
+        /// Lifting proofs of one group.
+        std::uint32_t proofs = 128;
+        /// States one lifting proof admits.
+        std::uint32_t proof_states = 2048;
+    };
+
     /// Optimization passes, each named by its registry key and implemented
     /// in its own source under gecode/model/optimize/.
     struct ModelOptimizer {
+        static void auto_table(std::unique_ptr<Store>&, CompileDiagnostics&, const AutoTableSettings&,
+                               const HandleMap* = nullptr);
+        static void implication_chain(Store&, const HandleMap* = nullptr);
         /// Fused normalization, \a aliasing, \a liveness and \a cse. The
         /// Bool2Int \a views, when given, follow the remapped variables.
         static void basic(Store&, HandleMap&, ModelCompileReport&, Pool<Bool2IntView>* views, bool aliasing,
                           bool liveness, bool cse);
         static BasicStageResult basic_stage(Store&, BasicStageOptions, Pool<Bool2IntView>* views,
                                             const HandleMap* previous = nullptr);
+        static void distinct_clique(Store&, CompileDiagnostics&, const DistinctCliqueSettings&);
+        static void lifted_cumulative(Store&, CompileDiagnostics&, const LiftedCumulativeSettings&);
         /// Return the tuple sets, DFAs and constant arrays that lowering
         /// posts for \a s, or null when \a s has none.
         static ValuePtr<LoweringPayloads> lowering_preparation(const Store& s);

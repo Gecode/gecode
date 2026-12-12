@@ -55,6 +55,7 @@
 namespace Test::Model { namespace {
 
     using namespace Gecode;
+    using ModelSupport::check;
     using ModelSupport::Inspector;
 
     /// Return the contents of the file at \a path
@@ -91,6 +92,18 @@ namespace Test::Model { namespace {
         }
     };
 
+    /// Pairwise disequalities over \a n variables, with a branching
+    Gecode::Model
+    disequality_clique(int n) {
+        Gecode::Model model;
+        const auto x = model.int_vars(n, 0, n);
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++)
+                rel(model, x[i] != x[j]);
+        branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+        return model;
+    }
+
     class DriverAdapter : public Test::Base {
         static Gecode::Model
         satisfaction_model(const ModelOptions&) {
@@ -126,14 +139,39 @@ namespace Test::Model { namespace {
             char enabled[] = "cse,liveness,cse";
             char disable_option[] = "-model-disable-passes";
             char disabled[] = "aliasing";
-            char* arguments[] = {program, option, level, enable_option, enabled, disable_option, disabled};
-            int argument_count = 7;
+            char threshold_option[] = "-model-distinct-clique-min-size";
+            char threshold[] = "5";
+            char* arguments[] = {program,  option,           level,    enable_option, enabled, disable_option,
+                                 disabled, threshold_option, threshold};
+            int argument_count = 9;
             satisfaction.parse(argument_count, arguments);
             const ModelCompileOptions driver_compile_options = satisfaction.model_compile_options();
             if (argument_count != 1 || satisfaction.model_compile_level() != ModelCompileLevel::Direct ||
                 driver_compile_options.enable_passes != std::vector<std::string>({"cse", "liveness", "cse"}) ||
                 driver_compile_options.disable_passes != std::vector<std::string>({"aliasing"}))
                 return false;
+            // The parsed minimum size shows as which cliques the pass merges:
+            // 4 variables stay apart, 5 merge, where the default of 3 merges both.
+            ModelCompileOptions with_cliques = driver_compile_options;
+            with_cliques.enable_passes.emplace_back("distinct-clique");
+            const ModelCompileReport four = disequality_clique(4).compile(with_cliques).report();
+            const ModelCompileReport five = disequality_clique(5).compile(with_cliques).report();
+            if (!check(four.lowered_operations == four.input_operations &&
+                           five.lowered_operations < five.input_operations,
+                       "the parsed distinct-clique minimum size is 5"))
+                return false;
+            // parse() exits on invalid options, so check the call it makes.
+            ModelOptions negative("ModelDriverNegativeClique");
+            char negative_threshold[] = "-1";
+            char* negative_arguments[] = {program, threshold_option, negative_threshold};
+            int negative_count = 3;
+            negative.Gecode::Options::parse(negative_count, negative_arguments);
+            try {
+                (void)negative.model_compile_options();
+                return check(false, "a negative distinct-clique minimum size is rejected");
+            } catch (const ModelInvalidArgument&) {
+                // Expected
+            }
             files.attach(satisfaction);
             Gecode::Model satisfaction_instance = satisfaction_model(satisfaction);
             run_model(satisfaction, std::move(satisfaction_instance));

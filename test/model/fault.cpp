@@ -1328,6 +1328,14 @@ namespace Test::ModelFault {
         return artifact.root()->status() != SS_FAILED;
     }
 
+    /// Direct compilation with only the optional pass \a pass added.
+    static ModelCompileOptions
+    with_pass(const char* pass) {
+        ModelCompileOptions options(ModelCompileLevel::Direct);
+        options.enable_passes = {pass};
+        return options;
+    }
+
     /// The printed form of \a model.
     static std::string
     printed(const Gecode::Model& model) {
@@ -1601,8 +1609,54 @@ namespace Test::ModelFault {
          ModelCompileLevel::Direct},
     };
 
-    /// The fused Basic rebuild.
+    /// Optional passes and the fused Basic rebuild.
     const Compilation pass_compilations[] = {
+        {"AutoTable",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.int_vars(2, 0, 1);
+             const auto z = m.int_aux(0, 2);
+             linear(m, IntArgs({1, 1, -1}), std::vector<Gecode::Model::IntExpr>{x[0], x[1], z}, IRT_EQ, 0);
+             rel(m, z == 1);
+             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+             return [](CompiledModel& artifact) {
+                 return diagnostics(artifact).auto_tables == 1 && ModelSupport::solution_count(artifact) == 2;
+             };
+         },
+         with_pass("auto-table")},
+        {"DistinctClique",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.int_vars(4, 0, 3);
+             for (std::size_t i = 0; i < x.size(); i++)
+                 for (std::size_t j = i + 1; j < x.size(); j++)
+                     rel(m, x[i] != x[j]);
+             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+             return [](CompiledModel& artifact) {
+                 return diagnostics(artifact).distinct_cliques == 1 &&
+                        diagnostics(artifact).replaced_disequalities == 6 &&
+                        ModelSupport::solution_count(artifact) == 24;
+             };
+         },
+         with_pass("distinct-clique")},
+        {"LiftedCumulative",
+         [](Gecode::Model& m) -> Check {
+             const auto s = m.int_vars(4, 0, 4);
+             std::vector<IntRef> d;
+             d.reserve(4);
+             for (int i = 0; i < 4; i++)
+                 d.push_back(m.int_var(2, 2));
+             const int demands[3][4] = {{3, 1, 2, 4}, {1, 3, 2, 4}, {2, 2, 1, 4}};
+             for (const auto& row : demands) {
+                 std::vector<IntRef> u;
+                 for (int demand : row)
+                     u.push_back(m.int_var(demand, demand));
+                 cumulative(m, m.int_var(5, 5), {s[0], s[1], s[2], s[3]}, d, u, IPL_DOM);
+             }
+             branch(m, s, INT_VAR_NONE(), INT_VAL_MIN());
+             return [](CompiledModel& artifact) {
+                 return diagnostics(artifact).lifted_cumulative_constraints > 0 && solvable(artifact);
+             };
+         },
+         with_pass("lifted-cumulative")},
         // Aliasing, liveness and CSE fuse into one Basic rebuild at O2.
         // Aliasing skips variables that a linear also uses.
         {"FusedBasic",

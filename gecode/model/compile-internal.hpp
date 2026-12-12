@@ -59,6 +59,7 @@ namespace Gecode::ModelDetail {
         PassExpressionLegalization,
         PassReificationLegalization,
         PassBooleanLegalization,
+        PassImplicationChain,
         PassBool2IntToChannel,
         PassIntegerArithmeticLegalization,
         PassSetGlobalLegalization,
@@ -66,11 +67,14 @@ namespace Gecode::ModelDetail {
         PassCountMatchesLegalization,
         PassNetworkFlowLegalization,
         PassRegularToDfa,
+        PassAutoTable,
         PassCompactCumulativeLegalization,
         PassNormalization,
         PassAliasing,
         PassLiveness,
         PassCse,
+        PassDistinctClique,
+        PassLiftedCumulative,
         PassLoweringPreparation,
         BuiltinPassCount
     };
@@ -81,6 +85,8 @@ namespace Gecode::ModelDetail {
         Legalization,
         /// Normalization, aliasing, liveness and CSE; adjacent ones run fused.
         Basic,
+        /// Rewrites legalized records without changing that vocabulary.
+        Optimization,
         /// Prepares the optimized store for lowering.
         Preparation
     };
@@ -110,6 +116,10 @@ namespace Gecode::ModelDetail {
         const ModelCompileOptions& options;
         /// Pass mask of the selected built-ins.
         const std::uint64_t selected;
+        /// Whether graph legalization marked the operations it generated.
+        bool graph_provenance = false;
+        /// Whether auto-table left consumed records for a Basic cleanup.
+        bool payload_cleanup_pending = false;
         /// Whether lowering-preparation has run, even when it built no payloads.
         bool payloads_prepared = false;
         /// Whether handles.origins ends with the store's own origin range.

@@ -41,8 +41,9 @@
 
 /*
  * One description per operation family names the fields of its record in a
- * fixed order and the role of each field. CSE keys, liveness and operand
- * remapping are visitors over these descriptions.
+ * fixed order and the role of each field. CSE keys, liveness, implication
+ * incidences, auto-table incidences and signatures, and operand remapping
+ * are visitors over these descriptions.
  *
  * A description calls these describer methods:
  *  - scalar(value) for an integer, enumeration, flag or float constant;
@@ -88,7 +89,7 @@ namespace Gecode::ModelDetail {
         static constexpr OperandScope scope = scope0;
         /// Whether CSE may merge records whose descriptions are equal.
         static constexpr bool keyed = keyed0;
-        /// Whether the record can be replayed to tabulate its solutions.
+        /// Whether auto-table may absorb the record into a table.
         static constexpr bool replayable = replayable0;
     };
     using ReplayableFamily = FamilyTraits<OperandScope::Constraint, true, true>;

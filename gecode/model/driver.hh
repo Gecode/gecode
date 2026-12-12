@@ -36,6 +36,7 @@
 #include <gecode/model/print.hh>
 #include <gecode/driver.hh>
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
@@ -62,6 +63,7 @@ namespace Gecode {
         Driver::StringOption _model_optimization;
         Driver::StringValueOption _model_enable_passes;
         Driver::StringValueOption _model_disable_passes;
+        Driver::IntOption _model_distinct_clique_min_size;
         Driver::BoolOption _model_print;
         Driver::StringValueOption _model_dump_pass;
 
@@ -93,6 +95,8 @@ namespace Gecode {
                                   static_cast<int>(ModelCompileLevel::Basic)),
               _model_enable_passes("model-enable-passes", "comma-separated built-in model passes to enable"),
               _model_disable_passes("model-disable-passes", "comma-separated built-in model passes to disable"),
+              _model_distinct_clique_min_size("model-distinct-clique-min-size",
+                                              "minimum clique size for the distinct-clique pass", 3),
               _model_print("model-print", "print the compiled model instead of searching", false),
               _model_dump_pass("model-dump-pass", "print the model before and after this compile pass "
                                                   "instead of searching") {
@@ -103,6 +107,7 @@ namespace Gecode {
             this->add(_model_optimization);
             this->add(_model_enable_passes);
             this->add(_model_disable_passes);
+            this->add(_model_distinct_clique_min_size);
             this->add(_model_print);
             this->add(_model_dump_pass);
         }
@@ -151,8 +156,8 @@ namespace Gecode {
         /**
          * Return the compile options that these options select, without a
          * dump; inspect_model() adds the dump that \c -model-dump-pass names.
-         * \exception ModelInvalidArgument if the pass selection or the dump
-         * pass is invalid.
+         * \exception ModelInvalidArgument if the pass selection, the clique
+         * size or the dump pass is invalid.
          */
         ModelCompileOptions
         model_compile_options() const {
@@ -160,6 +165,9 @@ namespace Gecode {
             options.level = model_compile_level();
             options.enable_passes = pass_names(_model_enable_passes.value());
             options.disable_passes = pass_names(_model_disable_passes.value());
+            // Negative sizes become 0, which model_set_distinct_clique_min_size() rejects.
+            model_set_distinct_clique_min_size(
+                options, static_cast<unsigned int>(std::max(_model_distinct_clique_min_size.value(), 0)));
             // Resolving the pipeline checks the options and writes nothing.
             ModelCompileOptions checked = options;
             if (model_dump_key() != nullptr)

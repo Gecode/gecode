@@ -153,6 +153,16 @@ Module: model
 What:   new
 Rank:   minor
 [DESCRIPTION]
+Add the optional Model compilation passes implication-chain at O2 (Advanced)
+and auto-table, distinct-clique and lifted-cumulative at O3 (Full). Each pass
+can also be enabled by name at any level. ModelDriverOptions and fzn-gecode
+add the option -model-distinct-clique-min-size (default 3, at least 2).
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
 Add solve(), solve_best() and solutions(), which search a compiled model
 without the driver and return ModelSolution values that read variables by
 handle and stay valid after the search.

@@ -436,6 +436,7 @@ namespace Gecode::ModelDetail {
          * Post branch record \a index of the integer or Boolean family of
          * \a Var. The branch recorders write a scalar integer assignment with
          * no variable selector and every other branching with at least one.
+         * Auto-table may remove the variable of a scalar assignment.
          */
         template <class Var>
         void
@@ -471,8 +472,9 @@ namespace Gecode::ModelDetail {
                 const Assign values = decode_value_selector<Assign>(
                     static_cast<Assign::Select>(value_code(record.value_selection)), value_state, states, functions);
                 if (integer && record.variable_count == 0) {
-                    assert(count == 1);
-                    assign(home, variables[0], values, functions.print);
+                    assert(count <= 1);
+                    if (count == 1)
+                        assign(home, variables[0], values, functions.print);
                 } else {
                     assign(home, variables, selectors, values, functions.filter, functions.print);
                 }

@@ -270,7 +270,11 @@ set(GECODE_MODEL_SOURCES
   gecode/model/lower-int.cpp
   gecode/model/lower-scheduling.cpp
   gecode/model/model.cpp
+  gecode/model/optimize/auto-table.cpp
   gecode/model/optimize/basic.cpp
+  gecode/model/optimize/distinct-clique.cpp
+  gecode/model/optimize/implication-chain.cpp
+  gecode/model/optimize/lifted-cumulative.cpp
   gecode/model/optimize/lowering-preparation.cpp
   gecode/model/output.cpp
   gecode/model/payload-cache.cpp
@@ -565,6 +569,7 @@ set(GECODE_TEST_SOURCES
   test/model/compile.cpp
   test/model/compile-expression.cpp
   test/model/compile-legalize.cpp
+  test/model/compile-optional.cpp
   test/model/compile-random.cpp
   test/model/distance.cpp
   test/model/driver.cpp
