@@ -5465,6 +5465,60 @@ namespace Test::Search {
 
     RBSBuilderCutoffDeleted rbs_builder_cutoff_deleted;
 
+    /// Space with solutions whose hub finishes before the first search
+    class FinishingHub : public Gecode::IntMinimizeSpace {
+    public:
+        Gecode::IntVar x;
+        FinishingHub() : x(*this, 0, 2) {
+            Gecode::branch(*this, x, Gecode::INT_VAL_MIN());
+        }
+        FinishingHub(FinishingHub& s) : Gecode::IntMinimizeSpace(s) {
+            x.update(*this, s.x);
+        }
+        Gecode::Space*
+        copy() override {
+            return new FinishingHub(*this);
+        }
+        Gecode::IntVar
+        cost() const override {
+            return x;
+        }
+        void
+        hub(Gecode::HubContext& hc) override {
+            hc.decision(Gecode::MetaDecision::Finish);
+        }
+    };
+
+    /// A best engine that finished at the start accepts a bound
+    class FinishedBestEngine : public Base {
+        /// Whether the engine built by \a b accepts a bound and ends incomplete
+        static bool
+        test(Gecode::Search::Builder* b) {
+            std::unique_ptr<Gecode::Search::Builder> owner(b);
+            FinishingHub root;
+            std::unique_ptr<Gecode::Search::Engine> e((*b)(&root));
+            FinishingHub bound;
+            Gecode::rel(bound, bound.x, Gecode::IRT_EQ, 1);
+            if (bound.status() != Gecode::SS_SOLVED)
+                return false;
+            e->constrain(bound);
+            return (e->next() == nullptr) && (e->end_reason() == EndReason::Incomplete);
+        }
+
+    public:
+        FinishedBestEngine() : Base("Search::Meta::FinishedBestEngine") {}
+        bool
+        run() override {
+            Gecode::Search::Options r;
+            r.cutoff = Gecode::Search::Cutoff::constant(1);
+            Gecode::Search::Options p;
+            p.assets = 2;
+            return test(Gecode::rbs<FinishingHub, Gecode::BAB>(r)) && test(Gecode::pbs<FinishingHub, Gecode::BAB>(p));
+        }
+    };
+
+    FinishedBestEngine finished_best_engine;
+
     /// Iterator for branching types
     class BranchTypes {
     private:
