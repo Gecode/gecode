@@ -113,6 +113,16 @@ Fix missed solutions of div for float variables. When the dividend and the
 quotient could both be zero, the propagator removed every negative divisor,
 although 0/x=0 holds for every nonzero x.
 
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix shrinking with Space::realloc and Region::realloc. The size of the removed
+tail was computed with the wrong sign, so shrinking destroyed objects past the
+block and handed memory outside it to the space. Space::realloc for pointers
+also used the size of the pointed-to type, which lost pointers on growing.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
