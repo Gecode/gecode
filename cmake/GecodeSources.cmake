@@ -42,6 +42,7 @@ set(GECODE_SEARCH_SOURCES
   gecode/search/options.cpp
   gecode/search/par/pbs.cpp
   gecode/search/pbs.cpp
+  gecode/search/portfolio.cpp
   gecode/search/rbs.cpp
   gecode/search/seq/dead.cpp
   gecode/search/seq/pbs.cpp
@@ -470,6 +471,7 @@ set(GECODE_TEST_SOURCES
   test/region.cpp
   test/random.cpp
   test/search.cpp
+  test/search-portfolio.cpp
   test/set.cpp
   test/set/channel.cpp
   test/set/construct.cpp

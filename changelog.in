@@ -410,6 +410,17 @@ docs/gecode-7-migration.md.
 
 [ENTRY]
 Module: search
+What:   new
+Rank:   major
+[DESCRIPTION]
+Add a cooperative portfolio search engine, Search::Portfolio, in the opt-in
+header gecode/search/portfolio.hh (requires thread support). It runs search
+engines or custom assets concurrently over a shared worker budget, moves
+workers from finished assets to the remaining ones, and shares improving
+solutions across assets in optimization.
+
+[ENTRY]
+Module: search
 What:   change
 Rank:   major
 [DESCRIPTION]
