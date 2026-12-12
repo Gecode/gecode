@@ -61,6 +61,62 @@ namespace Test::ModelFault {
         }
     };
 
+    /**
+     * Replace the first linear of \a context by an auxiliary equal to its
+     * variable and fixed to 1, and set \a entered once the builder runs.
+     */
+    static void
+    replace_first_linear(ModelPassContext& context, bool* entered = nullptr) {
+        const auto row = ModelSupport::int_linears(context)[0];
+        const auto value = context.int_expr(row.terms[0].variable());
+        context.replace(row.operation, [=](Gecode::Model& builder) {
+            if (entered != nullptr)
+                *entered = true;
+            const auto auxiliary = builder.int_aux(0, 2);
+            rel(builder, Gecode::Model::IntExpr(auxiliary) == value);
+            rel(builder, value == 1);
+        });
+    }
+
+    /// Whether a rewrite pass may catch a failure inside its replacement
+    /// builder and the compilation still succeeds.
+    class RewritePassRollback : public Test::Base {
+    public:
+        RewritePassRollback() : Test::Base("Fault::Model::RewritePassRollback") {}
+        bool
+        run() override {
+            Scope scope;
+            Gecode::Model model;
+            const auto x = model.int_var(0, 2);
+            rel(model, 2 * x == 2);
+            bool entered = false;
+            unsigned int caught_after_entry = 0;
+            ModelCompileOptions options;
+            model_add_pass(options, "fault/replacement", ModelPassPlacement::before("aliasing"),
+                           [&](ModelPassContext& context) {
+                               try {
+                                   replace_first_linear(context, &entered);
+                               } catch (const MemoryExhausted&) {
+                                   if (entered)
+                                       ++caught_after_entry;
+                               }
+                           });
+            for (unsigned long long point = 0; point < 64; ++point) {
+                entered = false;
+                Support::FailPoint::fail_after(Phase::ModelConstruction, point);
+                try {
+                    const auto artifact = model.compile(options);
+                    Support::FailPoint::reset();
+                    auto root = artifact.root();
+                    return caught_after_entry != 0 && root->status() != SS_FAILED && root->var(x).val() == 1;
+                } catch (const MemoryExhausted&) {
+                    Support::FailPoint::reset();
+                }
+            }
+            return false;
+        }
+    } rewrite_pass_rollback;
+
     /// The observable size of a model under construction.
     struct Footprint {
         std::uint64_t revision;
@@ -1352,6 +1408,15 @@ namespace Test::ModelFault {
         return out.str();
     }
 
+    /// Basic compilation with replace_first_linear before aliasing.
+    static ModelCompileOptions
+    replacement_pass() {
+        ModelCompileOptions options;
+        model_add_pass(options, "fault/replacement", ModelPassPlacement::before("aliasing"),
+                       [](ModelPassContext& context) { replace_first_linear(context); });
+        return options;
+    }
+
     /// Basic compilation that dumps the model around the aliasing pass.
     static ModelCompileOptions
     aliasing_dump() {
@@ -1689,6 +1754,16 @@ namespace Test::ModelFault {
              return solvable;
          },
          aliasing_dump()},
+        {"ReplacementPass",
+         [](Gecode::Model& m) -> Check {
+             const IntRef x = m.int_var(0, 2);
+             rel(m, 2 * x == 2);
+             return [x](CompiledModel& artifact) {
+                 const auto root = artifact.root();
+                 return root->status() != SS_FAILED && root->var(x).val() == 1;
+             };
+         },
+         replacement_pass()},
     };
 
 #ifdef GECODE_HAS_FLOAT_VARS

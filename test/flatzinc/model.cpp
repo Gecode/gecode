@@ -32,6 +32,7 @@
 
 #include <gecode/flatzinc.hh>
 #include <gecode/model/driver.hh>
+#include <gecode/model/records/set.hh>
 
 // The branch-plugin tests prepare plugins through the FlatZinc internals.
 #define GECODE_TEST_MODEL_SUPPORT_FLATZINC
@@ -266,7 +267,7 @@ namespace Test::FlatZinc { namespace {
 
     RunResult
     run_route(const char* source, Gecode::ModelCompileLevel level, const std::vector<std::string>& solve_options = {},
-              bool repeat = false, bool inspect_groups = false) {
+              bool repeat = false, bool inspect_groups = false, const Gecode::ModelRewritePass& first_pass = nullptr) {
         using namespace Gecode;
         Gecode::FlatZinc::FlatZincOptions options("Gecode/FlatZinc");
         std::vector<std::string> arguments{"fzn-gecode", "-s"};
@@ -278,6 +279,8 @@ namespace Test::FlatZinc { namespace {
         // Seed like fzn-gecode, so restart randomness follows -r.
         Rnd random = options.rnd();
         auto compile_options = options.model_compile_options();
+        if (first_pass)
+            model_add_pass(compile_options, "test/first", ModelPassPlacement::before("graph-legalization"), first_pass);
         Gecode::FlatZinc::Printer printer;
         std::ostringstream errors;
         std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> root =
@@ -935,18 +938,23 @@ namespace Test::FlatZinc { namespace {
         return log.solutions.size() == solutions && log.status == (solutions == 0 ? unsatisfiable : "==========\n");
     }
 
-    /// Whether every compilation level runs \a source to the sorted
-    /// solution summary \a expected
+    /// Whether every compilation level, with and without a no-op pass, runs
+    /// \a source to the sorted solution summary \a expected
     bool
     check_graph_routes(const char* source, const std::string& expected) {
-        for (unsigned int level = 0; level < 4; level++) {
-            const RunResult modeled = run_route(source, static_cast<Gecode::ModelCompileLevel>(level), {"-a"});
-            const std::string summary = sorted_solution_summary(modeled.output);
-            if (!modeled.errors.empty() || summary != expected) {
-                olog << "O" << level << " of " << source << " gave\n" << modeled.errors << summary;
-                return false;
+        // A no-op pass keeps graph auxiliaries readable after legalization.
+        for (unsigned int level = 0; level < 4; level++)
+            for (bool with_no_op_pass : {false, true}) {
+                const RunResult modeled =
+                    run_route(source, static_cast<Gecode::ModelCompileLevel>(level), {"-a"}, false, false,
+                              with_no_op_pass ? Gecode::ModelRewritePass([](Gecode::ModelPassContext&) {})
+                                              : Gecode::ModelRewritePass());
+                const std::string summary = sorted_solution_summary(modeled.output);
+                if (!modeled.errors.empty() || summary != expected) {
+                    olog << "O" << level << " of " << source << " gave\n" << modeled.errors << summary;
+                    return false;
+                }
             }
-        }
         return true;
     }
 
@@ -1118,6 +1126,73 @@ namespace Test::FlatZinc { namespace {
                 -3);
         }
     } model_graph_path_steiner;
+
+    /// The integer and Boolean variables that the route records for
+    /// \a source, before any legalization, and the set variables of its
+    /// Direct compilation.
+    struct RecordedVariables {
+        std::size_t ints, bools, sets;
+        bool
+        operator==(const RecordedVariables& other) const {
+            return ints == other.ints && bools == other.bools && sets == other.sets;
+        }
+    };
+    RecordedVariables
+    recorded_variables(const std::string& source) {
+        RecordedVariables recorded{0, 0, 0};
+        const RunResult result = run_route(source.c_str(), Gecode::ModelCompileLevel::Direct, {}, false, false,
+                                           [&](Gecode::ModelPassContext& context) {
+                                               recorded.ints = context.int_domains().size();
+                                               recorded.bools = context.bool_domains().size();
+                                           });
+        recorded.sets = result.compiled_set_vars;
+        return recorded;
+    }
+
+    class ModelRouteRecordsWithoutHelpers : public Base {
+    public:
+        ModelRouteRecordsWithoutHelpers() : Base("FlatZinc::Model::RouteRecordsWithoutHelpers") {}
+        bool
+        run() override {
+            // Each declaration block with its constraint records exactly the
+            // variables of the block alone: the legalization passes, not the
+            // route, introduce the helpers.
+            const std::pair<const char*, const char*> fixtures[] = {
+                {"array[1..2]of var 0..2:s;array[1..2]of var 0..2:d;", "constraint gecode_schedule_unary(s,d);"},
+                {"array[1..2]of var 0..2:s;array[1..2]of var 0..2:d;array[1..2]of var bool:q;",
+                 "constraint gecode_schedule_unary_optional(s,d,q);"},
+                {"array[1..3]of var bool:n;array[1..3]of var bool:e;",
+                 "constraint gecode_dconnected([1,2,3],[2,3,1],n,e);"},
+                {"var 1..3:r;array[1..3]of var bool:n;array[1..3]of var bool:e;",
+                 "constraint gecode_reachable([1,2,3],[2,3,1],r,n,e);"},
+                {"var 1..3:r;array[1..3]of var bool:n;array[1..3]of var bool:e;",
+                 "constraint gecode_dtree(3,3,[1,2,3],[2,3,1],r,n,e);"},
+                {"var 1..3:r;var -9..9:c;array[1..2]of var bool:e;",
+                 "constraint gecode_dwst(3,2,[1,2],[2,3],[1,2],r,e,c);"},
+                {"var 1..3:s;var 1..3:z;array[1..3]of var bool:n;array[1..2]of var bool:e;",
+                 "constraint gecode_dpath(3,2,[1,2],[2,3],s,z,n,e);"},
+                {"var 1..3:s;var 1..3:z;var -9..9:c;array[1..3]of var bool:n;array[1..2]of var bool:e;",
+                 "constraint gecode_bounded_path(3,2,[1,2],[2,3],[1,2],s,z,n,e,c);"},
+                {"var 1..3:r;var -9..9:c;array[1..3]of var bool:n;array[1..2]of var bool:e;",
+                 "constraint gecode_dsteiner(3,2,[1,2],[2,3],[1,2],r,n,e,c);"},
+#ifdef GECODE_HAS_SET_VARS
+                {"var set of 1..2:s;var set of 1..3:z;", "constraint gecode_array_set_element_union(s,[{1},{2,3}],z);"},
+                {"var set of 1..2:s;var set of 1..3:z;array[1..2]of var set of 1..3:x;",
+                 "constraint gecode_array_set_element_intersect(s,x,z);"},
+#endif
+            };
+            for (const auto& fixture : fixtures) {
+                const std::string declarations = fixture.first;
+                const std::string solve = "solve satisfy;";
+                if (!(recorded_variables(std::string(declarations).append(fixture.second).append(solve)) ==
+                      recorded_variables(declarations + solve))) {
+                    olog << "route-created helper in: " << fixture.second << '\n';
+                    return false;
+                }
+            }
+            return true;
+        }
+    } model_route_records_without_helpers;
 
     class ModelCircuit : public Base {
     public:
@@ -4643,14 +4718,15 @@ namespace Test::FlatZinc { namespace {
     /// positions count from \a offset.
     bool
     records_roots(const std::string& source, int offset) {
-        const Gecode::CompiledModel compiled = compile_model_route(source.c_str());
-        const auto& store = Test::ModelSupport::Inspector::store(compiled);
-        const auto channels =
-            Test::ModelSupport::operation_records(store, Gecode::ModelDetail::OperationKind::SetChannel);
-        if (channels.size() != 1U)
-            return false;
-        const auto& record = store.sets->channel_records[channels[0]];
-        return record.kind == Gecode::ModelSetChannelKind::Roots && record.first_offset == offset;
+        bool recorded = false;
+        (void)run_route(source.c_str(), Gecode::ModelCompileLevel::Direct, {}, false, false,
+                        [&](Gecode::ModelPassContext& context) {
+                            const auto channels = Gecode::ModelSetChannel::records(context);
+                            recorded = channels.size() == 1U &&
+                                       (*channels.begin()).record.kind() == Gecode::ModelSetChannelKind::Roots &&
+                                       (*channels.begin()).record.first_offset() == offset;
+                        });
+        return recorded;
     }
 
     class ModelRoots : public Base {

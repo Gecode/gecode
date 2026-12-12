@@ -2815,6 +2815,11 @@ namespace Gecode::ModelDetail {
         }
     };
 
+    /// Lazy compile-extension metadata; ordinary compilations own none.
+    struct PassMetadata {
+        Pool<std::string> names;
+    };
+
     /**
      * What compilation derives beside the records: diagnostics for
      * inspection and the lowering inputs that are not records. The compile
@@ -2826,6 +2831,8 @@ namespace Gecode::ModelDetail {
         Pool<Bool2IntView> bool2int_views;
         /// Absent unless the records hold a table, automaton or constant array.
         ValuePtr<LoweringPayloads> payloads;
+        /// Absent unless the compilation registers or replaces passes.
+        ValuePtr<PassMetadata> pass_metadata;
     };
 
     /**

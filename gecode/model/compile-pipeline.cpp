@@ -41,8 +41,11 @@ namespace Gecode {
         namespace {
 
             void
-            append_graph_auxiliaries(ModelDetail::Store& s, std::size_t int_first, std::size_t bool_first) {
+            append_graph_auxiliaries(ModelDetail::Store& s) {
                 if (!s.custom)
+                    return;
+                const ModelDetail::CustomRecord witnesses = s.custom->graph_witnesses;
+                if (witnesses.int_count == 0 && witnesses.bool_count == 0)
                     return;
                 const bool has_graph_auxiliaries = std::any_of(
                     s.custom->callbacks.begin(), s.custom->callbacks.end(),
@@ -69,10 +72,10 @@ namespace Gecode {
                     ModelDetail::Pool<std::uint32_t> booleans(custom.bool_dependencies.begin() + record.bool_first,
                                                               custom.bool_dependencies.begin() + record.bool_first +
                                                                   record.bool_count);
-                    for (std::size_t j = int_first; j < s.int_domains.size(); j++)
-                        integers.push_back(static_cast<std::uint32_t>(j));
-                    for (std::size_t j = bool_first; j < s.bool_domains.size(); j++)
-                        booleans.push_back(static_cast<std::uint32_t>(j));
+                    for (std::uint32_t j = 0; j < witnesses.int_count; j++)
+                        integers.push_back(custom.int_dependencies[witnesses.int_first + j]);
+                    for (std::uint32_t j = 0; j < witnesses.bool_count; j++)
+                        booleans.push_back(custom.bool_dependencies[witnesses.bool_first + j]);
                     if (integers.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
                         booleans.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
                         integers.size() > std::numeric_limits<std::uint32_t>::max() - custom.int_dependencies.size() ||
@@ -90,6 +93,44 @@ namespace Gecode {
                     record.bool_count = static_cast<std::uint32_t>(booleans.size());
                     custom.callbacks[i] = std::move(expanded);
                 }
+            }
+
+            /**
+             * Give the \a count witnesses of \a family at \a first in
+             * \a dependencies authored entries after those of \a map, and
+             * number them by these entries.
+             */
+            void
+            number_witnesses(ModelDetail::HandleMap::LocalMap& map, std::size_t family,
+                             ModelDetail::Pool<std::uint32_t>& dependencies, std::uint32_t first, std::uint32_t count) {
+                if (count > std::numeric_limits<std::uint32_t>::max() - map.counts[family])
+                    throw ModelLimitExceeded("Model::compile: graph completion is too wide");
+                const std::size_t end = map.first(family) + map.counts[family];
+                ModelDetail::Pool<std::uint32_t> indexes(map.indexes.begin(), map.indexes.begin() + end);
+                for (std::uint32_t j = 0; j < count; j++) {
+                    indexes.push_back(dependencies[first + j]);
+                    dependencies[first + j] = map.counts[family] + j;
+                }
+                indexes.append(map.indexes.begin() + end, map.indexes.end());
+                map.indexes = std::move(indexes);
+                map.counts[family] += count;
+            }
+
+            /// Number the graph witnesses of \a s, which use current indexes,
+            /// as custom dependencies after the callback remapping \a map.
+            void
+            number_graph_witnesses(ModelDetail::Store& s, ModelDetail::HandleMap::LocalMap& map) {
+                if (!s.custom)
+                    return;
+                // Graph legalization owns the custom state once it records witnesses.
+                ModelDetail::CustomStore& custom = *s.custom;
+                const ModelDetail::CustomRecord& witnesses = custom.graph_witnesses;
+                if (witnesses.int_count == 0 && witnesses.bool_count == 0)
+                    return;
+                number_witnesses(map, ModelDetail::family_index<ModelDetail::IntFamily>(), custom.int_dependencies,
+                                 witnesses.int_first, witnesses.int_count);
+                number_witnesses(map, ModelDetail::family_index<ModelDetail::BoolFamily>(), custom.bool_dependencies,
+                                 witnesses.bool_first, witnesses.bool_count);
             }
 
             // Need predicates: whether operation op of s still needs a legalization
@@ -264,10 +305,10 @@ namespace Gecode {
 
             void
             run_graph_legalization(PipelineRun& run) {
-                const Store& s = *run.owned;
-                const auto integers = s.int_domains.size(), booleans = s.bool_domains.size();
                 ModelDetail::ModelLegalizer::graphs(run.owned);
-                append_graph_auxiliaries(*run.owned, integers, booleans);
+                if (run.handles.local)
+                    number_graph_witnesses(*run.owned, *run.handles.local);
+                append_graph_auxiliaries(*run.owned);
                 run.graph_provenance = true;
             }
 
@@ -409,6 +450,14 @@ namespace Gecode {
             return end;
         }
 
+        std::size_t
+        owning_slot(const Store& s, const Operation& op) {
+            for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot)
+                if (builtin_passes[slot].needs && builtin_passes[slot].needs(s, op))
+                    return slot;
+            return BuiltinPassCount;
+        }
+
         namespace {
 
             std::uint64_t
@@ -478,10 +527,62 @@ namespace Gecode {
             /// order, that runs the pass \a key, writing to \a out.
             DumpPoint
             find_dump_point(const PassPipeline& pipeline, const std::string& key, std::ostream& out) {
-                for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot)
-                    if ((pipeline.mask & builtin_pass_bit(slot)) && key == builtin_passes[slot].name)
-                        return {slot, &key, &out};
+                DumpPoint point;
+                point.key = &key;
+                point.out = &out;
+                for (std::size_t slot = 0; slot < pipeline.entries.size(); ++slot) {
+                    const PipelineSlot& step = pipeline.entries[slot];
+                    point.slot = slot;
+                    for (const PassBinding* binding : step.before)
+                        if (binding->key == key) {
+                            point.binding = binding;
+                            return point;
+                        }
+                    if (step.replacement && step.replacement->key == key) {
+                        point.binding = step.replacement;
+                        return point;
+                    }
+                    if (step.enabled && key == builtin_passes[slot].name)
+                        return point;
+                    for (const PassBinding* binding : step.after)
+                        if (binding->key == key) {
+                            point.binding = binding;
+                            return point;
+                        }
+                }
                 throw ModelInvalidArgument("Model::compile: dump pass '" + key + "' is not in the pipeline");
+            }
+
+            /// The built-in pass bits and the local passes that one pass list
+            /// of the options names.
+            struct PassSelection {
+                std::uint64_t builtins = 0;
+                /// Names of local passes, pointing into the options.
+                Pool<const std::string*> locals;
+            };
+
+            /// Return the selection of \a names, which may name the built-in
+            /// passes and the local passes of \a options.
+            PassSelection
+            select_passes(const ModelCompileOptions& options, std::span<const std::string> names) {
+                PassSelection selection;
+                for (const std::string& name : names)
+                    if (builtin_pass_slot(name) != builtin_pass_count())
+                        selection.builtins |= pass_bit(name);
+                    else if (find_binding(options, name))
+                        selection.locals.push_back(&name);
+                    else
+                        throw ModelInvalidArgument("Model::compile: unknown pass '" + name + "'");
+                return selection;
+            }
+
+            /// Return whether \a selection names the local pass \a key.
+            bool
+            selects_local(const PassSelection& selection, const std::string& key) {
+                for (const std::string* name : selection.locals)
+                    if (*name == key)
+                        return true;
+                return false;
             }
 
             /// Place the dump that \a options request, if any, in \a pipeline.
@@ -495,11 +596,19 @@ namespace Gecode {
         } // namespace
 
         Pool<std::string>
-        enabled_pass_names(std::uint64_t mask) {
+        enabled_pass_names(const ModelDetail::PassPipeline& pipeline) {
             Pool<std::string> names;
-            for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot)
-                if (mask & builtin_pass_bit(slot))
+            for (std::size_t slot = 0; slot < pipeline.entries.size(); ++slot) {
+                const auto& step = pipeline.entries[slot];
+                for (const auto* binding : step.before)
+                    names.push_back(binding->key);
+                if (step.replacement)
+                    names.push_back(step.replacement->key);
+                else if (step.enabled)
                     names.emplace_back(builtin_passes[slot].name);
+                for (const auto* binding : step.after)
+                    names.push_back(binding->key);
+            }
             return names;
         }
 
@@ -519,23 +628,58 @@ namespace Gecode {
 
     ModelDetail::PassPipeline
     ModelDetail::resolve_pass_pipeline(const ModelCompileOptions& options) {
-        PassPipeline result;
-        result.mask =
-            pipeline_mask(options.level, builtin_bits(options.enable_passes), builtin_bits(options.disable_passes));
+        const auto count = builtin_pass_count();
+        PassPipeline result{0, Pool<PipelineSlot>(count)};
+        const bool bound = has_pass_bindings(options);
+        PassSelection enabled, disabled;
+        if (bound) {
+            enabled = select_passes(options, options.enable_passes);
+            disabled = select_passes(options, options.disable_passes);
+            for (const std::string* key : enabled.locals)
+                if (selects_local(disabled, *key))
+                    throw ModelInvalidArgument("Model::compile: pass '" + *key + "' is both enabled and disabled");
+        } else {
+            enabled.builtins = builtin_bits(options.enable_passes);
+            disabled.builtins = builtin_bits(options.disable_passes);
+        }
+        result.mask = pipeline_mask(options.level, enabled.builtins, disabled.builtins);
+        for (std::size_t slot = 0; slot < count; ++slot)
+            result.entries[slot].enabled = (result.mask & builtin_pass_bit(slot)) != 0;
+        if (!bound) {
+            place_dump(options, result);
+            return result;
+        }
+        for (const auto& binding : Access::passes(options)->bindings) {
+            auto& entry = result.entries[binding.slot];
+            if (binding.builtin) {
+                // A disabled replacement never runs; its slot keeps the built-in check.
+                if (entry.enabled)
+                    entry.replacement = &binding;
+            } else if (!selects_local(disabled, binding.key)) {
+                (binding.before ? entry.before : entry.after).push_back(&binding);
+            }
+        }
         place_dump(options, result);
         return result;
     }
 
     std::vector<std::string>
     model_compile_pipeline(const ModelCompileOptions& options) {
-        auto names = ModelDetail::enabled_pass_names(ModelDetail::resolve_pass_pipeline(options).mask);
+        auto names = ModelDetail::enabled_pass_names(ModelDetail::resolve_pass_pipeline(options));
         return std::vector<std::string>(std::make_move_iterator(names.begin()), std::make_move_iterator(names.end()));
     }
 
     std::vector<std::string>
     CompiledModel::pass_names() const {
-        auto names = ModelDetail::enabled_pass_names(_pass_mask);
-        return std::vector<std::string>(std::make_move_iterator(names.begin()), std::make_move_iterator(names.end()));
+        if (_store && _store->artifact.pass_metadata) {
+            const auto& names = _store->artifact.pass_metadata->names;
+            return std::vector<std::string>(names.begin(), names.end());
+        }
+        std::vector<std::string> result;
+        for (std::size_t slot = 0; slot < ModelDetail::BuiltinPassCount; ++slot)
+            if (_pass_mask & ModelDetail::builtin_pass_bit(slot))
+                result.emplace_back(ModelDetail::builtin_passes[slot].name);
+        return result;
     }
 
 } // namespace Gecode

@@ -48,9 +48,6 @@ namespace Gecode {
      */
     GECODE_MODEL_EXPORT void restart_relax(Model&, const Model::IntRefArgs&);
 
-    /// Variable families.
-    /// \ingroup TaskModelModelCompile
-    enum class ModelVariableType : unsigned char { Integer, Boolean, Set, Float };
     /// Origin of a variable group.
     /// \ingroup TaskModelModelCompile
     enum class ModelVariableGroupSource : unsigned char {

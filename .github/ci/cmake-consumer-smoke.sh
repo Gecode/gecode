@@ -361,8 +361,10 @@ cmake -S "$work/g" -B "$work/g/build" \
 if [ -f "$prefix/include/gecode/model.hh" ]; then
   cmake -S "$prefix/share/doc/gecode/examples/model" -B "$work/model/build" \
     -DCMAKE_PREFIX_PATH="$prefix"
-  cmake --build "$work/model/build" -j2 --target model-quickstart-queens
+  cmake --build "$work/model/build" -j2 --target \
+    model-quickstart-queens model-quickstart-compilation-passes
   "$work/model/build/model-quickstart-queens" 8 -solutions 1
+  "$work/model/build/model-quickstart-compilation-passes"
 
   # The installed examples build as one project. Queens is the basic case,
   # qcp reads an installed instance header, and common-pattern includes the
