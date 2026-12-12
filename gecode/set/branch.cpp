@@ -111,9 +111,10 @@ namespace Gecode {
          SetVarValPrint vvp) {
     using namespace Set;
     if (home.failed()) return;
+    vars.expand(home,x);
     ViewArray<SetView> xv(home,x);
     ViewSel<SetView>* vs[1] = {
-      new (home) ViewSelNone<SetView>(home,vars)
+      Branch::viewsel(home,vars)
     };
     postviewvalbrancher<SetView,1,int,1>
       (home,xv,vs,Branch::valselcommit(home,vals),bf,vvp);

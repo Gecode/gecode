@@ -114,9 +114,10 @@ namespace Gecode {
          FloatVarValPrint vvp) {
     using namespace Float;
     if (home.failed()) return;
+    vars.expand(home,x);
     ViewArray<FloatView> xv(home,x);
     ViewSel<FloatView>* vs[1] = {
-      new (home) ViewSelNone<FloatView>(home,vars)
+      Branch::viewsel(home,vars)
     };
     postviewvalbrancher<FloatView,1,FloatNumBranch,1>
       (home,xv,vs,Branch::valselcommit(home,vals),bf,vvp);

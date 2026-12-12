@@ -128,9 +128,28 @@ namespace Test { namespace Assign {
   };
 
   namespace {
+    BoolTieBreak tb_1(1);
     BoolTieBreak tb_2(2);
     BoolTieBreak tb_3(3);
     BoolTieBreak tb_4(4);
+  }
+
+  /// %Test that assignment follows a single variable selection
+  class BoolVarSelection : public Base {
+  public:
+    /// Create and register test
+    BoolVarSelection(void) : Base("Bool::Assign::VarSelection") {}
+    /// Perform test
+    virtual bool run(void) {
+      using namespace Gecode;
+      BoolOrderSpace* s = new BoolOrderSpace(1);
+      assign(*s,s->x,BOOL_VAR_MERIT_MAX(&bool_merit_at<4>),BOOL_ASSIGN_MAX());
+      return assigned_last_first(s,1);
+    }
+  };
+
+  namespace {
+    BoolVarSelection var_selection;
   }
 
 }}

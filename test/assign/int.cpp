@@ -127,9 +127,28 @@ namespace Test { namespace Assign {
   };
 
   namespace {
+    IntTieBreak tb_1(1);
     IntTieBreak tb_2(2);
     IntTieBreak tb_3(3);
     IntTieBreak tb_4(4);
+  }
+
+  /// %Test that assignment follows a single variable selection
+  class IntVarSelection : public Base {
+  public:
+    /// Create and register test
+    IntVarSelection(void) : Base("Int::Assign::VarSelection") {}
+    /// Perform test
+    virtual bool run(void) {
+      using namespace Gecode;
+      IntOrderSpace* s = new IntOrderSpace(1);
+      assign(*s,s->x,INT_VAR_MERIT_MAX(&int_merit_at<4>),INT_ASSIGN_MAX());
+      return assigned_last_first(s,1);
+    }
+  };
+
+  namespace {
+    IntVarSelection var_selection;
   }
 
 }}
