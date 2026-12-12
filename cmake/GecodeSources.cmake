@@ -232,6 +232,87 @@ set(GECODE_INSTANCE_SOURCES
   gecode/instance/spec.cpp
 )
 
+set(GECODE_MODEL_SOURCES
+  gecode/model/bool.cpp
+  gecode/model/branch-symmetry.cpp
+  gecode/model/branch.cpp
+  gecode/model/compile.cpp
+  gecode/model/compile-pipeline.cpp
+  gecode/model/compile-validation.cpp
+  gecode/model/exception.cpp
+  gecode/model/flatzinc.cpp
+  gecode/model/int-arith.cpp
+  gecode/model/int-channel.cpp
+  gecode/model/int-element.cpp
+  gecode/model/int-expr.cpp
+  gecode/model/int-extensional.cpp
+  gecode/model/int-flow.cpp
+  gecode/model/int-global.cpp
+  gecode/model/int-graph.cpp
+  gecode/model/int-linear.cpp
+  gecode/model/int-open-list.cpp
+  gecode/model/int-order.cpp
+  gecode/model/int-packing.cpp
+  gecode/model/int-scheduling.cpp
+  gecode/model/int-table.cpp
+  gecode/model/inspection.cpp
+  gecode/model/inspection-branch.cpp
+  gecode/model/inspection-int.cpp
+  gecode/model/inspection-structure.cpp
+  gecode/model/passes.cpp
+  gecode/model/legalize.cpp
+  gecode/model/legalize-bool.cpp
+  gecode/model/legalize-expr.cpp
+  gecode/model/legalize-graph.cpp
+  gecode/model/legalize-int.cpp
+  gecode/model/legalize-scheduling.cpp
+  gecode/model/lower.cpp
+  gecode/model/lower-bool.cpp
+  gecode/model/lower-extensional.cpp
+  gecode/model/lower-int.cpp
+  gecode/model/lower-scheduling.cpp
+  gecode/model/model.cpp
+  gecode/model/optimize/auto-table.cpp
+  gecode/model/optimize/basic.cpp
+  gecode/model/optimize/distinct-clique.cpp
+  gecode/model/optimize/implication-chain.cpp
+  gecode/model/optimize/lifted-cumulative.cpp
+  gecode/model/optimize/lowering-preparation.cpp
+  gecode/model/output.cpp
+  gecode/model/print.cpp
+  gecode/model/runtime.cpp
+)
+
+# Model posting for the set and float components; CMakeLists.txt appends
+# these to GECODE_MODEL_SOURCES when the component is enabled.
+# Installed and documented Model headers. Every other header under
+# gecode/model is internal and is neither installed nor documented.
+set(GECODE_MODEL_PUBLIC_HEADERS
+  gecode/model.hh
+  gecode/model/core.hh
+  gecode/model/exception.hpp
+  gecode/model/int.hh
+  gecode/model/passes.hh
+  gecode/model/print.hh
+  gecode/model/runtime.hh
+  gecode/model/records/arithmetic.hh
+  gecode/model/records/automaton.hh
+  gecode/model/records/boolean.hh
+  gecode/model/records/branching.hh
+  gecode/model/records/channel.hh
+  gecode/model/records/custom.hh
+  gecode/model/records/distance.hh
+  gecode/model/records/element.hh
+  gecode/model/records/expression.hh
+  gecode/model/records/flow.hh
+  gecode/model/records/global.hh
+  gecode/model/records/graph.hh
+  gecode/model/records/linear.hh
+  gecode/model/records/packing.hh
+  gecode/model/records/scheduling.hh
+  gecode/model/records/table.hh
+)
+
 set(GECODE_DRIVER_SOURCES
   gecode/driver/options.cpp
   gecode/driver/script.cpp
@@ -467,6 +548,36 @@ set(GECODE_TEST_SOURCES
   test/int/unshare.cpp
   test/instance.cpp
   test/ldsb.cpp
+  test/model.cpp
+  test/model/branching.cpp
+  test/model/compile.cpp
+  test/model/compile-expression.cpp
+  test/model/compile-legalize.cpp
+  test/model/compile-optional.cpp
+  test/model/compile-random.cpp
+  test/model/distance.cpp
+  test/model/integer-factor.cpp
+  test/model/integer-ite.cpp
+  test/model/legalize-emitter.cpp
+  test/model/open-var-list.cpp
+  test/model/output.cpp
+  test/model/posting.cpp
+  test/model/posting-global.cpp
+  test/model/posting-int.cpp
+  test/model/posting-scheduling.cpp
+  test/model/print.cpp
+  test/model/public-pass.cpp
+  test/model/runtime.cpp
+  test/model/semantic-arithmetic.cpp
+  test/model/semantic-bool.cpp
+  test/model/semantic-coverage.cpp
+  test/model/semantic-global.cpp
+  test/model/semantic-graph.cpp
+  test/model/semantic-int.cpp
+  test/model/semantic-scheduling.cpp
+  test/model/semantic.cpp
+  test/model/trace.cpp
+  test/model/user-pass.cpp
   test/nogoods.cpp
   test/region.cpp
   test/random.cpp

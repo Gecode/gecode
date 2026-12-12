@@ -125,6 +125,7 @@ option(GECODE_ENABLE_SET_VARS "Build set variables module" ON)
 option(GECODE_ENABLE_FLOAT_VARS "Build float variables module" ON)
 option(GECODE_ENABLE_MINIMODEL "Build minimodel module" ON)
 option(GECODE_ENABLE_INSTANCE "Build instance reader module" ON)
+option(GECODE_ENABLE_MODEL "Build model module" ON)
 option(GECODE_ENABLE_DRIVER "Build driver module" ON)
 option(GECODE_ENABLE_FLATZINC "Build FlatZinc module" ON)
 
@@ -264,6 +265,10 @@ endif()
 if(GECODE_ENABLE_MINIMODEL)
   gecode_force_option_on(GECODE_ENABLE_SEARCH "Minimodel requires search")
   gecode_force_option_on(GECODE_ENABLE_INT_VARS "Minimodel requires int variables")
+endif()
+if(GECODE_ENABLE_MODEL)
+  gecode_force_option_on(GECODE_ENABLE_SEARCH "Model requires search")
+  gecode_force_option_on(GECODE_ENABLE_INT_VARS "Model requires int variables")
 endif()
 if(GECODE_ENABLE_DRIVER)
   gecode_force_option_on(GECODE_ENABLE_SEARCH "Driver requires search")
@@ -550,6 +555,9 @@ endif()
 if(GECODE_ENABLE_INT_VARS)
   set(GECODE_HAS_INT_VARS 1)
 endif()
+if(GECODE_ENABLE_MODEL)
+  set(GECODE_HAS_MODEL 1)
+endif()
 if(GECODE_ENABLE_SET_VARS)
   set(GECODE_HAS_SET_VARS 1)
 endif()
@@ -792,6 +800,21 @@ if(GECODE_DOC_TAGFILE)
   set(GECODE_DOXYGEN_TAGFILE "doc/gecode-doc.tag")
 endif()
 
+# Document only the public Model headers: Doxygen excludes every other header
+# under gecode/model, including its subdirectories.
+file(GLOB_RECURSE GECODE_DOXYGEN_MODEL_EXCLUDES CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/gecode/model/*.hh
+  ${CMAKE_CURRENT_SOURCE_DIR}/gecode/model/*.hpp)
+list(REMOVE_ITEM GECODE_DOXYGEN_MODEL_EXCLUDES ${GECODE_MODEL_PUBLIC_HEADERS} ${GECODE_MODEL_DRIVER_HEADERS})
+list(TRANSFORM GECODE_DOXYGEN_MODEL_EXCLUDES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+list(JOIN GECODE_DOXYGEN_MODEL_EXCLUDES " " GECODE_DOXYGEN_MODEL_EXCLUDES)
+
+# Exclude the binary directory from Doxygen input, unless the build is in-source.
+set(GECODE_DOXYGEN_BINARY_EXCLUDE)
+if(NOT CMAKE_CURRENT_BINARY_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(GECODE_DOXYGEN_BINARY_EXCLUDE "${CMAKE_CURRENT_BINARY_DIR}/*")
+endif()
+
 set(top_srcdir "${CMAKE_CURRENT_SOURCE_DIR}")
 set(abs_top_srcdir "${CMAKE_CURRENT_SOURCE_DIR}")
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/doxygen/doxygen.hh.in
@@ -821,7 +844,7 @@ HAVE_DOT = ${GECODE_DOXYGEN_DOT}
 ")
 
 set(GECODE_DOC_SOURCE_INPUTS)
-foreach(component SUPPORT KERNEL SEARCH INT SET FLOAT MINIMODEL INSTANCE DRIVER GIST FLATZINC TEST)
+foreach(component SUPPORT KERNEL SEARCH INT SET FLOAT MINIMODEL INSTANCE MODEL DRIVER GIST FLATZINC TEST)
   list(APPEND GECODE_DOC_SOURCE_INPUTS ${GECODE_${component}_SOURCES})
 endforeach()
 list(APPEND GECODE_DOC_SOURCE_INPUTS ${GECODE_FLATZINC_EXE_SOURCE})
@@ -967,6 +990,9 @@ if(GECODE_ENABLE_MINIMODEL)
 endif()
 if(GECODE_ENABLE_INSTANCE)
   list(APPEND GECODE_LIBRARY_COMPONENTS instance)
+endif()
+if(GECODE_ENABLE_MODEL)
+  list(APPEND GECODE_LIBRARY_COMPONENTS model)
 endif()
 if(GECODE_ENABLE_DRIVER)
   list(APPEND GECODE_LIBRARY_COMPONENTS driver)
@@ -1149,6 +1175,16 @@ endif()
 if(GECODE_ENABLE_INSTANCE)
   gecode_link_component(instance int)
 endif()
+if(GECODE_ENABLE_MODEL)
+  set(model_deps search int)
+  if(GECODE_ENABLE_SET_VARS)
+    list(APPEND model_deps set)
+  endif()
+  if(GECODE_ENABLE_FLOAT_VARS)
+    list(APPEND model_deps float)
+  endif()
+  gecode_link_component(model ${model_deps})
+endif()
 if(GECODE_ENABLE_DRIVER)
   set(driver_deps int search instance)
   if(GECODE_ENABLE_MINIMODEL)
@@ -1200,7 +1236,7 @@ endif()
 
 # Compatibility aggregate target for downstream projects expecting Gecode::gecode.
 add_library(gecode INTERFACE)
-foreach(component IN ITEMS support kernel search int set float minimodel instance driver flatzinc gist)
+foreach(component IN ITEMS support kernel search int set float minimodel instance model driver flatzinc gist)
   if(TARGET gecode${component})
     target_link_libraries(gecode INTERFACE gecode${component})
   endif()
@@ -1343,6 +1379,9 @@ if(BUILD_TESTING)
   if(NOT TARGET gecodeinstance)
     list(REMOVE_ITEM GECODE_TEST_SOURCES_SELECTED test/instance.cpp)
   endif()
+  if(NOT GECODE_ENABLE_MODEL)
+    list(FILTER GECODE_TEST_SOURCES_SELECTED EXCLUDE REGEX "^test/model(/|\\.cpp)")
+  endif()
 
   if(GECODE_CAN_BUILD_TESTS)
     add_executable(gecode-test EXCLUDE_FROM_ALL ${GECODE_TEST_MAIN_SOURCE} ${GECODE_TEST_SOURCES_SELECTED})
@@ -1358,6 +1397,11 @@ if(BUILD_TESTING)
     if(TARGET gecodeinstance)
       list(APPEND GECODE_TEST_LINK_LIBS gecodeinstance gecodedriver)
     endif()
+    if(GECODE_ENABLE_MODEL)
+      list(APPEND GECODE_TEST_LINK_LIBS gecodemodel gecodedriver)
+      set_property(SOURCE test/model/semantic-coverage.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        GECODE_TEST_MODEL_HEADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/gecode/model")
+    endif()
     if(GECODE_ENABLE_FLATZINC)
       list(APPEND GECODE_TEST_LINK_LIBS gecodeflatzinc)
     endif()
@@ -1372,6 +1416,9 @@ if(BUILD_TESTING)
     set_tests_properties(random-state-replay PROPERTIES
       FIXTURES_REQUIRED gecode-test-built)
     if(GECODE_ENABLE_FAULT_INJECTION)
+      if(GECODE_ENABLE_MODEL)
+        list(APPEND GECODE_FAULT_TEST_SOURCES test/model/fault.cpp)
+      endif()
       add_executable(gecode-fault-test EXCLUDE_FROM_ALL
         ${GECODE_FAULT_TEST_SOURCES})
       target_link_libraries(gecode-fault-test PRIVATE ${GECODE_TEST_LINK_LIBS})
@@ -1577,6 +1624,8 @@ if(GECODE_INSTALL)
     FILES_MATCHING
       PATTERN "**.hh"
       PATTERN "**.hpp"
+      PATTERN "model.hh" EXCLUDE
+      PATTERN "model" EXCLUDE
       PATTERN "mznlib" EXCLUDE
       PATTERN "flatzinc/registry-internal.hh" EXCLUDE
       PATTERN "flatzinc/blackbox.hh" EXCLUDE
@@ -1587,6 +1636,18 @@ if(GECODE_INSTALL)
       PATTERN "exampleplugin" EXCLUDE
       PATTERN "standalone-example" EXCLUDE
       PATTERN "abi*" EXCLUDE)
+
+  if(GECODE_ENABLE_MODEL)
+    set(model_headers ${GECODE_MODEL_PUBLIC_HEADERS})
+    if(GECODE_ENABLE_DRIVER)
+      list(APPEND model_headers ${GECODE_MODEL_DRIVER_HEADERS})
+    endif()
+    foreach(header IN LISTS model_headers)
+      get_filename_component(header_dir ${header} DIRECTORY)
+      install(FILES ${header} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${header_dir})
+    endforeach()
+
+  endif()
 
   install(FILES ${PROJECT_BINARY_DIR}/gecode/support/config.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gecode/support/)
@@ -1694,7 +1755,7 @@ foreach(gecode_option IN ITEMS
     GECODE_ENABLE_EXPERIMENTAL
     GECODE_ENABLE_EXAMPLES GECODE_INSTALL
     GECODE_ENABLE_SEARCH GECODE_ENABLE_INT_VARS GECODE_ENABLE_SET_VARS
-    GECODE_ENABLE_FLOAT_VARS GECODE_ENABLE_MINIMODEL GECODE_ENABLE_INSTANCE
+    GECODE_ENABLE_FLOAT_VARS GECODE_ENABLE_MINIMODEL GECODE_ENABLE_MODEL GECODE_ENABLE_INSTANCE
     GECODE_ENABLE_DRIVER
     GECODE_ENABLE_FLATZINC GECODE_ENABLE_ALLOCATOR GECODE_ENABLE_MIMALLOC GECODE_ENABLE_AUDIT
     GECODE_ENABLE_FAULT_INJECTION GECODE_REGENERATE_VARIMP
