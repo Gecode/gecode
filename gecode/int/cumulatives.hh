@@ -36,6 +36,8 @@
 
 #include <gecode/int.hh>
 
+#include <algorithm>
+
 namespace Gecode { namespace Int { namespace Cumulatives {
 
   /** \namespace Gecode::Int::Cumulatives
@@ -98,9 +100,11 @@ namespace Gecode { namespace Int { namespace Cumulatives {
         const ViewArray<ViewP>&, const ViewArray<View>&,
         const ViewArray<ViewU>&, const SharedArray<int>&, bool);
 
-    ExecStatus prune(Space& home, int low, int up, int r,
-                     int ntask, int su,
-                     int* contribution,
+    /// Prune for the sweep interval \a low to \a up, using wide arithmetic
+    /// so that bounds and profile sums of view values cannot overflow
+    ExecStatus prune(Space& home, long long int low, long long int up, int r,
+                     int ntask, long long int su,
+                     long long int* contribution,
                      int* prune_tasks, int& prune_tasks_size);
   public:
     /// Create copy during cloning

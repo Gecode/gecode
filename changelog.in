@@ -148,6 +148,17 @@ and x86-64, and a volatile store and reload elsewhere, including MSVC.
 Integer rounding uses floor and ceil, which do not depend on the rounding
 mode. The even-root bounds of pow and nroot use the same rounding operations.
 
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+Issue:  309
+[DESCRIPTION]
+The cumulatives propagator uses wider integers to avoid signed integer
+overflow when task starts, ends, durations, usages or summed usages approach
+or exceed the integer limits. Previously, wrapped pruning bounds or usage
+sums could make it fail on valid solutions or accept an overloaded resource.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05

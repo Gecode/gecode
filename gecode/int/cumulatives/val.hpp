@@ -124,6 +124,14 @@ namespace Gecode { namespace Int { namespace Cumulatives {
     return new (home) Val<ViewM,ViewP,ViewU,View>(home,*this);
   }
 
+  /// Return \a n clamped to the integer limits
+  forceinline int
+  clamp_to_limits(long long int n) {
+    return static_cast<int>(std::clamp(n,
+                                       static_cast<long long int>(Limits::min),
+                                       static_cast<long long int>(Limits::max)));
+  }
+
   /// Types of events for the sweep-line
   typedef enum {EVENT_CHCK, EVENT_PROF, EVENT_PRUN} ev_t;
   /// An event collects the information for one event for the sweep-line
@@ -159,9 +167,10 @@ namespace Gecode { namespace Int { namespace Cumulatives {
 
   template<class ViewM, class ViewP, class ViewU, class View>
   ExecStatus
-  Val<ViewM,ViewP,ViewU,View>::prune(Space& home, int low, int up, int r,
-                                     int ntask, int su,
-                                     int* contribution,
+  Val<ViewM,ViewP,ViewU,View>::prune(Space& home,
+                                     long long int low, long long int up,
+                                     int r, int ntask, long long int su,
+                                     long long int* contribution,
                                      int* prune_tasks, int& prune_tasks_size) {
 
     if (ntask > 0 && (at_most ? su > c[r] : su < c[r])) {
@@ -204,17 +213,20 @@ namespace Gecode { namespace Int { namespace Cumulatives {
               return ES_FAILED;
             }
           } else if (m[t].assigned()) {
-            int ptmin = p[t].min();
+            long long int ptmin = p[t].min();
             if (ptmin > 0) {
+              // No view value lies beyond the limits, so clamping prunes
+              // the same values
               Iter::Ranges::Singleton
-                a(low-ptmin+1, up), b(low+1, up+ptmin);
+                a(clamp_to_limits(low-ptmin+1), static_cast<int>(up)),
+                b(static_cast<int>(low+1), clamp_to_limits(up+ptmin));
               if (me_failed(s[t].minus_r(home,a,false)) ||
                   me_failed(e[t].minus_r(home, b,false)))
                 return ES_FAILED;
             }
             if (me_failed(p[t].lq(home,std::max(std::max(low-s[t].min(),
                                                          e[t].max()-up-1),
-                                                0)))) {
+                                                0LL)))) {
               return ES_FAILED;
             }
           }
@@ -278,7 +290,7 @@ namespace Gecode { namespace Int { namespace Cumulatives {
     int  events_size;
     int *prune_tasks = region.alloc<int>(s.size());
     int  prune_tasks_size;
-    int *contribution = region.alloc<int>(s.size());
+    long long int *contribution = region.alloc<long long int>(s.size());
     for (int r = c.size(); r--; ) {
       events_size = 0;
 #define GECODE_PUSH_EVENTS(E) assert(events_size < s.size()*8);     \
@@ -336,7 +348,7 @@ namespace Gecode { namespace Int { namespace Cumulatives {
       // Sweep line along d, starting at 0
       int d        = 0;
       int ntask    = 0;
-      int su  = 0;
+      long long int su = 0;
       int ei = 0;
 
       prune_tasks_size = 0;

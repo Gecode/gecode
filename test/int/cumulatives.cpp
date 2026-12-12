@@ -292,6 +292,68 @@ namespace Test { namespace Int {
        }
      } empty_profile;
 
+     /// Post a task on machine 0 for each start in \a s with ends \a s + \a p
+     static void
+     post_wide_tasks(Gecode::Space& home, const Gecode::IntVarArray& s,
+                     const Gecode::IntArgs& p, const Gecode::IntArgs& u,
+                     int limit, bool at_most) {
+       using namespace Gecode;
+       IntVarArgs e(home,s.size(),Gecode::Int::Limits::min,
+                    Gecode::Int::Limits::max);
+       for (int i=0; i<s.size(); i++)
+         rel(home, s[i] + p[i] == e[i]);
+       cumulatives(home,IntArgs::create(s.size(),0,0),s,p,e,u,
+                   IntArgs({limit}),at_most);
+     }
+
+     /// Return whether a task with start \a s and duration \a p ends in range
+     static bool
+     ends_in_range(int s, int p) {
+       return static_cast<long long int>(s) + p <= Gecode::Int::Limits::max;
+     }
+
+     /// Tasks near the integer limits whose usages overflow when summed
+     class WideTasks : public Test {
+     protected:
+       static const int duration = 1000000000;
+     public:
+       WideTasks(void)
+         : Test("Cumulatives::WideTasks",2,
+                Gecode::IntSet({-2000000000,-1000000000,0,1000000000})) {}
+       virtual bool solution(const Assignment& x) const {
+         const long long int distance =
+           static_cast<long long int>(x[0]) - x[1];
+         return distance >= duration || distance <= -duration;
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         const int limit = Gecode::Int::Limits::max;
+         post_wide_tasks(home,x,Gecode::IntArgs({duration,duration}),
+                         Gecode::IntArgs({limit,limit}),limit,true);
+       }
+     } wide_tasks;
+
+     /// A short task near either limit that a long task must cover
+     class WideCover : public Test {
+     protected:
+       static const int short_duration = 1000;
+       static const int long_duration = 2000000000;
+     public:
+       WideCover(void)
+         : Test("Cumulatives::WideCover",2,
+                Gecode::IntSet({-2000000000,-1,0,1999999000})) {}
+       virtual bool solution(const Assignment& x) const {
+         return ends_in_range(x[0],short_duration) &&
+           ends_in_range(x[1],long_duration) && (x[1] <= x[0]) &&
+           (static_cast<long long int>(x[0]) + short_duration <=
+            static_cast<long long int>(x[1]) + long_duration);
+       }
+       virtual void post(Gecode::Space& home, Gecode::IntVarArray& x) {
+         post_wide_tasks(home,x,
+                         Gecode::IntArgs({short_duration,long_duration}),
+                         Gecode::IntArgs({0,1}),1,false);
+       }
+     } wide_cover;
+
      Cumulatives c1t1("1t1", 1,  true, 1);
      Cumulatives c1f1("1f1", 1, false, 1);
      Cumulatives c1t2("1t2", 1,  true, 2);
