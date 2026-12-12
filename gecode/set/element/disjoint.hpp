@@ -165,7 +165,8 @@ namespace Gecode::Set::Element {
                     if (inter()) {
                         ModEvent me = x1.exclude(home, candidate_ind);
                         fix_flag |= me_modified(me);
-                        GECODE_ME_CHECK(me);
+                        if (me_failed(me))
+                            return failed_compacting(iv, j, i, n);
 
                         candidate.cancel(home, *this, PC_SET_ANY);
                         ++i;

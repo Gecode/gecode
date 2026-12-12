@@ -529,6 +529,50 @@ namespace Test::Int::BinPacking {
         }
     };
 
+    /// %Test that a failed non-failing propagator cancels each subscription once
+    class Retirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVarArray l, b;
+            TestSpace() : l(*this, 4, 0, 20), b(*this, 3, 0, 3) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                l.update(*this, s.l);
+                b.update(*this, s.b);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        Retirement() : ::Test::Base("Int::BinPacking::Retirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            bin_packing(non_failing(s), s.l, s.b, IntArgs({5, 4, 3}));
+            // Item 0 is packed into bin 0, item 1 stays open, and item 2 fits no bin
+            dom(s, s.b[0], IntSet(IntArgs({0, 2})));
+            dom(s, s.b[1], 0, 1);
+            dom(s, s.b[2], 2, 3);
+            rel(s, s.l[0], IRT_LQ, 9);
+            rel(s, s.l[1], IRT_LQ, 4);
+            rel(s, s.l[2], IRT_LQ, 2);
+            rel(s, s.l[3], IRT_LQ, 2);
+            if (s.status() == SS_FAILED)
+                return false;
+            for (int i = 0; i < s.l.size(); i++)
+                if (s.l[i].degree() != 0)
+                    return false;
+            return (s.b[1].degree() == 0) && (s.b[2].degree() == 0);
+        }
+    };
+
+    Retirement _retirement;
+
     /// Help class to create and register tests
     class Create {
     public:

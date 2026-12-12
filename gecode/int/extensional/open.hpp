@@ -194,14 +194,14 @@ namespace Gecode::Int::Extensional {
             const int size = list.known_length();
             assert(size <= length.max());
 
-            for (int i = subscribed; i < size; i++) {
-                View x(list[i]);
+            // Count each view as it is subscribed, so that dispose() after a failed tell cancels exactly those
+            for (; subscribed < size; subscribed++) {
+                View x(list[subscribed]);
                 DFA::Symbols symbols(dfa);
                 GECODE_ME_CHECK(x.inter_v(home, symbols, false));
                 if (!x.assigned())
                     x.subscribe(home, *this, pc, false);
             }
-            subscribed = size;
 
             const int n = size - offset;
             const int k = dfa.n_states();

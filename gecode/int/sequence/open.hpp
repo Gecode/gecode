@@ -321,9 +321,18 @@ namespace Gecode::Int::Sequence {
                     Linear::Term<IntView>* terms = region.alloc<Linear::Term<IntView>>(width);
                     for (int i = 0; i < width; i++)
                         linear_term(terms[i], list[i]);
-                    Linear::post(home(*this), terms, width, IRT_EQ, sum, ipl);
-                    if (home.failed())
-                        return ES_FAILED;
+                    if (this->gpi().non_failing()) {
+                        // The void post fails through its home: a posting transaction keeps the failure local
+                        Home h = non_failing(home(*this));
+                        PostInfo pi(h);
+                        Linear::post(h, terms, width, IRT_EQ, sum, ipl);
+                        if (h.failed())
+                            return ES_FAILED;
+                    } else {
+                        Linear::post(home(*this), terms, width, IRT_EQ, sum, ipl);
+                        if (home.failed())
+                            return ES_FAILED;
+                    }
                 }
             }
             // Equal consecutive window sums imply periodic values. One window sum

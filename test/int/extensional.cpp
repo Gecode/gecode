@@ -1121,6 +1121,43 @@ namespace Test::Int::Extensional {
         }
     };
 
+    /// Test that a failed sparse rewrite of a non-failing propagator leaves no subscriptions
+    class SparseRewriteRetirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::IntVarArray x;
+            Gecode::BoolVar b;
+            TestSpace() : x(*this, 3, 0, 1), b(*this, 0, 1) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                x.update(*this, s.x);
+                b.update(*this, s.b);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        SparseRewriteRetirement() : ::Test::Base("Int::Extensional::TupleSet::SparseRewriteRetirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TupleSet ts(3);
+            ts.add(IntArgs({0, 0, 0})).add(IntArgs({1, 1, 1}));
+            ts.finalize(EPK_SPARSE);
+            TestSpace s;
+            extensional(non_failing(s), s.x, ts, eqv(s.b));
+            // Each value has a support, but no tuple supports both
+            rel(s, s.x[0], IRT_EQ, 0);
+            rel(s, s.x[1], IRT_EQ, 1);
+            rel(s, s.b, IRT_EQ, 1);
+            return (s.status() != SS_FAILED) && (s.x[2].degree() == 0);
+        }
+    };
+
     ///% Transform a TupleSet into a DFA
     static Gecode::DFA
     tuple_set_to_dfa(const Gecode::TupleSet& ts) {
@@ -2443,6 +2480,7 @@ namespace Test::Int::Extensional {
     RegOpt ro6((USHRT_MAX - 1));
     RegOpt ro7((USHRT_MAX));
     RegRuntimeRetirement reg_runtime_retirement;
+    SparseRewriteRetirement sparse_rewrite_retirement;
 
     RegAcyclicReconvergence reg_sparse_acyclic_reconvergence;
     RegCyclicFrontier reg_sparse_cyclic_frontier;

@@ -166,7 +166,8 @@ namespace Gecode::Set::Element {
                 if (candidate.card_max() < x1.card_min() || inter()) {
                     ModEvent me = (x0.exclude(home, candidate_ind));
                     loop_var |= me_modified(me);
-                    GECODE_ME_CHECK(me);
+                    if (me_failed(me))
+                        return failed_compacting(iv, j, i, n);
 
                     iv[j].view.cancel(home, *this, PC_SET_ANY);
                     ++i;
@@ -180,12 +181,14 @@ namespace Gecode::Set::Element {
                         GlbRanges<View1> x1lb(x1);
                         ModEvent me = candidate.include_i(home, x1lb);
                         loop_var |= me_modified(me);
-                        GECODE_ME_CHECK(me);
+                        if (me_failed(me))
+                            return failed_compacting(iv, j, i, n);
 
                         LubRanges<View> candub(candidate);
                         me = x1.intersect_i(home, candub);
                         loop_var |= me_modified(me);
-                        GECODE_ME_CHECK(me);
+                        if (me_failed(me))
+                            return failed_compacting(iv, j, i, n);
                         ++vx0;
                     }
                     new (&before[j]) LUBndSet(home);

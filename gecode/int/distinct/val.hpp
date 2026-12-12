@@ -136,7 +136,8 @@ namespace Gecode::Int::Distinct {
         x.size(n);
         return ES_FIX;
     failed:
-        x.size(0);
+        // Keep the views that are still subscribed, a failed propagator may be disposed in a live space
+        x.size(n);
         return ES_FAILED;
     }
 

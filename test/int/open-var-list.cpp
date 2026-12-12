@@ -1265,6 +1265,37 @@ namespace Test::Int::OpenList {
     DistinctWaves distinct_waves;
     DistinctEmpty distinct_empty;
 
+    /// Test that a failing window sum retires a non-failing sliding sum
+    class SlidingSumRetirement : public ::Test::Base {
+    private:
+        class TestSpace : public Gecode::Space {
+        public:
+            Gecode::OpenIntVarList list;
+            TestSpace() : list(*this, Gecode::IntSet(0, 0), 3) {}
+            TestSpace(TestSpace& s) : Space(s) {
+                list.update(*this, s.list);
+            }
+            Gecode::Space*
+            copy() override {
+                return new TestSpace(*this);
+            }
+        };
+
+    public:
+        SlidingSumRetirement() : ::Test::Base("Int::OpenList::SlidingSumRetirement") {}
+
+        bool
+        run() override {
+            using namespace Gecode;
+            TestSpace s;
+            sliding_sum(non_failing(s), s.list, 3, 1, 1);
+            s.list.materialize(s, 3);
+            return s.status() != SS_FAILED;
+        }
+    };
+
+    SlidingSumRetirement sliding_sum_retirement;
+
     class GroupSpace : public Gecode::Space {
     public:
         enum class Kind { REL, SUM, PRECEDE };
