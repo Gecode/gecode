@@ -1218,10 +1218,10 @@ namespace Gecode::Int::GCC {
                             if (v->kmin() == v->kmax())
                                 v->cap(LBC, k[i].max() - inc_lbc);
                         } else {
-                            // set cap to max and resolve conflicts on view side
-                            // set to full capacity for later rescheduling
-                            if (v->cap(UBC))
-                                v->cap(UBC, k[i].max());
+                            // Too many views are matched to the value. The
+                            // capacity goes negative here and is restored as
+                            // the loop below unmatches the excess views.
+                            v->cap(UBC, k[i].max() - inc_ubc);
                             v->maxlow(k[i].max() - inc_lbc);
                             if (v->kmin() == v->kmax())
                                 v->cap(LBC, k[i].max() - inc_lbc);
@@ -1242,7 +1242,7 @@ namespace Gecode::Int::GCC {
                     ValNode* vu = mub->get_val();
                     if ((vars[i]->noe != 1) && vu->card_conflict()) {
                         vu->red_conflict();
-                        mub->unmatch(UBC, vars[i]->type());
+                        mub->unmatch(UBC);
                         re.push(vars[i]);
                     }
                 }
@@ -1415,6 +1415,11 @@ namespace Gecode::Int::GCC {
                             e->unlink();
 
                         } else if (delall) {
+                            // The occurrences of the value are all taken by
+                            // assigned views, so an edge matched for the
+                            // lower bounds is no longer needed.
+                            if (e->matched(LBC))
+                                e->unmatch(LBC);
                             GECODE_ME_CHECK(x[vrn->index()].nq(home, v->val));
                             vrn->noe--;
                             v->noe--;

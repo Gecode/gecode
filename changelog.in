@@ -91,6 +91,15 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Fix domain-level global cardinality propagation with cardinality variables
+losing solutions after a cardinality bound shrinks below the number of
+matched variables.
+
+[ENTRY]
 Module: search
 What:   bug
 Rank:   minor
