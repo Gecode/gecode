@@ -33,6 +33,8 @@
 #include <gecode/int/ldsb.hh>
 #include <gecode/int/branch.hh>
 
+#include <algorithm>
+#include <limits>
 #include <map>
 
 namespace Gecode::Int::LDSB {
@@ -125,7 +127,10 @@ namespace Gecode {
 
     SymmetryHandle
     values_reflect(int lower, int upper) {
-        int n = (upper - lower + 1) / 2;
+        const long long span = static_cast<long long>(upper) - lower + 1;
+        if (span > std::numeric_limits<int>::max())
+            throw Int::OutOfLimits("values_reflect");
+        const int n = std::max(0, static_cast<int>(span / 2));
         IntArgs a(n * 2);
         int i = lower;
         int j = upper;

@@ -89,9 +89,9 @@ namespace Gecode {
         int length = (ncols / 2) * nrows;
         typename Matrix<A>::ArgsType xs(length * 2);
         for (int i = 0; i < length; i++) {
-            // Break position i into its coordinates
-            int r1 = i / ncols;
-            int c1 = i % ncols;
+            // Break position i into its coordinates in the left half
+            int r1 = i / (ncols / 2);
+            int c1 = i % (ncols / 2);
             // c2 is the column symmetric with c1
             int c2 = ncols - c1 - 1;
             // The row remains the same

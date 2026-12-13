@@ -91,6 +91,26 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: minimodel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix columns_reflect() on a Matrix using the full width instead of half the
+width as its row stride. It previously reflected only upper rows and left
+lower rows unreflected, weakening symmetry breaking without losing solutions.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix signed integer overflow in LDSB value symmetries. values_reflect() now
+throws Int::OutOfLimits when the range holds more than INT_MAX values, and
+returns an empty symmetry for reversed ranges instead of passing a negative
+size to IntArgs. ValueSymmetryImp computes its bitset span in unsigned int
+to avoid overflow when values span more than INT_MAX.
+
+[ENTRY]
 Module: kernel
 What:   bug
 Rank:   minor

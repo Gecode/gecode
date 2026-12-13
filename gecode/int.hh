@@ -6174,7 +6174,11 @@ namespace Gecode {
     GECODE_INT_EXPORT
     SymmetryHandle value_sequence_symmetry(const IntArgs& v, int ss);
 
-    /// The values from \a lower to \a upper (inclusive) can be reflected
+    /**
+     * \brief The values from \a lower to \a upper (inclusive) can be reflected
+     *
+     * Throws Int::OutOfLimits if the range holds more than INT_MAX values.
+     */
     GECODE_INT_EXPORT SymmetryHandle values_reflect(int lower, int upper);
     /// The values in the domain of \a x can be reflected
     GECODE_INT_EXPORT SymmetryHandle values_reflect(IntVar x);
