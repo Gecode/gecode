@@ -557,8 +557,14 @@ IMAGE_PATH             =
 # input file. Doxygen will then use the output that the filter program writes
 # to standard output.  If FILTER_PATTERNS is specified, this tag will be
 # ignored.
+#
+# Gecode opens and closes member groups with plain //@{ and //@} comments
+# after a \defgroup or \name block. Doxygen 1.18 no longer adds the members
+# of such a group to the group's page, but it does for ///@{ and ///@}, so
+# the filter rewrites the markers. It keeps the line count, so line numbers
+# in the reference still match the sources.
 
-INPUT_FILTER           =
+INPUT_FILTER           = "sed -e 's#^[[:space:]]*//@{#///@{#' -e 's#^[[:space:]]*//@}#///@}#'"
 
 # The FILTER_PATTERNS tag can be used to specify filters on a per file pattern
 # basis.  Doxygen will compare the file name with each pattern and apply the

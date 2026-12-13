@@ -368,6 +368,14 @@ that slave() posted earlier.
 Restart-based search then posted the no-goods of that slave for the wrong
 brancher, which could lose solutions.
 
+[ENTRY]
+Module: other
+What:   documentation
+Rank:   major
+[DESCRIPTION]
+The reference lists the functions of each group again; Doxygen 1.18 left
+them out.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
