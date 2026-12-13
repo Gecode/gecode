@@ -160,7 +160,8 @@ namespace Gecode {
             throw Int::LDSBBadValueSelection("Set::LDSB::branch");
         vars.expand(home, x);
         ViewArray<SetView> xv(home, x);
-        ViewSel<SetView>* vs[1] = {Branch::view_selection(home, vars)};
+        BranchSelectors<SetView, 1, int> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
 
         // Construct mapping from each variable in the array to its index
         // in the array.
@@ -173,8 +174,9 @@ namespace Gecode {
         int n = 0;
         SymmetryImp<SetView>** array = create_set_syms(home, syms, variable_map, n);
 
-        post_ldsb_set_brancher<SetView, 1, int, 2>(home, xv, vs, Branch::value_selection_commit(home, vals), array, n,
-                                                   std::move(bf), std::move(vvp));
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_ldsb_set_brancher<SetView, 1, int, 2>(home, xv, s.vs, s.vsc, array, n, std::move(bf), std::move(vvp));
+        s.release();
     }
 
     void
@@ -213,18 +215,33 @@ namespace Gecode {
             SymmetryImp<SetView>** array = create_set_syms(home, syms, variable_map, n);
 
             ViewArray<SetView> xv(home, x);
-            ValSelCommitBase<SetView, int>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == SetVarBranch::SEL_NONE) {
-                ViewSel<SetView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
-                post_ldsb_set_brancher<SetView, 2, int, 2>(home, xv, vs, vsc, array, n, std::move(bf), std::move(vvp));
+                BranchSelectors<SetView, 2, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                post_ldsb_set_brancher<SetView, 2, int, 2>(home, xv, s.vs, s.vsc, array, n, std::move(bf),
+                                                           std::move(vvp));
+                s.release();
             } else if (vars.d.select() == SetVarBranch::SEL_NONE) {
-                ViewSel<SetView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c)};
-                post_ldsb_set_brancher<SetView, 3, int, 2>(home, xv, vs, vsc, array, n, std::move(bf), std::move(vvp));
+                BranchSelectors<SetView, 3, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                post_ldsb_set_brancher<SetView, 3, int, 2>(home, xv, s.vs, s.vsc, array, n, std::move(bf),
+                                                           std::move(vvp));
+                s.release();
             } else {
-                ViewSel<SetView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
-                post_ldsb_set_brancher<SetView, 4, int, 2>(home, xv, vs, vsc, array, n, std::move(bf), std::move(vvp));
+                BranchSelectors<SetView, 4, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                post_ldsb_set_brancher<SetView, 4, int, 2>(home, xv, s.vs, s.vsc, array, n, std::move(bf),
+                                                           std::move(vvp));
+                s.release();
             }
         }
     }

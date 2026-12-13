@@ -137,6 +137,36 @@ namespace Gecode {
     void post_view_value_brancher(Home home, ViewArray<View>& x, ViewSel<View>* vs[n], ValSelCommitBase<View, Val>* vsc,
                                   BranchFilter<typename View::VarType> bf,
                                   VarValPrint<typename View::VarType, Val> vvp);
+
+    /**
+     * \brief Selectors created for a brancher that is not yet posted
+     *
+     * Disposes the view selectors and the value selection-commit object it
+     * holds unless release() is called. Call release() right after posting
+     * the brancher that takes them, so an exception while creating them or
+     * posting the brancher does not leak them. A brancher constructor that
+     * throws must not have registered for disposal.
+     */
+    template <class View, int n, class Val>
+    class BranchSelectors {
+    private:
+        /// The space the selectors are allocated in
+        Space& home;
+
+    public:
+        /// View selectors, null until created
+        ViewSel<View>* vs[n] = {};
+        /// Value selection-commit object, null until created
+        ValSelCommitBase<View, Val>* vsc = nullptr;
+        /// Initialize without selectors in \a home
+        explicit BranchSelectors(Space& home);
+        BranchSelectors(const BranchSelectors&) = delete;
+        BranchSelectors& operator=(const BranchSelectors&) = delete;
+        /// Leave the selectors to the brancher that has taken them
+        void release();
+        /// Dispose the selectors that have not been released
+        ~BranchSelectors();
+    };
     //@}
 
     /*
@@ -337,6 +367,28 @@ namespace Gecode {
                 ViewValBrancher<View, n, Val, a, BrancherNoFilter<View>, BrancherNoPrint<View, Val>>::post(
                     home, x, vs, vsc, std::move(bf), std::move(vvp));
         }
+    }
+
+    template <class View, int n, class Val>
+    forceinline
+    BranchSelectors<View, n, Val>::BranchSelectors(Space& home0)
+        : home(home0) {}
+
+    template <class View, int n, class Val>
+    forceinline void
+    BranchSelectors<View, n, Val>::release() {
+        for (int i = 0; i < n; i++)
+            vs[i] = nullptr;
+        vsc = nullptr;
+    }
+
+    template <class View, int n, class Val>
+    forceinline BranchSelectors<View, n, Val>::~BranchSelectors() {
+        for (int i = 0; i < n; i++)
+            if (vs[i] != nullptr)
+                vs[i]->dispose(home);
+        if (vsc != nullptr)
+            vsc->dispose(home);
     }
 
 } // namespace Gecode

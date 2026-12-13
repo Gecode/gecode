@@ -127,6 +127,69 @@ namespace Test::Branch {
 
     FilteredRndTies filtered_rnd_ties;
 
+    /// Space for posting branchings with an invalid function
+    class InvalidFunctionSpace : public Gecode::Space {
+    public:
+        /// Integer variables to branch on
+        Gecode::IntVarArray x;
+        /// Boolean variables to branch on
+        Gecode::BoolVarArray b;
+        /// Initialize space
+        InvalidFunctionSpace() : x(*this, 2, 0, 3), b(*this, 2, 0, 1) {}
+        /// Constructor for cloning
+        InvalidFunctionSpace(InvalidFunctionSpace& s) : Gecode::Space(s) {
+            x.update(*this, s.x);
+            b.update(*this, s.b);
+        }
+        /// Copy space during cloning
+        Gecode::Space*
+        copy() override {
+            return new InvalidFunctionSpace(*this);
+        }
+    };
+
+    /// Test that a branching rejected for an invalid function keeps no selector
+    class InvalidFunction : public Base {
+    public:
+        /// Create and register test
+        InvalidFunction() : Base("Int::Branch::InvalidFunction") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            // Counts the references held by the selectors of rejected branchings
+            std::shared_ptr<int> marker = std::make_shared<int>(0);
+            {
+                InvalidFunctionSpace s;
+                try {
+                    // The view selector exists when the value selection throws
+                    branch(s, s.x, INT_VAR_MERIT_MIN([marker](const Space&, IntVar, int) {
+                               return static_cast<double>(*marker);
+                           }),
+                           INT_VAL(nullptr));
+                    return false;
+                } catch (const Gecode::InvalidFunction&) {
+                    // Expected
+                }
+                try {
+                    // The value selection and the first view selector exist when the second throws
+                    branch(s, s.b,
+                           tiebreak(BOOL_VAR_MERIT_MIN(
+                                        [marker](const Space&, BoolVar, int) { return static_cast<double>(*marker); }),
+                                    BOOL_VAR_MERIT_MAX(nullptr)),
+                           BOOL_VAL([marker](const Space&, BoolVar, int) { return *marker; }));
+                    return false;
+                } catch (const Gecode::InvalidFunction&) {
+                    // Expected
+                }
+            }
+            return marker.use_count() == 1;
+        }
+    };
+
+    InvalidFunction invalid_function;
+
 #ifdef GECODE_HAS_CBS
     /// Independent permutations leave one CBS cache entry after another expires
     class CBSSpace : public Gecode::Space {

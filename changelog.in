@@ -91,6 +91,16 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Dispose variable and value selectors when branch() or assign() throws before
+posting the brancher. If a later step threw, such as a null value or
+tie-breaking merit function, earlier selectors were not disposed. Any merit,
+value, or commit functions they held then leaked along with captured state.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   major
