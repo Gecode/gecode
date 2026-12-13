@@ -71,7 +71,7 @@
 
 [RELEASE]
 Version: 6.6.3
-Date: unreleased
+Date: 2026-12-14
 [DESCRIPTION]
 This release fixes FlatZinc float output, which lost precision and could
 print values that do not parse, so that MiniZinc reported such results as
