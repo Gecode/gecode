@@ -1900,6 +1900,42 @@ namespace Test::LDSB {
         }
     };
 
+    /// %Test that columns_reflect reflects every row of the matrix
+    class ColumnsReflect : public Base {
+    public:
+        /// Initialize test
+        ColumnsReflect() : Base("LDSB::ColumnsReflect") {}
+        /// Perform actual tests
+        bool
+        run() override {
+            // A 2x2 grid over 0..1 has (16 + 4) / 2 = 10 classes under column reflection.
+            auto* s = new EmptyFixture<IntVarArray>(4, 0, 1);
+            IntVarArgs x(s->x);
+            Matrix<IntVarArgs> m(x, 2, 2);
+            Symmetries syms;
+            syms << columns_reflect(m);
+            branch(*s, x, INT_VAR_NONE(), INT_VAL_MIN(), syms);
+            return count_solutions(s) == 10;
+        }
+    };
+
+    /// %Test that values_reflect rejects ranges with more than INT_MAX values
+    class ValuesReflectLimits : public Base {
+    public:
+        /// Initialize test
+        ValuesReflectLimits() : Base("LDSB::ValuesReflect::Limits") {}
+        /// Perform actual tests
+        bool
+        run() override {
+            try {
+                (void)values_reflect(Int::Limits::min, Int::Limits::max);
+            } catch (const Int::OutOfLimits&) {
+                return true;
+            }
+            return false;
+        }
+    };
+
 #ifdef GECODE_HAS_SET_VARS
     /// %Test that set LDSB branching ignores symmetries without variables or values
     class EmptySet : public Base {
@@ -1966,6 +2002,8 @@ namespace Test::LDSB {
     EmptyInt empty_int;
     EmptyBool empty_bool;
     LiteralCompare literal_compare;
+    ColumnsReflect columns_reflect_test;
+    ValuesReflectLimits values_reflect_limits;
 
 #ifdef GECODE_HAS_SET_VARS
     LDSB<ReflectSym1> reflectsym1("ReflectSym1");

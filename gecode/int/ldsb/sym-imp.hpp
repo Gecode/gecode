@@ -120,7 +120,8 @@ namespace Gecode::Int::LDSB {
             maximum = std::max(vs[i], maximum);
             minimum = std::min(vs[i], minimum);
         }
-        values.resize(home, maximum - minimum + 1, minimum);
+        // The span of two ints can exceed int, but not unsigned int.
+        values.resize(home, static_cast<unsigned int>(maximum) - static_cast<unsigned int>(minimum) + 1, minimum);
 
         // Set the bits for the included values.
         for (unsigned int i = 0; i < n; i++) {
