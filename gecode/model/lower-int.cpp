@@ -360,17 +360,16 @@ namespace Gecode::ModelDetail {
     lower_channel(Lowering& lowering, std::uint32_t index) {
         Space& home = lowering.home;
         const BoolIntRecord& record = lowering.store.core->bool_ints[index];
-        const bool bool_literal = (record.operands & BoolIntOperand::bool_literal) != 0;
-        const bool int_literal = (record.operands & BoolIntOperand::int_literal) != 0;
-        const int integer = int_literal ? static_cast<std::int32_t>(record.integer) : 0;
-        const IntPropLevel ipl = static_cast<IntPropLevel>(record.ipl);
-        if (!bool_literal && !int_literal)
-            channel(home, lowering.bools[record.boolean], lowering.ints[record.integer], ipl);
-        else if (!bool_literal)
-            rel(home, lowering.bools[record.boolean], IRT_EQ, integer, ipl);
-        else if (!int_literal)
-            rel(home, lowering.ints[record.integer], IRT_EQ, static_cast<int>(record.boolean), ipl);
-        else if (record.boolean != record.integer) // both literals: compare the stored 32-bit patterns
+        const ModelBoolOperand b = record.bool_operand();
+        const ModelIntOperand x = record.int_operand();
+        const IntPropLevel ipl = record.ipl.get();
+        if (!b.is_constant() && !x.is_constant())
+            channel(home, lowering.var(b.variable()), lowering.var(x.variable()), ipl);
+        else if (!b.is_constant())
+            rel(home, lowering.var(b.variable()), IRT_EQ, x.constant(), ipl);
+        else if (!x.is_constant())
+            rel(home, lowering.var(x.variable()), IRT_EQ, b.constant() ? 1 : 0, ipl);
+        else if ((b.constant() ? 1 : 0) != x.constant())
             home.fail();
     }
 

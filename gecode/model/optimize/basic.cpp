@@ -2887,28 +2887,24 @@ namespace Gecode {
                 const auto& old = from.tables[operation.index];
                 auto& target = ensure_module(s.lookups);
                 const std::size_t tuples_end = target.tuples.size();
-                const auto [span, new_span] = table_payload_spans.insert({old.tuple_first, old.tuple_count});
+                const auto [span, new_span] = table_payload_spans.insert({old.tuples.first, old.tuples.count});
                 if (new_span)
                     table_payload_targets.push_back(absent);
                 const bool new_payload = table_payload_targets[span] == absent;
-                if (new_payload) {
-                    table_payload_targets[span] =
-                        append_span(target.tuples, from.tuples, old.tuple_first, old.tuple_count);
-                }
-                const std::uint32_t tuple_first = table_payload_targets[span];
+                if (new_payload)
+                    table_payload_targets[span] = target.tuples.append(from.tuples[old.tuples]).first;
                 auto record = old;
-                record.variable_first =
-                    append_span(target.variables, from.variables, old.variable_first, old.variable_count);
+                record.variables = target.variables.append(from.variables[old.variables]);
                 record.presence_first = static_cast<std::uint32_t>(target.table_presences.size());
-                if (old.flags & 1U)
-                    append_span(target.table_presences, from.table_presences, old.presence_first, old.variable_count);
-                record.tuple_first = tuple_first;
+                if (old.flags & ModelDetail::TableFlag::optional)
+                    target.table_presences.append(from.table_presences[old.presences()]);
+                record.tuples.first = table_payload_targets[span];
                 const Operation copied{static_cast<std::uint32_t>(target.tables.size()), operation.kind};
                 target.tables.push_back(record);
                 remap(copied);
                 if (!retain(copied)) {
                     target.tables.pop_back();
-                    target.variables.resize(record.variable_first);
+                    target.variables.resize(record.variables.first);
                     target.table_presences.resize(record.presence_first);
                     if (new_payload) {
                         table_payload_targets[span] = absent;

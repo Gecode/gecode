@@ -151,7 +151,7 @@ namespace Gecode::ModelDetail {
         template <class Post>
         void
         post_controlled(Space& home, const TableRecord& r, const TableControl& control, Post post) {
-            const ReifyMode mode = static_cast<ReifyMode>(r.mode);
+            const ReifyMode mode = r.mode.get();
             if (!control.controlled)
                 post();
             else if (r.flags & TableFlag::false_control)
@@ -176,20 +176,20 @@ namespace Gecode::ModelDetail {
         /// Return the integer variables of table record \a r.
         IntVarArgs
         table_ints(const Lowering& lowering, const TableRecord& r) {
-            const LookupModule& lookups = *lowering.store.lookups;
-            IntVarArgs x(static_cast<int>(r.variable_count));
+            const auto variables = r.int_variables(lowering.store.lookups->variables);
+            IntVarArgs x(static_cast<int>(variables.size()));
             for (int i = 0; i < x.size(); i++)
-                x[i] = lowering.ints[lookups.variables[r.variable_first + i]];
+                x[i] = lowering.var(variables[i]);
             return x;
         }
 
         /// Return the Boolean variables of table record \a r.
         BoolVarArgs
         table_bools(const Lowering& lowering, const TableRecord& r) {
-            const LookupModule& lookups = *lowering.store.lookups;
-            BoolVarArgs x(static_cast<int>(r.variable_count));
+            const auto variables = r.bool_variables(lowering.store.lookups->variables);
+            BoolVarArgs x(static_cast<int>(variables.size()));
             for (int i = 0; i < x.size(); i++)
-                x[i] = lowering.bools[lookups.variables[r.variable_first + i]];
+                x[i] = lowering.var(variables[i]);
             return x;
         }
 
@@ -199,8 +199,8 @@ namespace Gecode::ModelDetail {
         post_table_domain(Lowering& lowering, const TableRecord& r, const TableControl& control, IntPropLevel ipl) {
             Space& home = lowering.home;
             const LookupModule& lookups = *lowering.store.lookups;
-            const IntSet domain = range_set(lookups.tuples, r.tuple_first, static_cast<int>(r.tuple_count / 2));
-            IntVar x = lowering.ints[lookups.variables[r.variable_first]];
+            const IntSet domain = range_set(lookups.tuples, r.tuples.first, static_cast<int>(r.tuples.count / 2));
+            IntVar x = lowering.var(r.int_variables(lookups.variables)[0]);
             post_controlled(home, r, control, [&](auto... reify) { dom(home, x, domain, reify..., ipl); });
         }
 
@@ -228,11 +228,11 @@ namespace Gecode::ModelDetail {
             Space& home = lowering.home;
             if (boolean) {
                 const BoolVarArgs x = table_bools(lowering, r);
-                const BoolVar& value = lowering.bools[r.value];
+                const BoolVar& value = lowering.var(r.bool_value());
                 post_controlled(home, r, control, [&](auto... reify) { member(home, x, value, reify..., ipl); });
             } else {
                 const IntVarArgs x = table_ints(lowering, r);
-                const IntVar& value = lowering.ints[r.value];
+                const IntVar& value = lowering.var(r.int_value());
                 post_controlled(home, r, control, [&](auto... reify) { member(home, x, value, reify..., ipl); });
             }
         }
@@ -244,25 +244,27 @@ namespace Gecode::ModelDetail {
                                    IntPropLevel ipl) {
             Space& home = lowering.home;
             const LookupModule& lookups = *lowering.store.lookups;
-            const int n = static_cast<int>(r.variable_count);
+            const ModelBoolIndexes presences(lookups.table_presences[r.presences()]);
+            const int n = static_cast<int>(presences.size());
             BoolVarArgs matches(n);
             for (int i = 0; i < n; i++) {
                 BoolVar equal(home, 0, 1), active(home, 0, 1);
-                const std::uint32_t variable = lookups.variables[r.variable_first + i];
                 if (boolean)
-                    rel(home, lowering.bools[variable], IRT_EQ, lowering.bools[r.value], Reify(equal, RM_EQV), ipl);
+                    rel(home, lowering.var(r.bool_variables(lookups.variables)[i]), IRT_EQ,
+                        lowering.var(r.bool_value()), Reify(equal, RM_EQV), ipl);
                 else
-                    rel(home, lowering.ints[variable], IRT_EQ, lowering.ints[r.value], Reify(equal, RM_EQV), ipl);
+                    rel(home, lowering.var(r.int_variables(lookups.variables)[i]), IRT_EQ, lowering.var(r.int_value()),
+                        Reify(equal, RM_EQV), ipl);
                 BoolVarArgs pair(2);
                 pair[0] = equal;
-                pair[1] = lowering.bools[lookups.table_presences[r.presence_first + i]];
+                pair[1] = lowering.var(presences[i]);
                 rel(home, BOT_AND, pair, active, ipl);
                 matches[i] = active;
             }
             BoolVar sat(home, 0, 1);
             rel(home, BOT_OR, matches, sat, ipl);
             if (control.controlled && !(r.flags & TableFlag::control_literal))
-                rel(home, sat, IRT_EQ, 1, Reify(control.control, static_cast<ReifyMode>(r.mode)), ipl);
+                rel(home, sat, IRT_EQ, 1, Reify(control.control, r.mode.get()), ipl);
             else if (!control.controlled || control.literal)
                 rel(home, sat, IRT_EQ, 1, ipl);
         }
@@ -274,21 +276,22 @@ namespace Gecode::ModelDetail {
         Space& home = lowering.home;
         const LookupModule& lookups = *lowering.store.lookups;
         const TableRecord& r = lookups.tables[index];
-        const int n = static_cast<int>(r.variable_count);
-        const IntPropLevel ipl = static_cast<IntPropLevel>(r.ipl);
-        const bool boolean = r.kind == ModelTableKind::BooleanTable || r.kind == ModelTableKind::BooleanMember;
+        const IntPropLevel ipl = r.ipl.get();
+        const bool boolean = r.variable_type() == ModelVariableType::Boolean;
         const bool tuple_kind = r.kind == ModelTableKind::IntegerTable || r.kind == ModelTableKind::BooleanTable;
         const bool optional = (r.flags & TableFlag::optional) != 0;
         const bool variable_control = (r.flags & TableFlag::reified) && !(r.flags & TableFlag::control_literal);
         TableControl control{(r.flags & TableFlag::reified) != 0, (r.flags & TableFlag::true_control) != 0, BoolVar()};
         if (variable_control)
-            control.control = lowering.bools[r.control];
+            control.control = lowering.var(r.control);
         if (optional && tuple_kind) {
             // The tuples need hold only when every variable is present.
+            const ModelBoolIndexes presences(lookups.table_presences[r.presences()]);
+            const int n = static_cast<int>(presences.size());
             BoolVarArgs guards(n + (variable_control ? 1 : 0));
             for (int i = 0; i < n; i++)
-                guards[i] = lowering.bools[lookups.table_presences[r.presence_first + i]];
-            if (guards.size() > n)
+                guards[i] = lowering.var(presences[i]);
+            if (variable_control)
                 guards[n] = control.control;
             control.control = BoolVar(home, 0, 1);
             rel(home, BOT_AND, guards, control.control, ipl);

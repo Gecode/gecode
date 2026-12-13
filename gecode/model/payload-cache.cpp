@@ -41,16 +41,17 @@ namespace Gecode::ModelDetail {
         /// with its representation.
         TupleSet
         table_tuple_set(const LookupModule& lookups, const TableRecord& r) {
-            assert(r.variable_count && r.tuple_count % r.variable_count == 0);
-            const int arity = static_cast<int>(r.variable_count);
+            assert(r.variables.count && r.tuples.count % r.variables.count == 0);
+            const int arity = static_cast<int>(r.variables.count);
+            const std::span<const int> rows = lookups.tuples[r.tuples];
             TupleSet tuples(arity);
             IntArgs row(arity);
-            for (std::uint32_t first = 0; first < r.tuple_count; first += r.variable_count) {
+            for (std::uint32_t first = 0; first < rows.size(); first += r.variables.count) {
                 for (int column = 0; column < arity; column++)
-                    row[column] = lookups.tuples[r.tuple_first + first + column];
+                    row[column] = rows[first + column];
                 tuples.add(row);
             }
-            tuples.finalize(static_cast<ExtensionalPropKind>(r.representation));
+            tuples.finalize(r.representation.get());
             return tuples;
         }
 
@@ -109,16 +110,16 @@ namespace Gecode::ModelDetail {
     PayloadCache::Entry<TupleSet>
     PayloadCache::tuple_set(const LookupModule& lookups, const TableRecord& r) {
         const std::scoped_lock lock(_mutex);
-        const std::uint32_t rows = _rows.insert(lookups.tuples.data() + r.tuple_first, r.tuple_count).first;
-        const std::uint32_t key[] = {rows, r.variable_count, r.representation};
+        const std::uint32_t rows = _rows.insert(lookups.tuples[r.tuples].data(), r.tuples.count).first;
+        const std::uint32_t key[] = {rows, r.variables.count, static_cast<std::uint32_t>(r.representation.get())};
         return find_or_add(_table_keys, _tuple_sets, key, std::size(key), [&] { return table_tuple_set(lookups, r); });
     }
 
     void
     PayloadCache::add(const LookupModule& lookups, const TableRecord& r, const TupleSet& tuples) {
         const std::scoped_lock lock(_mutex);
-        const std::uint32_t rows = _rows.insert(lookups.tuples.data() + r.tuple_first, r.tuple_count).first;
-        const std::uint32_t key[] = {rows, r.variable_count, r.representation};
+        const std::uint32_t rows = _rows.insert(lookups.tuples[r.tuples].data(), r.tuples.count).first;
+        const std::uint32_t key[] = {rows, r.variables.count, static_cast<std::uint32_t>(r.representation.get())};
         (void)find_or_add(_table_keys, _tuple_sets, key, std::size(key), [&] { return tuples; });
     }
 
