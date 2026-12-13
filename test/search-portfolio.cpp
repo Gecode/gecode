@@ -197,6 +197,33 @@ namespace Test::SearchPortfolio {
         return false;
     }
 
+    /// Thread that joins when it goes out of scope, even when next() throws
+    class JoiningThread {
+    private:
+        std::thread thread;
+
+    public:
+        JoiningThread() = default;
+        template <class F>
+        explicit JoiningThread(F f) : thread(std::move(f)) {}
+        JoiningThread(const JoiningThread&) = delete;
+        JoiningThread& operator=(const JoiningThread&) = delete;
+        ~JoiningThread() {
+            join();
+        }
+        /// Run \a f in the thread, which must not be running
+        template <class F>
+        void
+        start(F f) {
+            thread = std::thread(std::move(f));
+        }
+        void
+        join() {
+            if (thread.joinable())
+                thread.join();
+        }
+    };
+
     /// Asset that waits until stopped or until \a done holds
     class WaitingAsset : public Search::PortfolioAsset {
     protected:
@@ -394,16 +421,14 @@ namespace Test::SearchPortfolio {
             else if (how == How::Failures)
                 limit.reset(Search::Stop::fail(500));
             deferred.limit.store(limit.get());
-            // A jthread joins even when next() throws
-            std::jthread stopper;
+            JoiningThread stopper;
             if (how == How::Call)
-                stopper = std::jthread([&p] {
+                stopper.start([&p] {
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
                     p.stop();
                 });
             Space* second = p.next();
-            if (stopper.joinable())
-                stopper.join();
+            stopper.join();
             if (second != nullptr) {
                 delete second;
                 return false;
@@ -620,8 +645,7 @@ namespace Test::SearchPortfolio {
                 Portfolio p(o);
                 p.add([small](const Search::Options& a) { return std::make_unique<Reporter>(a, small); }, small_share);
                 p.add([large](const Search::Options& a) { return std::make_unique<Reporter>(a, large); }, large_share);
-                // A jthread joins even when next() throws
-                std::jthread stopper([&p, small, large] { stop_when_reported(p, *small, *large); });
+                JoiningThread stopper([&p, small, large] { stop_when_reported(p, *small, *large); });
                 Space* s = p.next();
                 stopper.join();
                 if ((s != nullptr) || (p.end_reason() != Search::EndReason::Limit))
