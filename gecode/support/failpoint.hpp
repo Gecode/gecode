@@ -53,6 +53,7 @@ namespace Gecode::Support::FailPoint {
         AdvisorCopy,
         DerivedSpaceCopy,
         LocalObjectCopy,
+        IntVarPairBuffer,
         SpaceDisposeNoticeArray,
         SpaceDisposalArray,
         MiniModel,

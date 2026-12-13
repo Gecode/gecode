@@ -526,6 +526,103 @@ namespace Test::Fault {
         return false;
     }
 
+    class IntVarPairSpace : public Space {
+    public:
+        IntVar x;
+        explicit IntVarPairSpace(const IntSet& d) : x(*this, d) {}
+        IntVarPairSpace(IntVarPairSpace& s) : Space(s) {
+            x.update(*this, s.x);
+        }
+        Space*
+        copy() override {
+            return new IntVarPairSpace(*this);
+        }
+    };
+
+    static bool
+    int_var_pair_buffer_failures_are_recoverable() {
+        FaultScope scope;
+        const int ranges[][2] = {{0, 2}, {200, 240}};
+        IntVarPairSpace source(IntSet(ranges, 2));
+        if ((source.status() == SS_FAILED) || !source.x.in(1))
+            return false;
+
+        Support::FailPoint::fail_after(Phase::IntVarPairBuffer, 0);
+        try {
+            Space* failed = source.clone();
+            delete failed;
+            Support::FailPoint::reset();
+            return false;
+        } catch (const MemoryExhausted&) {
+            Support::FailPoint::reset();
+        } catch (...) {
+            Support::FailPoint::reset();
+            return false;
+        }
+        if (!source.x.in(1))
+            return false;
+
+        IntVarPairSpace* clone = source.clone();
+        Int::IntView clone_view(clone->x);
+        // Split the clone's ranges until a split must grow the array
+        Support::FailPoint::fail_after(Phase::IntVarPairBuffer, 0);
+        int v = 201;
+        unsigned int size = 0U;
+        try {
+            for (; v < 240; v += 2) {
+                size = clone->x.size();
+                (void)clone_view.nq(*clone, v);
+            }
+            Support::FailPoint::reset();
+            delete clone;
+            return false;
+        } catch (const MemoryExhausted&) {
+            Support::FailPoint::reset();
+        } catch (...) {
+            Support::FailPoint::reset();
+            delete clone;
+            return false;
+        }
+        if (!clone->x.in(v) || clone->x.size() != size) {
+            delete clone;
+            return false;
+        }
+        (void)clone_view.nq(*clone, v);
+        const bool ok = (clone->status() != SS_FAILED) && !clone->x.in(v) && source.x.in(v);
+        delete clone;
+        return ok;
+    }
+
+    static bool
+    int_var_dependent_tell_failure_keeps_domain() {
+        FaultScope scope;
+        const int ranges[][2] = {{0, 300}, {400, 1000}};
+        IntVarPairSpace s(IntSet(ranges, 2));
+        Int::IntView x(s.x);
+        // The result has more ranges than the domain's array can hold
+        Iter::Ranges::Array::Range keep[] = {{0, 10}, {20, 30}, {40, 50}, {600, 700}};
+        Iter::Ranges::Array failing(keep, 4);
+        Support::FailPoint::fail_after(Phase::IntVarPairBuffer, 0);
+        try {
+            (void)x.inter_r(s, failing, true);
+            Support::FailPoint::reset();
+            return false;
+        } catch (const MemoryExhausted&) {
+            Support::FailPoint::reset();
+        } catch (...) {
+            Support::FailPoint::reset();
+            return false;
+        }
+        IntVarRanges r(s.x);
+        if ((s.x.size() != 902) || (r.min() != 0) || (r.max() != 300))
+            return false;
+        ++r;
+        if ((r.min() != 400) || (r.max() != 1000))
+            return false;
+        Iter::Ranges::Array retry(keep, 4);
+        return (x.inter_r(s, retry, true) == Int::ME_INT_BND) && (s.x.size() == 134) && (s.status() != SS_FAILED);
+    }
+
     static bool
     clone_after_failed_advisor_copy() {
         FaultScope scope;
@@ -1445,6 +1542,15 @@ namespace Test::Fault {
         }
     };
 
+    class IntVarPairBuffer : public Base {
+    public:
+        IntVarPairBuffer() : Base("Fault::IntVar::PairBuffer") {}
+        bool
+        run() override {
+            return int_var_pair_buffer_failures_are_recoverable() && int_var_dependent_tell_failure_keeps_domain();
+        }
+    };
+
     class MiniModelHeapFailures : public Base {
     public:
         MiniModelHeapFailures() : Base("Fault::MiniModel::HeapFailures") {}
@@ -1670,6 +1776,7 @@ namespace Test::Fault {
     HeapAllocation heap_allocation;
     HeapReallocation heap_reallocation;
     IntSetHeapFailures int_set_heap_failures;
+    IntVarPairBuffer int_var_pair_buffer;
     TupleSetHeapFailures tuple_set_heap_failures;
     MiniModelDefaultNodes minimodel_default_nodes;
     MiniModelBoolMiscHeapFailure minimodel_bool_misc_heap_failure;
