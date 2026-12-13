@@ -1,8 +1,0 @@
-schema_version = 1
-tag = "compact-word"
-title = "Compact domains with inline words"
-objective = "Develop compact pairs plus inline-word domains alongside the pair-only control, preserving semantics and establishing model-level performance."
-branch = "feature/compact-word"
-lifecycle = "open"
-parent = "compact"
-base_commit = "b69e49bd5cf312dc0ecfc5b56a1c4529ef97a19f"
