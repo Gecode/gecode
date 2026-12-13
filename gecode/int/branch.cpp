@@ -54,19 +54,22 @@ namespace Gecode {
             throw UnsupportedLastConflict("Int::branch");
         vars.expand(home, x);
         ViewArray<IntView> xv(home, x);
-        ViewSel<IntView>* vs[1] = {Branch::view_selection(home, vars)};
+        BranchSelectors<IntView, 1, int> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
         switch (vals.select()) {
         case IntValBranch::SEL_VALUES_MIN:
-            Branch::post_view_values_brancher<1, true>(home, xv, vs, std::move(bf), std::move(vvp));
+            Branch::post_view_values_brancher<1, true>(home, xv, s.vs, std::move(bf), std::move(vvp));
             break;
         case IntValBranch::SEL_VALUES_MAX:
-            Branch::post_view_values_brancher<1, false>(home, xv, vs, std::move(bf), std::move(vvp));
+            Branch::post_view_values_brancher<1, false>(home, xv, s.vs, std::move(bf), std::move(vvp));
             break;
         default:
-            post_binary_brancher<IntView, 1, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                  vars.last_conflict(), std::move(bf), std::move(vvp));
+            s.vsc = Branch::value_selection_commit(home, vals);
+            post_binary_brancher<IntView, 1, int>(home, xv, s.vs, s.vsc, vars.last_conflict(), std::move(bf),
+                                                  std::move(vvp));
             break;
         }
+        s.release();
     }
 
     void
@@ -93,46 +96,59 @@ namespace Gecode {
         } else {
             ViewArray<IntView> xv(home, x);
             if (vars.c.select() == IntVarBranch::SEL_NONE) {
-                ViewSel<IntView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
+                BranchSelectors<IntView, 2, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
                 switch (vals.select()) {
                 case IntValBranch::SEL_VALUES_MIN:
-                    Branch::post_view_values_brancher<2, true>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<2, true>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 case IntValBranch::SEL_VALUES_MAX:
-                    Branch::post_view_values_brancher<2, false>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<2, false>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_binary_brancher<IntView, 2, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
+                    s.vsc = Branch::value_selection_commit(home, vals);
+                    post_binary_brancher<IntView, 2, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
+                                                          std::move(vvp));
                 }
+                s.release();
             } else if (vars.d.select() == IntVarBranch::SEL_NONE) {
-                ViewSel<IntView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c)};
+                BranchSelectors<IntView, 3, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
                 switch (vals.select()) {
                 case IntValBranch::SEL_VALUES_MIN:
-                    Branch::post_view_values_brancher<3, true>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<3, true>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 case IntValBranch::SEL_VALUES_MAX:
-                    Branch::post_view_values_brancher<3, false>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<3, false>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_binary_brancher<IntView, 3, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
+                    s.vsc = Branch::value_selection_commit(home, vals);
+                    post_binary_brancher<IntView, 3, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
+                                                          std::move(vvp));
                 }
+                s.release();
             } else {
-                ViewSel<IntView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
+                BranchSelectors<IntView, 4, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
                 switch (vals.select()) {
                 case IntValBranch::SEL_VALUES_MIN:
-                    Branch::post_view_values_brancher<4, true>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<4, true>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 case IntValBranch::SEL_VALUES_MAX:
-                    Branch::post_view_values_brancher<4, false>(home, xv, vs, std::move(bf), std::move(vvp));
+                    Branch::post_view_values_brancher<4, false>(home, xv, s.vs, std::move(bf), std::move(vvp));
                     break;
                 default:
-                    post_binary_brancher<IntView, 4, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                          vars.a.last_conflict(), std::move(bf), std::move(vvp));
+                    s.vsc = Branch::value_selection_commit(home, vals);
+                    post_binary_brancher<IntView, 4, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
+                                                          std::move(vvp));
                 }
+                s.release();
             }
         }
     }
@@ -154,9 +170,11 @@ namespace Gecode {
             throw UnsupportedLastConflict("Int::assign");
         vars.expand(home, x);
         ViewArray<IntView> xv(home, x);
-        ViewSel<IntView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_view_value_brancher<IntView, 1, int, 1>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                     std::move(bf), std::move(vvp));
+        BranchSelectors<IntView, 1, int> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_view_value_brancher<IntView, 1, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+        s.release();
     }
 
     void
@@ -183,19 +201,29 @@ namespace Gecode {
         } else {
             ViewArray<IntView> xv(home, x);
             if (vars.c.select() == IntVarBranch::SEL_NONE) {
-                ViewSel<IntView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
-                post_view_value_brancher<IntView, 2, int, 1>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                             std::move(bf), std::move(vvp));
+                BranchSelectors<IntView, 2, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                post_view_value_brancher<IntView, 2, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             } else if (vars.d.select() == IntVarBranch::SEL_NONE) {
-                ViewSel<IntView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c)};
-                post_view_value_brancher<IntView, 3, int, 1>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                             std::move(bf), std::move(vvp));
+                BranchSelectors<IntView, 3, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                post_view_value_brancher<IntView, 3, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             } else {
-                ViewSel<IntView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                           Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
-                post_view_value_brancher<IntView, 4, int, 1>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                             std::move(bf), std::move(vvp));
+                BranchSelectors<IntView, 4, int> s(home);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                post_view_value_brancher<IntView, 4, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             }
         }
     }
@@ -215,9 +243,12 @@ namespace Gecode {
             return;
         vars.expand(home, x);
         ViewArray<BoolView> xv(home, x);
-        ViewSel<BoolView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_binary_brancher<BoolView, 1, int>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                               vars.last_conflict(), std::move(bf), std::move(vvp));
+        BranchSelectors<BoolView, 1, int> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_binary_brancher<BoolView, 1, int>(home, xv, s.vs, s.vsc, vars.last_conflict(), std::move(bf),
+                                               std::move(vvp));
+        s.release();
     }
 
     void
@@ -241,21 +272,33 @@ namespace Gecode {
             branch(home, x, std::move(vars.a), vals, std::move(bf), std::move(vvp));
         } else {
             ViewArray<BoolView> xv(home, x);
-            ValSelCommitBase<BoolView, int>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == BoolVarBranch::SEL_NONE) {
-                ViewSel<BoolView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
-                post_binary_brancher<BoolView, 2, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                BranchSelectors<BoolView, 2, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                post_binary_brancher<BoolView, 2, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
                                                        std::move(vvp));
+                s.release();
             } else if (vars.d.select() == BoolVarBranch::SEL_NONE) {
-                ViewSel<BoolView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                            Branch::view_selection(home, vars.c)};
-                post_binary_brancher<BoolView, 3, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                BranchSelectors<BoolView, 3, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                post_binary_brancher<BoolView, 3, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
                                                        std::move(vvp));
+                s.release();
             } else {
-                ViewSel<BoolView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                            Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
-                post_binary_brancher<BoolView, 4, int>(home, xv, vs, vsc, vars.a.last_conflict(), std::move(bf),
+                BranchSelectors<BoolView, 4, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                post_binary_brancher<BoolView, 4, int>(home, xv, s.vs, s.vsc, vars.a.last_conflict(), std::move(bf),
                                                        std::move(vvp));
+                s.release();
             }
         }
     }
@@ -277,9 +320,11 @@ namespace Gecode {
             throw UnsupportedLastConflict("Int::assign");
         vars.expand(home, x);
         ViewArray<BoolView> xv(home, x);
-        ViewSel<BoolView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_view_value_brancher<BoolView, 1, int, 1>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                      std::move(bf), std::move(vvp));
+        BranchSelectors<BoolView, 1, int> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_view_value_brancher<BoolView, 1, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+        s.release();
     }
 
     void
@@ -305,18 +350,30 @@ namespace Gecode {
             assign(home, x, std::move(vars.a), vals, std::move(bf), std::move(vvp));
         } else {
             ViewArray<BoolView> xv(home, x);
-            ValSelCommitBase<BoolView, int>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == BoolVarBranch::SEL_NONE) {
-                ViewSel<BoolView>* vs[2] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b)};
-                post_view_value_brancher<BoolView, 2, int, 1>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                BranchSelectors<BoolView, 2, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                post_view_value_brancher<BoolView, 2, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             } else if (vars.d.select() == BoolVarBranch::SEL_NONE) {
-                ViewSel<BoolView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                            Branch::view_selection(home, vars.c)};
-                post_view_value_brancher<BoolView, 3, int, 1>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                BranchSelectors<BoolView, 3, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                post_view_value_brancher<BoolView, 3, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             } else {
-                ViewSel<BoolView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                            Branch::view_selection(home, vars.c), Branch::view_selection(home, vars.d)};
-                post_view_value_brancher<BoolView, 4, int, 1>(home, xv, vs, vsc, std::move(bf), std::move(vvp));
+                BranchSelectors<BoolView, 4, int> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                post_view_value_brancher<BoolView, 4, int, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+                s.release();
             }
         }
     }

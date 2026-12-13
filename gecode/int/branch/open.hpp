@@ -259,11 +259,13 @@ namespace Gecode::Int::Branch {
         static void
         post(Home home, OpenViewList<View> list, VarBranch vars[n], ValSelCommitBase<View, int>* vsc, bool values_min,
              BranchFilter<Var> bf, VarValPrint<Var, int> vvp) {
-            ViewSel<View>* vs[n];
+            BranchSelectors<View, n, int> s(home);
+            s.vsc = vsc;
             for (int i = 0; i < n; i++)
-                vs[i] = view_selection(home, vars[i]);
-            (void)new (home) OpenListBrancher(home, list, vs, vsc, values_min, vars[0].select() == VarBranch::SEL_NONE,
-                                              std::move(bf), std::move(vvp));
+                s.vs[i] = view_selection(home, vars[i]);
+            (void)new (home) OpenListBrancher(home, list, s.vs, s.vsc, values_min,
+                                              vars[0].select() == VarBranch::SEL_NONE, std::move(bf), std::move(vvp));
+            s.release();
         }
     };
 

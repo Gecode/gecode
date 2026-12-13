@@ -42,9 +42,12 @@ namespace Gecode {
             return;
         vars.expand(home, x);
         ViewArray<FloatView> xv(home, x);
-        ViewSel<FloatView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_binary_brancher<FloatView, 1, FloatNumBranch>(home, xv, vs, Branch::value_selection_commit(home, vals),
-                                                           vars.last_conflict(), std::move(bf), std::move(vvp));
+        BranchSelectors<FloatView, 1, FloatNumBranch> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_binary_brancher<FloatView, 1, FloatNumBranch>(home, xv, s.vs, s.vsc, vars.last_conflict(), std::move(bf),
+                                                           std::move(vvp));
+        s.release();
     }
 
     void
@@ -68,23 +71,33 @@ namespace Gecode {
             branch(home, x, std::move(vars.a), vals, std::move(bf), std::move(vvp));
         } else {
             ViewArray<FloatView> xv(home, x);
-            ValSelCommitBase<FloatView, FloatNumBranch>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == FloatVarBranch::SEL_NONE) {
-                ViewSel<FloatView>* vs[2] = {Branch::view_selection(home, vars.a),
-                                             Branch::view_selection(home, vars.b)};
-                post_binary_brancher<FloatView, 2, FloatNumBranch>(home, xv, vs, vsc, vars.a.last_conflict(),
+                BranchSelectors<FloatView, 2, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                post_binary_brancher<FloatView, 2, FloatNumBranch>(home, xv, s.vs, s.vsc, vars.a.last_conflict(),
                                                                    std::move(bf), std::move(vvp));
+                s.release();
             } else if (vars.d.select() == FloatVarBranch::SEL_NONE) {
-                ViewSel<FloatView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                             Branch::view_selection(home, vars.c)};
-                post_binary_brancher<FloatView, 3, FloatNumBranch>(home, xv, vs, vsc, vars.a.last_conflict(),
+                BranchSelectors<FloatView, 3, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                post_binary_brancher<FloatView, 3, FloatNumBranch>(home, xv, s.vs, s.vsc, vars.a.last_conflict(),
                                                                    std::move(bf), std::move(vvp));
+                s.release();
             } else {
-                ViewSel<FloatView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                             Branch::view_selection(home, vars.c),
-                                             Branch::view_selection(home, vars.d)};
-                post_binary_brancher<FloatView, 4, FloatNumBranch>(home, xv, vs, vsc, vars.a.last_conflict(),
+                BranchSelectors<FloatView, 4, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                post_binary_brancher<FloatView, 4, FloatNumBranch>(home, xv, s.vs, s.vsc, vars.a.last_conflict(),
                                                                    std::move(bf), std::move(vvp));
+                s.release();
             }
         }
     }
@@ -106,9 +119,11 @@ namespace Gecode {
             throw UnsupportedLastConflict("Float::assign");
         vars.expand(home, x);
         ViewArray<FloatView> xv(home, x);
-        ViewSel<FloatView>* vs[1] = {Branch::view_selection(home, vars)};
-        post_view_value_brancher<FloatView, 1, FloatNumBranch, 1>(
-            home, xv, vs, Branch::value_selection_commit(home, vals), std::move(bf), std::move(vvp));
+        BranchSelectors<FloatView, 1, FloatNumBranch> s(home);
+        s.vs[0] = Branch::view_selection(home, vars);
+        s.vsc = Branch::value_selection_commit(home, vals);
+        post_view_value_brancher<FloatView, 1, FloatNumBranch, 1>(home, xv, s.vs, s.vsc, std::move(bf), std::move(vvp));
+        s.release();
     }
 
     void
@@ -134,23 +149,33 @@ namespace Gecode {
             assign(home, x, std::move(vars.a), vals, std::move(bf), std::move(vvp));
         } else {
             ViewArray<FloatView> xv(home, x);
-            ValSelCommitBase<FloatView, FloatNumBranch>* vsc = Branch::value_selection_commit(home, vals);
             if (vars.c.select() == FloatVarBranch::SEL_NONE) {
-                ViewSel<FloatView>* vs[2] = {Branch::view_selection(home, vars.a),
-                                             Branch::view_selection(home, vars.b)};
-                post_view_value_brancher<FloatView, 2, FloatNumBranch, 1>(home, xv, vs, vsc, std::move(bf),
+                BranchSelectors<FloatView, 2, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                post_view_value_brancher<FloatView, 2, FloatNumBranch, 1>(home, xv, s.vs, s.vsc, std::move(bf),
                                                                           std::move(vvp));
+                s.release();
             } else if (vars.d.select() == FloatVarBranch::SEL_NONE) {
-                ViewSel<FloatView>* vs[3] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                             Branch::view_selection(home, vars.c)};
-                post_view_value_brancher<FloatView, 3, FloatNumBranch, 1>(home, xv, vs, vsc, std::move(bf),
+                BranchSelectors<FloatView, 3, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                post_view_value_brancher<FloatView, 3, FloatNumBranch, 1>(home, xv, s.vs, s.vsc, std::move(bf),
                                                                           std::move(vvp));
+                s.release();
             } else {
-                ViewSel<FloatView>* vs[4] = {Branch::view_selection(home, vars.a), Branch::view_selection(home, vars.b),
-                                             Branch::view_selection(home, vars.c),
-                                             Branch::view_selection(home, vars.d)};
-                post_view_value_brancher<FloatView, 4, FloatNumBranch, 1>(home, xv, vs, vsc, std::move(bf),
+                BranchSelectors<FloatView, 4, FloatNumBranch> s(home);
+                s.vsc = Branch::value_selection_commit(home, vals);
+                s.vs[0] = Branch::view_selection(home, vars.a);
+                s.vs[1] = Branch::view_selection(home, vars.b);
+                s.vs[2] = Branch::view_selection(home, vars.c);
+                s.vs[3] = Branch::view_selection(home, vars.d);
+                post_view_value_brancher<FloatView, 4, FloatNumBranch, 1>(home, xv, s.vs, s.vsc, std::move(bf),
                                                                           std::move(vvp));
+                s.release();
             }
         }
     }
