@@ -53,10 +53,13 @@ namespace Gecode {
         ModelDetail::StoreEdit edit(s, "channel(Model)");
         auto& records = edit.family(s.core).bool_ints;
         const std::uint32_t record = edit.reserve(records, 1);
-        records.push_back({bool_literal ? static_cast<std::uint32_t>(boolean) : ModelDetail::handle_index(boolean),
-                           int_literal ? static_cast<std::uint32_t>(static_cast<std::int32_t>(integer))
-                                       : ModelDetail::handle_index(integer),
-                           static_cast<unsigned char>(opcode), operands, static_cast<unsigned char>(ipl), 0});
+        records.push_back(
+            {.boolean = bool_literal ? static_cast<std::uint32_t>(boolean) : ModelDetail::handle_index(boolean),
+             .integer = int_literal ? static_cast<std::uint32_t>(static_cast<std::int32_t>(integer))
+                                    : ModelDetail::handle_index(integer),
+             .opcode = opcode,
+             .operands = operands,
+             .ipl = ipl});
         const ModelDetail::OperationKind kind = opcode == ModelDetail::BoolIntOpcode::Bool2Int
                                                     ? ModelDetail::OperationKind::Bool2Int
                                                     : ModelDetail::OperationKind::Channel;

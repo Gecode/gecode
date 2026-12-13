@@ -43,6 +43,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -59,6 +60,12 @@ namespace Gecode::ModelDetail {
         const std::size_t doubled = capacity > limit / 2 ? limit : capacity * 2;
         return doubled > required ? doubled : required;
     }
+
+    /// A range of \a count elements from \a first in a Pool<T>.
+    template <class T>
+    struct Slice {
+        std::uint32_t first = 0, count = 0;
+    };
 
     /// Growable heap array with 32-bit size and a std::vector-like interface.
     /// Growth is strongly exception safe and may take arguments that alias it.
@@ -222,6 +229,12 @@ namespace Gecode::ModelDetail {
             assert(i < _size);
             return _data[i];
         }
+        /// Return the elements of \a s.
+        std::span<const T>
+        operator[](Slice<T> s) const noexcept {
+            assert(s.first <= _size && s.count <= _size - s.first);
+            return std::span<const T>(_data + s.first, s.count);
+        }
         T*
         data() noexcept {
             return _data;
@@ -315,19 +328,26 @@ namespace Gecode::ModelDetail {
             destroy(_data + _size, _data + _size + 1);
         }
         /// Append a copy of the forward range [first,last), which may lie
-        /// within this pool.
+        /// within this pool, and return where it went.
         template <class Iterator>
-        void
+        Slice<T>
         append(Iterator first, Iterator last) {
             const auto added = static_cast<std::size_t>(std::distance(first, last));
+            const Slice<T> appended{_size, static_cast<std::uint32_t>(added)};
             if (added == 0)
-                return;
+                return appended;
             if (!fits(added)) {
                 grow(growth(added), added, [&](T* target) { std::uninitialized_copy(first, last, target); });
             } else {
                 std::uninitialized_copy(first, last, _data + _size);
                 _size = static_cast<std::uint32_t>(_size + added);
             }
+            return appended;
+        }
+        /// Append a copy of \a values, which may lie within this pool.
+        Slice<T>
+        append(std::span<const T> values) {
+            return append(values.begin(), values.end());
         }
         /// Resize to \a n elements, value-initializing new ones.
         void

@@ -58,7 +58,10 @@ namespace Gecode::ModelDetail {
             const std::uint32_t integer = fresh_int(out, IntDomain{0, 1});
             CoreModule& core = *out.store().core;
             const std::uint32_t index = next_index(core.bool_ints);
-            core.bool_ints.push_back({b, integer, static_cast<unsigned char>(BoolIntOpcode::Channel), 0, ipl, 0});
+            core.bool_ints.push_back({.boolean = b,
+                                      .integer = integer,
+                                      .opcode = BoolIntOpcode::Channel,
+                                      .ipl = static_cast<IntPropLevel>(ipl)});
             emit_operation(out, index, OperationKind::Channel);
             return integer;
         }
