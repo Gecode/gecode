@@ -958,6 +958,14 @@ Rank:   minor
 The -replay test option now takes the complete random state printed for a
 failed iteration.
 
+[ENTRY]
+Module: other
+What:   documentation
+Rank:   major
+[DESCRIPTION]
+The reference lists the functions of each group again; Doxygen 1.18 left
+them out.
+
 [RELEASE]
 Version: 6.6.2
 Date: 2026-12-05
