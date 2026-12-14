@@ -101,15 +101,6 @@ tie-breaking merit function, earlier selectors were not disposed. Any merit,
 value, or commit functions they held then leaked along with captured state.
 
 [ENTRY]
-Module: int
-What:   bug
-Rank:   major
-[DESCRIPTION]
-Fix domain-level global cardinality propagation with cardinality variables
-losing solutions after a cardinality bound shrinks below the number of
-matched variables.
-
-[ENTRY]
 Module: search
 What:   bug
 Rank:   minor
@@ -304,22 +295,6 @@ Module: kernel
 What:   bug
 Rank:   minor
 [DESCRIPTION]
-Fix shrinking in Space::realloc and Region::realloc (the removed tail size
-had the wrong sign), and fix pointer element sizing in Space::realloc.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Define GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX as unquoted
-numbers in config.hpp.
-
-[ENTRY]
-Module: kernel
-What:   bug
-Rank:   minor
-[DESCRIPTION]
 Avoid zero-byte heap allocations and null memcpy calls for empty Action, CHB,
 Archive, and Space::realloc from an empty block.
 
@@ -329,24 +304,6 @@ What:   bug
 Rank:   minor
 [DESCRIPTION]
 Creating a TupleSet or a DFA no longer leaks memory when an allocation fails.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-The DFS and BAB engines no longer leak a clone when an allocation fails while
-they record a choice.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Parallel DFS and BAB now terminate started workers and free all workers
-and their copies of the root space if launching a worker thread throws
-during construction. Previously, started workers kept waiting on the
-destroyed engine and none of the workers or root copies were freed.
 
 [ENTRY]
 Module: support
@@ -513,44 +470,8 @@ Module: search
 What:   bug
 Rank:   minor
 [DESCRIPTION]
-Report the alternative actually taken to tracers of parallel DFS and BAB after
-work stealing, instead of possibly a later one.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   major
-[DESCRIPTION]
-Restart-based search over parallel branch-and-bound with no-goods no longer
-misses the optimal solution while reporting the search as exhausted. When a
-restart followed a solution after a better one had already been found in
-parallel, no-goods valid only under the tighter bound were kept; parallel BAB
-now omits no-goods in that case.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
 A search engine builder applied to a space of another type, for example
 through PBS, now throws Search::WrongSpaceType instead of crashing.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Deleting a restart-based search engine builder no longer leaks its cutoff when
-it built no engine, including when building the engine failed.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Sequential BAB, parallel BAB, and sequential RBS no longer delete their
-incumbent twice when cloning a new solution fails, and parallel BAB no longer
-leaves the worker mutex locked in that case.
 
 [ENTRY]
 Module: search
@@ -567,53 +488,6 @@ Rank:   minor
 [DESCRIPTION]
 Constrain the hub of restart-based branch-and-bound in the engine itself so
 hub() overrides that skip the default do not lose the bound.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Propagate the PBS hub with status() after hub() and before cloning spokes, so
-hub() may post constraints without throwing SpaceNotStable.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Prevent branchers posted by hub() from reusing the identity of branchers
-posted earlier by spoke(), which could post no-goods on the wrong brancher.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Delete the RBS spoke if spoke() throws an exception on restart.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Advance the underlying generator in Cutoff::repeat() instead of repeating its
-first value forever.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Match the pbs engine builder declaration to its definition so it takes the
-engine as a template argument.
-
-[ENTRY]
-Module: search
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Post nothing for relax() with empty variable arrays instead of aborting on an
-assertion in Debug builds.
 
 [ENTRY]
 Module: int
@@ -692,22 +566,6 @@ Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
-Fix linking of tie-breaking assign() overloads (aligning the Boolean overload
-to take BoolBranchFilter and BoolVarValPrint) and values_reflect().
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Honor the variable selection passed to assign() for integer and Boolean
-variables even when no tie-breaking selection is given.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
 Reject invalid dimensions in multi-dimensional bin_packing (throwing
 Int::OutOfLimits for fewer than one dimension) and 2D element (throwing
 Int::TooFewArguments for empty arrays and Int::ArgumentSizeMismatch for
@@ -721,14 +579,6 @@ Rank:   minor
 Handle empty arrays when posting no_overlap, count (global cardinality),
 bin_packing, LDSB branching (int, Bool, set), and open-list distinct instead
 of aborting on assertions in Debug builds.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Fix Int::CachedView::operator== to compare base views (previously failed to
-compile).
 
 [ENTRY]
 Module: int
@@ -751,32 +601,6 @@ point. This restores pruning that a 2015 optimization removed in
 now detected at the root, and search trees of scheduling models can change
 (usually becoming smaller), with some extra propagation per node. Tasks of
 zero minimum duration are unaffected.
-
-[ENTRY]
-Module: int
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-The cumulatives propagator uses wider integers to avoid signed integer
-overflow when task starts, ends, durations, usages or summed usages approach
-or exceed the integer limits. Previously, wrapped pruning bounds or usage
-sums could make it fail on valid solutions or accept an overloaded resource.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Honor the variable selection passed to assign() for set variables even when
-no tie-breaking selection is given.
-
-[ENTRY]
-Module: set
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Fix linking of the default constructors of SetVarGlbValues, SetVarLubValues,
-and SetVarUnknownValues.
 
 [ENTRY]
 Module: set
@@ -851,40 +675,6 @@ Make FloatVal trivially copyable (changes its calling convention to registers
 on AArch64 and SysV x86-64).
 
 [ENTRY]
-Module: float
-What:   bug
-Rank:   major
-[DESCRIPTION]
-Keep directed rounding sound under compiler optimization using optimization
-barriers on operands and results, so no special floating-point compiler flags
-are needed. Drop x87 support; 32-bit x86 GCC builds need -msse2 -mfpmath=sse.
-[MORE]
-Uses an empty volatile asm barrier with GCC/Clang on AArch64 and x86-64 and
-volatile reload elsewhere; integer rounding uses floor and ceil.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Keep negative divisors in div when both dividend and quotient can be zero.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Honor the variable selection passed to assign() for float variables even when
-no tie-breaking selection is given.
-
-[ENTRY]
-Module: float
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Fix linking of the FloatValArgs initializer-list constructor.
-
-[ENTRY]
 Module: minimodel
 What:   bug
 Rank:   minor
@@ -941,16 +731,6 @@ Rank:   minor
 [DESCRIPTION]
 Derive FlatZinc::Error and FlatZinc::AST::TypeError from std::exception;
 AST::TypeError::what() now returns const char* instead of std::string.
-
-[ENTRY]
-Module: flatzinc
-What:   bug
-Rank:   minor
-[DESCRIPTION]
-Print float solution values with the shortest text that reads back as the
-same double. Output used 15 significant digits, which lost precision and
-could print values that do not parse, such as 1e+20.0, or overflow, such
-as 1.79769313486232e+308.
 
 [ENTRY]
 Module: flatzinc
@@ -1015,6 +795,305 @@ Rank:   minor
 The -replay test option now takes the complete random state printed for a
 failed iteration.
 
+[RELEASE]
+Version: 6.6.3
+Date: 2026-12-14
+[DESCRIPTION]
+This release fixes FlatZinc float output, which lost precision and could
+print values that do not parse, so that MiniZinc reported such results as
+UNKNOWN. Building with Apple's libc++ now needs a deployment target of macOS
+13.3 or later. The release also fixes wrong answers in restart-based search
+over parallel branch-and-bound, in cumulatives, and in float division, makes
+directed rounding of floats sound under compiler optimization, and fixes
+crashes, leaks, and link errors in the kernel, the search engines, and the
+public API. assign() now uses its variable selection, which changes the
+search order of models that pass one.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Print float solution values with the shortest text that reads back as the
+same double. Output used 15 significant digits, which lost precision and
+could print values that do not parse, such as 1e+19.0, or overflow, such
+as 1.79769313486232e+308. The output uses std::to_chars, so building with
+Apple's libc++ needs a deployment target of macOS 13.3 or later.
+
+[ENTRY]
+Module: flatzinc
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The final states of a regular constraint given as an interval with a maximum
+below its minimum are treated as empty. Such an interval previously requested
+zero bytes or a huge size and could write before the allocated block. The
+final-state buffer is also released with the heap that allocated it.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix missed solutions of div for float variables. When the dividend and the
+quotient could both be zero, the propagator removed every negative divisor,
+although 0/x=0 holds for every nonzero x.
+
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix shrinking with Space::realloc and Region::realloc. The size of the removed
+tail was computed with the wrong sign, so shrinking destroyed objects past the
+block and handed memory outside it to the space. Space::realloc for pointers
+also used the size of the pointed-to type, which lost pointers on growing.
+
+[ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Define the GECODE_FREELIST32_SIZE_MAX and GECODE_FREELIST64_SIZE_MAX CMake
+options as numbers in config.hpp. A quoted value broke compilation.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Keep directed rounding sound under compiler optimization. Float::Rounding
+and FloatVal arithmetic could return a bound on the wrong side of the exact
+result: optimizers folded constants in round-to-nearest, shared one square
+root between both bounds, and rounded to integers in the wrong direction.
+Each operand and result now passes through an optimization barrier, so
+neither Gecode nor applications need floating-point compiler flags.
+[MORE]
+The barrier is an empty volatile asm statement with GCC and Clang on AArch64
+and x86-64, and a volatile store and reload elsewhere, including MSVC.
+Integer rounding uses floor and ceil, which do not depend on the rounding
+mode. The even-root bounds of pow and nroot use the same rounding operations.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+Issue:  309
+[DESCRIPTION]
+The cumulatives propagator uses wider integers to avoid signed integer
+overflow when task starts, ends, durations, usages or summed usages approach
+or exceed the integer limits. Previously, wrapped pruning bounds or usage
+sums could make it fail on valid solutions or accept an overloaded resource.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The assign overloads for integer and Boolean variables with tie-breaking
+variable selection link. The Boolean overload now takes BoolBranchFilter and
+BoolVarValPrint arguments, as the overload without tie-breaking does.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+values_reflect for the domain of an integer variable links.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The default constructors of SetVarGlbValues, SetVarLubValues, and
+SetVarUnknownValues link.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Constructing FloatValArgs from an initializer list links.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+The declaration of the pbs engine builder takes the engine as a template
+argument, as its definition does. Calling it without options failed to
+compile, and calling it with only the space type failed to link and is now
+a compile error.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Assigning integer and Boolean variables with assign follows the variable
+selection, which was ignored unless a tie-breaking selection was also in
+effect. Models that pass a selection to assign, such as the job-shop
+example, now assign variables in that order, so their search order changes
+and they can find different solutions first.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Assigning set variables with assign follows the variable selection, which
+was ignored unless a tie-breaking selection was also in effect. Models that
+pass a selection to assign now assign variables in that order, so their
+search order changes.
+
+[ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Assigning float variables with assign follows the variable selection, which
+was ignored unless a tie-breaking selection was also in effect. Models that
+pass a selection to assign now assign variables in that order, so their
+search order changes.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix operator== of Int::CachedView. It used a member that the view does not
+have, so comparing two cached integer views did not compile. It now compares
+the base views, like Set::CachedView.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+relax for integer, Boolean, set, and float variables does nothing for empty
+variable arrays. It failed an assertion in Debug builds. The argument checks
+still apply.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Multi-dimensional binpacking throws Int::OutOfLimits for fewer than one
+dimension. It divided by zero for zero dimensions, and a negative number of
+dimensions now gives Int::OutOfLimits instead of Int::ArgumentSizeMismatch.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   major
+Issue:  315
+[DESCRIPTION]
+Restart-based search over parallel branch-and-bound with no-goods no longer
+misses the optimal solution while reporting the search as exhausted. When a
+restart followed a solution after a better one had already been found in
+parallel, no-goods valid only under the tighter bound were kept; parallel BAB
+now omits no-goods in that case.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  331
+[DESCRIPTION]
+Sequential BAB, parallel BAB, and sequential RBS no longer delete their
+incumbent twice when cloning a new solution fails, and parallel BAB no longer
+leaves its mutexes locked in that case.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  331
+[DESCRIPTION]
+Deleting a restart-based search engine builder no longer leaks its cutoff when
+it built no engine, including when building the engine failed.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Delete the slave of restart-based search when slave() throws an exception at
+a restart.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  310
+[DESCRIPTION]
+The DFS and BAB engines no longer leak a clone when an allocation fails while
+they record a choice.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Advance the generator that a cutoff generator from Cutoff::repeat()
+repeats. This changes the restart schedule of restart-based search with
+such a cutoff to the documented one.
+[MORE]
+It read the current value of that generator without advancing it, so after
+the first value it repeated the same value forever.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  330
+[DESCRIPTION]
+Parallel DFS and BAB now terminate started workers and free all workers
+and their copies of the root space if launching a worker thread throws
+during construction. Previously, started workers kept waiting on the
+destroyed engine and none of the workers or root copies were freed.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Report the alternative actually taken to tracers of parallel DFS and BAB after
+work stealing, instead of possibly a later one.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+Issue:  331
+[DESCRIPTION]
+A search engine builder applied to a space of another type, for example
+through PBS, now throws DynamicCastFailed instead of crashing.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Propagate the master of portfolio search after master() and before cloning
+the slaves.
+[MORE]
+A master() that posted a constraint made the portfolio throw
+SpaceNotStable. A master that fails now ends the portfolio as exhausted.
+
+[ENTRY]
+Module: search
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Do not let a brancher that master() posts take the identity of a brancher
+that slave() posted earlier.
+[MORE]
+Restart-based search then posted the no-goods of that slave for the wrong
+brancher, which could lose solutions.
+
 [ENTRY]
 Module: other
 What:   documentation
@@ -1022,6 +1101,15 @@ Rank:   major
 [DESCRIPTION]
 The reference lists the functions of each group again; Doxygen 1.18 left
 them out.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Fix domain-level global cardinality propagation with cardinality variables
+losing solutions after a cardinality bound shrinks below the number of
+matched variables.
 
 [RELEASE]
 Version: 6.6.2
