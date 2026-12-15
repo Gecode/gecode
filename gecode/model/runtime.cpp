@@ -1308,6 +1308,32 @@ namespace Gecode {
             add_completion_group(home, std::move(group), group_variables);
         }
 #endif
+
+        void
+        require_assigned_objective(const ModelSpace& space, const char* function) {
+            const ObjectiveState* objective = Access::objective(space);
+            bool assigned = true;
+            switch (Access::runtime(space)->objective_kind) {
+            case ObjectiveKind::Integer:
+                assigned = objective->value.assigned();
+                break;
+            case ObjectiveKind::Lexicographic:
+                for (const IntVar& component : objective->components)
+                    assigned = assigned && component.assigned();
+                break;
+            case ObjectiveKind::Float:
+#ifdef GECODE_HAS_FLOAT_VARS
+                assigned = objective->float_value.assigned();
+#endif
+                break;
+            case ObjectiveKind::None:
+            case ObjectiveKind::Pending:
+            case ObjectiveKind::Custom:
+                break;
+            }
+            if (!assigned)
+                throw ModelInvalidState(std::string(function) + ": a solution leaves the objective unassigned");
+        }
     } // namespace ModelDetail
 
     namespace {
@@ -1816,6 +1842,65 @@ namespace Gecode {
     std::vector<IntSet>
     ModelSpace::set_values(const ModelVariableGroup& group) const {
         return read_group_values<SetRef>(*this, group);
+    }
+#endif
+
+    int
+    ModelSolution::value(IntRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    bool
+    ModelSolution::value(BoolRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value") != 0;
+    }
+
+    std::vector<int>
+    ModelSolution::values(const Model::IntRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    std::vector<unsigned char>
+    ModelSolution::values(const Model::BoolRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    int
+    ModelSolution::objective_value() const {
+        return scalar_objective(*_space, "ModelSolution::objective_value");
+    }
+
+    std::vector<int>
+    ModelSolution::lex_objective_values() const {
+        return lex_objective(*_space, "ModelSolution::lex_objective_values");
+    }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    ModelSolution::value(FloatRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    std::vector<FloatVal>
+    ModelSolution::values(const Model::FloatRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
+    }
+
+    FloatVal
+    ModelSolution::float_objective_value() const {
+        return float_objective(*_space, "ModelSolution::float_objective_value");
+    }
+#endif
+
+#ifdef GECODE_HAS_SET_VARS
+    IntSet
+    ModelSolution::value(SetRef x) const {
+        return assigned_value(*_space, x, "ModelSolution::value");
+    }
+
+    std::vector<IntSet>
+    ModelSolution::values(const Model::SetRefArgs& x) const {
+        return read_values(*_space, x, "ModelSolution::values");
     }
 #endif
 
