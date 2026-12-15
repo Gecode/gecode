@@ -37,6 +37,7 @@
 #ifdef GECODE_HAS_FLOAT_VARS
 
 #include <gecode/model.hh>
+#include <gecode/model/records/element.hh>
 #include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 

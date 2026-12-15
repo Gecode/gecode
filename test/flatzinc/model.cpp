@@ -32,6 +32,7 @@
 
 #include <gecode/flatzinc.hh>
 #include <gecode/model/driver.hh>
+#include <gecode/model/records/set.hh>
 
 // The branch-plugin tests prepare plugins through the FlatZinc internals.
 #define GECODE_TEST_MODEL_SUPPORT_FLATZINC
@@ -216,7 +217,6 @@ namespace Test::FlatZinc { namespace {
         std::vector<std::string> pipeline;
         std::vector<Gecode::ModelVariableGroup> variable_groups;
         std::uint32_t distinct_clique_min_size = 0;
-        std::size_t compiled_set_vars = 0;
     };
 
 #ifdef GECODE_HAS_QT
@@ -266,7 +266,7 @@ namespace Test::FlatZinc { namespace {
 
     RunResult
     run_route(const char* source, Gecode::ModelCompileLevel level, const std::vector<std::string>& solve_options = {},
-              bool repeat = false, bool inspect_groups = false) {
+              bool repeat = false, bool inspect_groups = false, const Gecode::ModelRewritePass& first_pass = nullptr) {
         using namespace Gecode;
         Gecode::FlatZinc::FlatZincOptions options("Gecode/FlatZinc");
         std::vector<std::string> arguments{"fzn-gecode", "-s"};
@@ -278,6 +278,8 @@ namespace Test::FlatZinc { namespace {
         // Seed like fzn-gecode, so restart randomness follows -r.
         Rnd random = options.rnd();
         auto compile_options = options.model_compile_options();
+        if (first_pass)
+            model_add_pass(compile_options, "test/first", ModelPassPlacement::before("graph-legalization"), first_pass);
         Gecode::FlatZinc::Printer printer;
         std::ostringstream errors;
         std::unique_ptr<Gecode::FlatZinc::FlatZincSpace> root =
@@ -295,9 +297,6 @@ namespace Test::FlatZinc { namespace {
             result.variable_groups = root->model_compiled().variable_groups();
         result.distinct_clique_min_size =
             Gecode::ModelDetail::distinct_clique_settings(options.model_compile_options()).min_size;
-#ifdef GECODE_HAS_SET_VARS
-        result.compiled_set_vars = root->model_compiled().set_var_count();
-#endif
         Support::Timer timer;
         timer.start();
         std::ostringstream output;
@@ -935,18 +934,23 @@ namespace Test::FlatZinc { namespace {
         return log.solutions.size() == solutions && log.status == (solutions == 0 ? unsatisfiable : "==========\n");
     }
 
-    /// Whether every compilation level runs \a source to the sorted
-    /// solution summary \a expected
+    /// Whether every compilation level, with and without a no-op pass, runs
+    /// \a source to the sorted solution summary \a expected
     bool
     check_graph_routes(const char* source, const std::string& expected) {
-        for (unsigned int level = 0; level < 4; level++) {
-            const RunResult modeled = run_route(source, static_cast<Gecode::ModelCompileLevel>(level), {"-a"});
-            const std::string summary = sorted_solution_summary(modeled.output);
-            if (!modeled.errors.empty() || summary != expected) {
-                olog << "O" << level << " of " << source << " gave\n" << modeled.errors << summary;
-                return false;
+        // A no-op pass keeps graph auxiliaries readable after legalization.
+        for (unsigned int level = 0; level < 4; level++)
+            for (bool with_no_op_pass : {false, true}) {
+                const RunResult modeled =
+                    run_route(source, static_cast<Gecode::ModelCompileLevel>(level), {"-a"}, false, false,
+                              with_no_op_pass ? Gecode::ModelRewritePass([](Gecode::ModelPassContext&) {})
+                                              : Gecode::ModelRewritePass());
+                const std::string summary = sorted_solution_summary(modeled.output);
+                if (!modeled.errors.empty() || summary != expected) {
+                    olog << "O" << level << " of " << source << " gave\n" << modeled.errors << summary;
+                    return false;
+                }
             }
-        }
         return true;
     }
 
@@ -4643,14 +4647,15 @@ namespace Test::FlatZinc { namespace {
     /// positions count from \a offset.
     bool
     records_roots(const std::string& source, int offset) {
-        const Gecode::CompiledModel compiled = compile_model_route(source.c_str());
-        const auto& store = Test::ModelSupport::Inspector::store(compiled);
-        const auto channels =
-            Test::ModelSupport::operation_records(store, Gecode::ModelDetail::OperationKind::SetChannel);
-        if (channels.size() != 1U)
-            return false;
-        const auto& record = store.sets->channel_records[channels[0]];
-        return record.kind == Gecode::ModelSetChannelKind::Roots && record.first_offset == offset;
+        bool recorded = false;
+        (void)run_route(source.c_str(), Gecode::ModelCompileLevel::Direct, {}, false, false,
+                        [&](Gecode::ModelPassContext& context) {
+                            const auto channels = Gecode::ModelSetChannel::records(context);
+                            recorded = channels.size() == 1U &&
+                                       (*channels.begin()).record.kind() == Gecode::ModelSetChannelKind::Roots &&
+                                       (*channels.begin()).record.first_offset() == offset;
+                        });
+        return recorded;
     }
 
     class ModelRoots : public Base {

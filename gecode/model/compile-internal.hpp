@@ -99,7 +99,7 @@ namespace Gecode::ModelDetail {
         Optional
     };
 
-    /// State that the built-in runs of one compilation share.
+    /// State that the built-in runs and local passes of one compilation share.
     struct PipelineRun {
         /// Basic stages selected since the last flush.
         struct BasicSpan {
@@ -116,6 +116,8 @@ namespace Gecode::ModelDetail {
         const ModelCompileOptions& options;
         /// Pass mask of the selected built-ins.
         const std::uint64_t selected;
+        /// Whether a local pass or replacement has run.
+        bool callbacks_invoked = false;
         /// Whether graph legalization marked the operations it generated.
         bool graph_provenance = false;
         /// Whether auto-table left consumed records for a Basic cleanup.
@@ -142,17 +144,21 @@ namespace Gecode::ModelDetail {
         void run_builtin(BuiltinPass pass);
         /// Run the pending Basic span, if any.
         void flush_basic();
-        /// Complete deferred built-in work so a dump sees settled records.
+        /// Complete deferred built-in work so a callback sees settled records.
         void settle();
+        /// Invoke \a binding at \a pass and check the store as legalized and
+        /// prepared through slot \a through.
+        void run_local(const ModelDetail::PassBinding& binding, BuiltinPass pass, std::size_t through);
         /**
-         * Run \a step, the pipeline step at \a slot, between the dumps of
-         * \a point when \a point surrounds it. Without a dump this costs one
-         * comparison.
+         * Run \a step, the pipeline step at \a slot that runs \a binding
+         * (null for the built-in), between the dumps of \a point when
+         * \a point surrounds it. Without a dump this costs one comparison.
          */
         template <class Step>
         void
-        run_step(const ModelDetail::DumpPoint& point, std::size_t slot, Step step) {
-            if (!point.matches(slot)) {
+        run_step(const ModelDetail::DumpPoint& point, std::size_t slot, const ModelDetail::PassBinding* binding,
+                 Step step) {
+            if (!point.matches(slot, binding)) {
                 step();
                 return;
             }
@@ -185,8 +191,11 @@ namespace Gecode::ModelDetail {
 
     /// One past the last slot of \a stage.
     std::size_t stage_end(PassStage stage);
-    /// Return the names of the passes of pass \a mask, in order.
-    Pool<std::string> enabled_pass_names(std::uint64_t mask);
+    /// Return the slot of the pass that \a op still needs, or
+    /// BuiltinPassCount when it needs none.
+    std::size_t owning_slot(const Store& s, const Operation& op);
+    /// Return the names of the passes of \a pipeline that run, in order.
+    Pool<std::string> enabled_pass_names(const PassPipeline& pipeline);
 
     /// Whether [first, first + count) lies within a sequence of \a size elements.
     constexpr bool
@@ -196,6 +205,11 @@ namespace Gecode::ModelDetail {
 
     /// Check that the linear rows of \a s are normalized after pass \a key.
     void validate_normalized(const Store& s, const std::string& key);
+    /// Check that local pass \a key left \a s ready for the slots after
+    /// \a checked_through, or for lowering when \a final. Edits through the
+    /// pass context are validated where they are made.
+    void validate_pass_readiness(const Store& s, const LoweringPayloads* payloads, const std::string& key, bool final,
+                                 std::size_t checked_through = 0);
 
 } // namespace Gecode::ModelDetail
 

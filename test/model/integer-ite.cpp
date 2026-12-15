@@ -29,6 +29,7 @@
  */
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/passes.hh>
 
 #include "test/test.hh"
 
@@ -41,6 +42,22 @@ namespace Test::Model {
     using namespace Gecode;
 
     namespace {
+        ModelCompileOptions
+        pipeline(ModelCompileLevel level, int mode) {
+            ModelCompileOptions options;
+            options.level = level;
+            if (mode == 1)
+                model_add_pass(options, "test/observe-integer-ite", ModelPassPlacement::before("normalization"),
+                               [](ModelPassContext& context) {
+                                   (void)context.int_domains();
+                                   (void)context.bool_domains();
+                               });
+            else if (mode == 2)
+                model_replace_pass(options, "lowering-preparation",
+                                   [](ModelPassContext& context) { context.run_builtin(); });
+            return options;
+        }
+
         std::pair<unsigned int, unsigned int>
         actors(const Space& space) {
             unsigned int propagators = 0, branchers = 0;
@@ -109,65 +126,74 @@ namespace Test::Model {
         bool
         run() override {
             try {
-                for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic}) {
-                    ModelCompileOptions options;
-                    options.level = level;
-                    Gecode::Model witness;
-                    const auto x = witness.int_var(0, 0);
-                    const Gecode::Model::BoolExpr p = x == 0;
-                    rel(witness, p);
-                    maximize(witness, ite(p, 0, 1));
-                    const auto compiled = witness.compile(options);
-                    auto root = compiled.root();
-                    BAB<ModelSpace> search(root.get());
-                    std::unique_ptr<ModelSpace> best(search.next());
-                    std::unique_ptr<ModelSpace> extra(search.next());
-                    if (!best || best->objective_value() != 0 || extra)
-                        return false;
+                for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic})
+                    for (int mode : {1, 2, 0}) {
+                        auto options = pipeline(level, mode);
+                        Gecode::Model witness;
+                        const auto x = witness.int_var(0, 0);
+                        const Gecode::Model::BoolExpr p = x == 0;
+                        rel(witness, p);
+                        maximize(witness, ite(p, 0, 1));
+                        const auto compiled = witness.compile(options);
+                        auto root = compiled.root();
+                        BAB<ModelSpace> search(root.get());
+                        std::unique_ptr<ModelSpace> best(search.next());
+                        std::unique_ptr<ModelSpace> extra(search.next());
+                        if (!best || best->objective_value() != 0 || extra)
+                            return false;
 
-                    for (int truth = 0; truth < 2; truth++) {
-                        Gecode::Model live;
-                        (void)live.int_aux(0, 7);
-                        (void)live.bool_aux();
-                        const auto left = live.int_aux(2, 2), right = live.int_aux(5, 5);
-                        const auto control = live.bool_aux(truth, truth);
-                        const auto kept = live.keep(expr(live, ite(control, left, right)));
-                        const auto artifact = live.compile(options);
-                        auto current = artifact.root();
-                        if (current->status() != SS_SOLVED || current->var(kept).val() != (truth ? 2 : 5))
-                            return false;
-                    }
+                        for (int truth = 0; truth < 2; truth++) {
+                            Gecode::Model live;
+                            (void)live.int_aux(0, 7);
+                            (void)live.bool_aux();
+                            const auto left = live.int_aux(2, 2), right = live.int_aux(5, 5);
+                            const auto control = live.bool_aux(truth, truth);
+                            const auto kept = live.keep(expr(live, ite(control, left, right)));
+                            const auto artifact = live.compile(options);
+                            auto current = artifact.root();
+                            if (current->status() != SS_SOLVED || current->var(kept).val() != (truth ? 2 : 5))
+                                return false;
+                        }
 
-                    Gecode::Model source;
-                    (void)source.int_aux(0, 7);
-                    (void)source.bool_aux();
-                    const auto yes = source.int_aux(0, 2), no = source.int_aux(3, 4);
-                    const auto yes_alias = source.int_var(0, 2);
-                    const auto no_alias = source.int_var(3, 4);
-                    rel(source, yes == yes_alias);
-                    rel(source, no == no_alias);
-                    const auto condition = source.keep(source.bool_aux());
-                    const auto result = source.keep(expr(source, ite(condition, yes, no)));
-                    rel(source, ite(condition, yes, no) <= 3);
-                    branch(source, {condition}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
-                    branch(source, {yes_alias, no_alias}, INT_VAR_NONE(), INT_VAL_MIN());
-                    const auto expected =
-                        solutions(source.compile(ModelCompileLevel::Direct), yes_alias, no_alias, result, condition);
-                    if (expected.size() != 9)
-                        return false;
-                    Gecode::Model copied = source;
-                    for (const auto* model : {&source, &copied}) {
-                        const auto artifact = model->compile(options);
-                        auto current = artifact.root();
-                        if (current->status() != SS_BRANCH)
+                        Gecode::Model source;
+                        (void)source.int_aux(0, 7);
+                        (void)source.bool_aux();
+                        const auto yes = source.int_aux(0, 2), no = source.int_aux(3, 4);
+                        const auto yes_alias = source.int_var(0, 2);
+                        const auto no_alias = source.int_var(3, 4);
+                        rel(source, yes == yes_alias);
+                        rel(source, no == no_alias);
+                        const auto condition = source.keep(source.bool_aux());
+                        const auto result = source.keep(expr(source, ite(condition, yes, no)));
+                        rel(source, ite(condition, yes, no) <= 3);
+                        branch(source, {condition}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+                        branch(source, {yes_alias, no_alias}, INT_VAR_NONE(), INT_VAL_MIN());
+                        const auto expected = solutions(source.compile(ModelCompileLevel::Direct), yes_alias, no_alias,
+                                                        result, condition);
+                        if (expected.size() != 9)
                             return false;
-                        std::unique_ptr<ModelSpace> clone(current->clone());
-                        if (domain(current->var(result)) != domain(clone->var(result)) ||
-                            solutions(clone.get(), yes_alias, no_alias, result, condition) != expected ||
-                            solutions(artifact, yes_alias, no_alias, result, condition) != expected)
-                            return false;
+                        Gecode::Model copied = source;
+                        auto alias_options = options;
+                        if (mode)
+                            model_add_pass(alias_options, "test/remap-integer-ite",
+                                           ModelPassPlacement::before("normalization"), [](ModelPassContext& context) {
+                                               context.alias_int(ModelIntIndex(3), ModelIntIndex(1));
+                                               context.alias_int(ModelIntIndex(4), ModelIntIndex(2));
+                                               context.remove_int_aux(ModelIntIndex(0));
+                                               context.remove_bool_aux(ModelBoolIndex(0));
+                                           });
+                        for (const auto* model : {&source, &copied}) {
+                            const auto artifact = model->compile(alias_options);
+                            auto current = artifact.root();
+                            if (current->status() != SS_BRANCH)
+                                return false;
+                            std::unique_ptr<ModelSpace> clone(current->clone());
+                            if (domain(current->var(result)) != domain(clone->var(result)) ||
+                                solutions(clone.get(), yes_alias, no_alias, result, condition) != expected ||
+                                solutions(artifact, yes_alias, no_alias, result, condition) != expected)
+                                return false;
+                        }
                     }
-                }
             } catch (const std::exception& error) {
                 olog << error.what() << '\n';
                 return false;

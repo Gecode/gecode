@@ -475,6 +475,31 @@ namespace Test::ModelPrint {
         }
     } dump_basic;
 
+    /// A registered local pass and a replaced built-in are dump points.
+    class DumpLocalPass : public Test::Base {
+    public:
+        DumpLocalPass() : Test::Base("Model::Print::Dump::LocalPass") {}
+        bool
+        run() override {
+            const Gecode::Model m = dump_model();
+            unsigned int calls = 0;
+            ModelCompileOptions local = at_level(ModelCompileLevel::Basic);
+            model_add_pass(local, "test/probe", ModelPassPlacement::after("aliasing"),
+                           [&calls](ModelPassContext&) { calls++; });
+            DumpParts parts;
+            if (!split_dump(dumped(m, local, "test/probe"), "test/probe", parts) || calls != 1 ||
+                parts.before.substr(parts.before.find(':')) != parts.after.substr(parts.after.find(':')))
+                return false;
+            ModelCompileOptions replaced = at_level(ModelCompileLevel::Basic);
+            model_replace_pass(replaced, "aliasing", [](ModelPassContext& context) { context.run_builtin(); });
+            if (!split_dump(dumped(m, replaced, "aliasing"), "aliasing", parts))
+                return false;
+            std::ostringstream out;
+            model_dump_pass(replaced, "aliasing", out);
+            return solution_count(m.compile(replaced)) == solution_count(m.compile(ModelCompileLevel::Basic));
+        }
+    } dump_local_pass;
+
     /// Unknown and disabled dump passes are rejected before the model is
     /// taken, and the dump request belongs to the options.
     class DumpOptions : public Test::Base {
@@ -511,8 +536,11 @@ namespace Test::ModelPrint {
         bool
         run() override {
             Gecode::Model m = dump_model();
+            ModelCompileOptions local = at_level(ModelCompileLevel::Basic);
+            model_add_pass(local, "test/probe", ModelPassPlacement::after("aliasing"), [](ModelPassContext&) {});
+            local.disable_passes = {"test/probe"};
             if (!rejects(m, at_level(ModelCompileLevel::Basic), "no-such-pass") ||
-                !rejects(m, at_level(ModelCompileLevel::Basic), "cse"))
+                !rejects(m, at_level(ModelCompileLevel::Basic), "cse") || !rejects(m, local, "test/probe"))
                 return false;
             ModelCompileOptions options;
             if (!ModelSupport::rejects<ModelInvalidArgument>(m, [&] { model_dump_pass(options, "", std::cout); }))

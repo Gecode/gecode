@@ -31,6 +31,7 @@
 #include <gecode/model/compile-internal.hpp>
 
 #include <cassert>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -168,8 +169,9 @@ namespace Gecode {
         PipelineRun::execute_basic(ModelDetail::BasicStageOptions stages) {
             ModelDetail::align_pass_retention(*owned);
             using Optimizer = ModelDetail::ModelOptimizer;
-            if (stages.normalization) {
-                // A span from normalization runs as one fused rebuild.
+            if (stages.normalization && !callbacks_invoked) {
+                // Without an earlier callback no remapping precedes the span, so the
+                // fused basic() compacts its map directly.
                 Optimizer::basic(*owned, handles, report, &artifact.bool2int_views, stages.aliasing, stages.liveness,
                                  stages.cse);
             } else {
@@ -186,12 +188,13 @@ namespace Gecode {
                 for (auto& operation : owned->operations)
                     ModelDetail::clear_graph_generated(operation);
             // Legalizers add own-origin auxiliaries that readback must accept. A
-            // remapping for a dump has no entries for them, so after one the range
+            // callback remapping has no entries for them, so after one the range
             // keeps its entry extent.
             if (!handles.local)
                 capture_own_origin();
         }
 
+        // This owner executes both selected built-ins and run_builtin delegation.
         // Family algorithms stay with their legalizer and optimizer implementations.
         void
         PipelineRun::run_builtin(BuiltinPass pass) {
@@ -202,6 +205,9 @@ namespace Gecode {
                 std::ranges::none_of(owned->operations,
                                      [&](const Operation& operation) { return definition.needs(*owned, operation); }))
                 return;
+            // Built-ins keep retention aligned; replacement builders may not.
+            if (callbacks_invoked)
+                ModelDetail::align_pass_retention(*owned);
             if (definition.stage != PassStage::Basic)
                 flush_basic();
             else if (!pending_basic.first)
@@ -223,7 +229,8 @@ namespace Gecode {
         void
         PipelineRun::settle() {
             // Auto-table leaves consumed family records until reconstruction. A
-            // dump must show only surviving typed records.
+            // callback must see only surviving typed records, without running any
+            // replaced normalization or CSE implementation.
             if (pending_basic.first)
                 flush_basic();
             else if (payload_cleanup_pending)
@@ -231,9 +238,31 @@ namespace Gecode {
         }
 
         void
+        PipelineRun::run_local(const ModelDetail::PassBinding& binding, BuiltinPass pass, std::size_t through) {
+            settle();
+            std::function<void()> delegate;
+            if (binding.builtin)
+                delegate = [this, pass]() {
+                    run_builtin(pass);
+                    settle();
+                };
+            ModelDetail::PassState state(owned, handles, artifact.bool2int_views, binding.key, std::move(delegate));
+            callbacks_invoked = true;
+            ModelDetail::invoke_pass(state, binding.callback);
+            // Only a replacement of lowering-preparation that ran it has prepared
+            // here. Its edits renumber the records and may add the first payload.
+            if (payloads_prepared && ModelDetail::has_pass_edits(state))
+                artifact.payloads = ModelDetail::ModelOptimizer::lowering_preparation(*owned);
+            validate_pass_readiness(*owned, artifact.payloads.get(), binding.key, false, through);
+            if ((selected & builtin_pass_bit(PassNormalization)) && through > PassNormalization)
+                validate_normalized(*owned, binding.key);
+        }
+
+        void
         PipelineRun::write_dump(const ModelDetail::DumpPoint& point, ModelDetail::DumpPhase phase) {
-            // Settling splits a pending Basic span at the dump point. Printing
-            // makes no edits.
+            // Settling splits a pending Basic span exactly as a local pass at the
+            // dump point would, so the dump shows the records that such a pass
+            // would see. Printing makes no edits and invokes no callback.
             settle();
             ModelDetail::print_pass_dump(*point.out, *owned, artifact.bool2int_views, phase, *point.key);
         }
@@ -290,29 +319,53 @@ namespace Gecode {
                 // The model may keep issuing handles after an lvalue compile, so
                 // variables that compilation adds take the compilation origin.
                 ModelDetail::rebase_origin(*owned, ModelDetail::compilation_origin);
-                // Readback resolves frozen authored identities, so origins are
-                // captured at entry.
+                // Callbacks resolve frozen authored identities, so origins are captured
+                // at entry. Replacement-builder identities are rewritten when their
+                // edits commit and never join them.
                 auto handles = std::make_shared<ModelDetail::HandleMap>();
                 handles->origins = owned->ancestry;
                 ModelDetail::ArtifactState artifact;
                 PipelineRun run(owned, *handles, report, artifact, options, pipeline.mask);
                 run.capture_own_origin();
                 const ModelDetail::DumpPoint& dump = pipeline.dump;
-                for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot) {
+                for (std::size_t slot = 0; slot < pipeline.entries.size(); ++slot) {
                     const auto pass = static_cast<BuiltinPass>(slot);
+                    const auto& step = pipeline.entries[slot];
                     if (slot == stage_end(PassStage::Legalization))
                         run.finish_legalization();
-                    if (pipeline.mask & builtin_pass_bit(slot))
-                        run.run_step(dump, slot, [&]() { run.run_builtin(pass); });
+                    for (const auto* binding : step.before)
+                        run.run_step(dump, slot, binding, [&]() { run.run_local(*binding, pass, slot); });
+                    if (step.replacement)
+                        run.run_step(dump, slot, step.replacement,
+                                     [&]() { run.run_local(*step.replacement, pass, slot + 1); });
+                    else if (step.enabled)
+                        run.run_step(dump, slot, nullptr, [&]() { run.run_builtin(pass); });
+                    for (const auto* binding : step.after)
+                        run.run_step(dump, slot, binding, [&]() { run.run_local(*binding, pass, slot + 1); });
                 }
                 run.flush_basic();
+
+                // Built-in steps are trusted; user edits are checked. Registration
+                // places no local pass after lowering-preparation, the last slot.
                 ModelDetail::align_pass_retention(*owned);
+                if (run.callbacks_invoked) {
+                    const auto* last = pipeline.entries.back().replacement;
+                    const std::string key = last ? last->key : builtin_passes[PassLoweringPreparation].name;
+                    validate_pass_readiness(*owned, artifact.payloads.get(), key, true);
+                }
+                if (ModelDetail::has_pass_bindings(options)) {
+                    artifact.pass_metadata.reset(new ModelDetail::PassMetadata);
+                    artifact.pass_metadata->names = enabled_pass_names(pipeline);
+                    // An exact capacity keeps the retained metadata small.
+                    artifact.pass_metadata->names.shrink_to_fit();
+                }
                 if (handles->origins.empty() && (!handles->local || handles->local->indexes.empty()))
                     handles.reset();
                 report.lowered_int_vars = static_cast<std::uint32_t>(owned->int_domains.size());
                 report.lowered_bool_vars = static_cast<std::uint32_t>(owned->bool_domains.size());
                 report.lowered_operations = static_cast<std::uint32_t>(owned->operations.size());
                 // Completeness, readback mappings and native limits are compiler-owned.
+                // Replacing lowering-preparation cannot suppress this sealing boundary.
                 if (owned->int_domains.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
                     owned->bool_domains.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
                     throw ModelLimitExceeded("Model::compile: too many live variables for Gecode VarArray");

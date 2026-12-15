@@ -35,6 +35,8 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/records/linear.hh>
+#include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -2016,6 +2018,71 @@ namespace Test::Model { namespace {
             return roots_at_o0_and_o1(posted, [](ModelSpace&) { return true; });
         }
     } deep_expression_chain_destruction;
+
+    /// Erase the empty linears that a pass receives.
+    void
+    erase_empty_linears(ModelPassContext& context) {
+        for (const auto& r : ModelIntLinear::records(context))
+            if (ModelIntLinear::terms(context, r.index).empty() && r.record.right() == 0)
+                context.erase(r.operation);
+    }
+
+    /**
+     * Whether \a model roots with \a holds true of the root when a pass
+     * before legalization edits it, so that compilation remaps the deep
+     * expressions of \a model.
+     */
+    template <class Holds>
+    bool
+    roots_after_editing_pass(Gecode::Model& model, Holds holds) {
+        linear(model, IntArgs(), std::vector<IntRef>(), IRT_EQ, 0);
+        ModelCompileOptions options;
+        model_add_pass(options, "test/erase-empty-linears", ModelPassPlacement::before("graph-legalization"),
+                       erase_empty_linears);
+        auto root = model.compile(options).root();
+        return root->status() != SS_FAILED && holds(*root);
+    }
+
+    class DeepExpressionChainPass : public Test::Base {
+    public:
+        DeepExpressionChainPass() : Test::Base("Model::Compile::Legalize::Expression::DeepChains::Pass") {}
+        bool
+        run() override {
+            Gecode::Model ints;
+            const auto int_leaves = fixed_int_leaves(ints, 7);
+            const IntRef int_result = ints.int_var(0, 10);
+            rel(ints, extend_int_chain(int_leaves[0], int_leaves, deep_chain_links, ChainLink::Leaf) == int_result);
+            Gecode::Model bools;
+            const auto bool_leaves = true_bool_leaves(bools, 7);
+            const BoolRef bool_result = bools.bool_var(0, 1);
+            rel(bools, extend_bool_chain(bool_leaves[0], bool_leaves, deep_chain_links, ChainLink::Leaf),
+                eqv(bool_result));
+            if (!roots_after_editing_pass(ints, [&](ModelSpace& root) { return root.var(int_result).val() == 6; }) ||
+                !roots_after_editing_pass(bools, [&](ModelSpace& root) { return root.var(bool_result).val() == 1; }))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model sets;
+            const auto set_leaves = singleton_set_leaves(sets, 5);
+            const SetRef set_result =
+                sets.keep(expr(sets, extend_set_chain(set_leaves[0], set_leaves, deep_chain_links, ChainLink::Leaf)));
+            if (!roots_after_editing_pass(sets, [&](ModelSpace& root) {
+                    const SetVar value = root.var(set_result);
+                    return value.assigned() && value.glb_size() == 5 && value.glb_min() == 0 && value.glb_max() == 4;
+                }))
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            Gecode::Model floats;
+            const auto float_leaves = fixed_float_leaves(floats, 7);
+            const FloatRef float_result = floats.float_var(0.0, 10.0);
+            rel(floats,
+                extend_float_chain(float_leaves[0], float_leaves, deep_chain_links, ChainLink::Leaf) == float_result);
+            return roots_after_editing_pass(floats, [&](ModelSpace& root) { return root.var(float_result).in(3.0); });
+#else
+            return true;
+#endif
+        }
+    } deep_expression_chain_pass;
 
     class NativeComposite : public Space {
     public:

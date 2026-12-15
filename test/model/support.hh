@@ -41,6 +41,13 @@
 #include <gecode/model.hh>
 #include <gecode/model/passes.hh>
 #include <gecode/model/print.hh>
+#include <gecode/model/records/arithmetic.hh>
+#include <gecode/model/records/automaton.hh>
+#include <gecode/model/records/distance.hh>
+#include <gecode/model/records/element.hh>
+#include <gecode/model/records/flow.hh>
+#include <gecode/model/records/linear.hh>
+#include <gecode/model/records/table.hh>
 #include <gecode/model/passes-internal.hpp>
 #include <gecode/model/model-internal.hpp>
 #include <gecode/model/runtime-internal.hpp>
@@ -94,6 +101,11 @@ namespace Test::ModelSupport {
             const Store* s = Access::store(model).get();
             return s && s->open_lists ? s->open_lists->declarations.size() : 0;
         }
+        /// Return the ancestry size of the compile store behind \a context
+        static std::size_t
+        pass_ancestry(const ModelPassContext& context) {
+            return Access::state(context)->owned->ancestry.size();
+        }
         /// Return the integer variables that \a space keeps
         static const IntVarArray&
         retained_ints(const ModelSpace& space) {
@@ -118,6 +130,14 @@ namespace Test::ModelSupport {
             return family_variables<SetFamily>(space);
         }
 #endif
+        /**
+         * Return the implication rows right after the built-in
+         * `implication-chain` pass compiles \a model at O0.
+         *
+         * Before the pass runs, the first connective gets graph-generated marker
+         * \a first_marker and later ones \a later_marker. The pipeline clears
+         * these markers after `auto-table`, so they are observed inside the pass.
+         */
     };
 
     /// Return \a holds, logging \a description to olog when it does not hold
@@ -385,50 +405,48 @@ namespace Test::ModelSupport {
         return false;
     }
 
-    /// Return the record indexes of the \a kind operations of \a store, in
-    /// operation order.
-    inline std::vector<std::uint32_t>
-    operation_records(const Gecode::ModelDetail::Records& store, Gecode::ModelDetail::OperationKind kind) {
-        std::vector<std::uint32_t> records;
-        for (const auto& operation : store.operations)
-            if (operation.kind == kind)
-                records.push_back(operation.index);
-        return records;
+    /**
+     * Compile \a model with \a options and an extra pass at \a placement that
+     * calls \a observe, which reads the records through the public views.
+     * The extra pass shows up in pass_names(), so compare pass names on a
+     * compile without it.
+     */
+    inline Gecode::CompiledModel
+    compile_observed(
+        const Gecode::Model& model, Gecode::ModelCompileOptions options, Gecode::ModelRewritePass observe,
+        Gecode::ModelPassPlacement placement = Gecode::ModelPassPlacement::before("lowering-preparation")) {
+        Gecode::model_add_pass(options, "test/observe", std::move(placement), std::move(observe));
+        return model.compile(options);
     }
 
-    /// One integer linear of a compiled model with its terms.
+    /// One integer linear of a pass context with its terms.
     struct IntLinearRow {
-        std::span<const Gecode::ModelDetail::LinearTerm> terms;
+        Gecode::ModelPassOperation operation;
+        Gecode::ModelRecordView<Gecode::ModelIntTerm> terms;
         Gecode::IntRelType relation;
         int right;
         Gecode::IntPropLevel ipl;
     };
 
-    /// Return the integer linears of \a compiled in operation order.
+    /// Return the integer linears of \a context in operation order.
     inline std::vector<IntLinearRow>
-    int_linears(const Gecode::CompiledModel& compiled) {
+    int_linears(const Gecode::ModelPassContext& context) {
         std::vector<IntLinearRow> rows;
-        if (!Access::store(compiled))
-            return rows;
-        const auto& store = Inspector::store(compiled);
-        for (const auto& operation : store.operations)
-            if (operation.kind == Gecode::ModelDetail::OperationKind::Linear) {
-                const auto& r = store.linears[operation.index];
-                rows.push_back({{store.linear_terms.data() + r.first, r.count},
-                                static_cast<Gecode::IntRelType>(r.relation),
-                                r.right,
-                                static_cast<Gecode::IntPropLevel>(r.ipl)});
-            }
+        for (const auto& r : Gecode::ModelIntLinear::records(context))
+            rows.push_back({r.operation, Gecode::ModelIntLinear::terms(context, r.index), r.record.relation(),
+                            r.record.right(), r.record.ipl()});
         return rows;
     }
 
     /// Return the propagation levels of the integer linears that a compile of
-    /// \a model with \a options has
+    /// \a model with \a options has before lowering preparation
     inline std::vector<Gecode::IntPropLevel>
     linear_levels(const Gecode::Model& model, const Gecode::ModelCompileOptions& options) {
         std::vector<Gecode::IntPropLevel> levels;
-        for (const auto& linear : int_linears(model.compile(options)))
-            levels.push_back(linear.ipl);
+        (void)compile_observed(model, options, [&](Gecode::ModelPassContext& context) {
+            for (const auto& linear : Gecode::ModelIntLinear::records(context))
+                levels.push_back(linear.record.ipl());
+        });
         return levels;
     }
 
@@ -457,22 +475,31 @@ namespace Test::ModelSupport {
 
     // Helpers shared by several Model test files
 
-    /// Whether \a model compiles at O2 with and without cse to models that
-    /// agree with O1 on status and solutions.
+    /// Whether \a model legalizes to the same store at O2 with and without
+    /// cse, and both compilations agree with O1 on status and solutions.
     inline bool
     legalizes_independently_of_cse(const Gecode::Model& model) {
+        struct Legalized {
+            std::size_t integers, booleans;
+        };
+        std::vector<Legalized> legalized;
         std::vector<CompiledModel> artifacts;
         for (bool cse : {true, false}) {
             ModelCompileOptions options;
             options.level = ModelCompileLevel::Advanced;
             if (!cse)
                 options.disable_passes = {"cse"};
+            model_add_pass(options, "test/legalized", ModelPassPlacement::after("compact-cumulative-legalization"),
+                           [&](ModelPassContext& context) {
+                               legalized.push_back({context.int_domains().size(), context.bool_domains().size()});
+                           });
             artifacts.push_back(model.compile(options));
         }
         const CompiledModel basic = model.compile(ModelCompileLevel::Basic);
         const SpaceStatus status = basic.root()->status();
         const auto solutions = solution_set(basic);
-        if (status == SS_FAILED)
+        if (legalized.size() != 2 || legalized[0].integers != legalized[1].integers ||
+            legalized[0].booleans != legalized[1].booleans || status == SS_FAILED)
             return false;
         for (const auto& artifact : artifacts)
             if (artifact.root()->status() != status || solution_set(artifact) != solutions)

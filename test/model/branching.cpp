@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/records/element.hh>
 #include <gecode/model/flatzinc.hh>
 #include <gecode/model/driver.hh>
 #include <gecode/minimodel.hh>

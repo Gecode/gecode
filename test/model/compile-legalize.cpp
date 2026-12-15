@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/records/packing.hh>
 #include <gecode/model/flatzinc.hh>
 #include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
@@ -1695,6 +1696,22 @@ namespace Test::Model { namespace {
             return solves_at_every_level(m, ModelCompileOptions(), opcode, a, y);
         }
 
+        /// Check that a user pass aliasing the selector to an array element
+        /// solves alike.
+        static bool
+        aliased_selector(ModelExtremaOpcode opcode) {
+            Gecode::Model m;
+            auto x = m.int_vars(3, 0, 3);
+            const std::vector<IntRef> a(x.begin(), x.end());
+            IntRef y = m.int_var(0, 3);
+            post(m, opcode, a, y);
+            branch(m, {a[0], a[1], a[2], y}, INT_VAR_NONE(), INT_VAL_MIN());
+            ModelCompileOptions options;
+            model_add_pass(options, "test/alias-extrema-selector", ModelPassPlacement::before("normalization"),
+                           [](ModelPassContext& context) { context.alias_int(ModelIntIndex(1), ModelIntIndex(3)); });
+            return solves_at_every_level(m, options, opcode, a, y);
+        }
+
         /// Check that the selector inside the array is rejected at posting.
         static bool
         rejects_selector_in_array(ModelExtremaOpcode opcode) {
@@ -1723,7 +1740,7 @@ namespace Test::Model { namespace {
         run() override {
             try {
                 for (auto opcode : {ModelExtremaOpcode::ArgMinimum, ModelExtremaOpcode::ArgMaximum})
-                    if (!equal_selector(opcode) || !rejects_selector_in_array(opcode))
+                    if (!equal_selector(opcode) || !aliased_selector(opcode) || !rejects_selector_in_array(opcode))
                         return false;
                 return accepts_optional_selector_in_array();
             } catch (const std::exception& error) {
@@ -1789,6 +1806,18 @@ namespace Test::Model { namespace {
             return true;
         }
 
+        /// Return options with a user pass aliasing integer variables
+        /// \a keep and \a other.
+        static ModelCompileOptions
+        aliasing(std::uint32_t keep, std::uint32_t other) {
+            ModelCompileOptions options;
+            model_add_pass(options, "test/alias-distinct-terms", ModelPassPlacement::before("normalization"),
+                           [keep, other](ModelPassContext& context) {
+                               context.alias_int(ModelIntIndex(keep), ModelIntIndex(other));
+                           });
+            return options;
+        }
+
         /// Return \a n integer variables over 0..max_value.
         static std::vector<IntRef>
         variables(Gecode::Model& m, int n) {
@@ -1796,14 +1825,35 @@ namespace Test::Model { namespace {
             return std::vector<IntRef>(x.begin(), x.end());
         }
 
-        /// Check all_different_except over 0 whose first two variables are
-        /// equal by Basic aliasing.
+        /// Check distinct with \a offsets whose first two variables a user
+        /// pass aliases.
         static bool
-        aliased_distinct_except() {
+        user_aliased_distinct(const IntArgs& offsets) {
+            Gecode::Model m;
+            const auto x = variables(m, 3);
+            distinct(m, offsets, x);
+            branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+            const Tuples tuples = expected(3, [&offsets](const Tuple& t) {
+                if (t[0] != t[1])
+                    return false;
+                for (int i = 0; i < 3; i++)
+                    for (int j = i + 1; j < 3; j++)
+                        if (t[i] + offsets[i] == t[j] + offsets[j])
+                            return false;
+                return true;
+            });
+            return solves_at_every_level(m, aliasing(0, 1), x, tuples, "aliased distinct");
+        }
+
+        /// Check all_different_except over 0 whose first two variables are
+        /// equal, by Basic aliasing or by a user pass.
+        static bool
+        aliased_distinct_except(bool user_pass) {
             Gecode::Model m;
             const auto x = variables(m, 3);
             distinct(m, x, IntSet({0}));
-            rel(m, x[0] == x[1]);
+            if (!user_pass)
+                rel(m, x[0] == x[1]);
             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
             const Tuples tuples = expected(3, [](const Tuple& t) {
                 if (t[0] != t[1])
@@ -1814,7 +1864,8 @@ namespace Test::Model { namespace {
                             return false;
                 return true;
             });
-            return solves_at_every_level(m, ModelCompileOptions(), x, tuples, "aliased all_different_except");
+            return solves_at_every_level(m, user_pass ? aliasing(0, 1) : ModelCompileOptions(), x, tuples,
+                                         "aliased all_different_except");
         }
 
         /// Check all_different_except over 0 that repeats a variable spanning
@@ -1843,27 +1894,29 @@ namespace Test::Model { namespace {
         }
 
         /// Check integer arg_sort whose first two permutation entries are
-        /// equal by Basic aliasing.
+        /// equal, by Basic aliasing or by a user pass.
         static bool
-        aliased_arg_sort() {
+        aliased_arg_sort(bool user_pass) {
             Gecode::Model m;
             const auto a = variables(m, 3), q = variables(m, 3);
             arg_sort(m, a, q);
-            rel(m, q[0] == q[1]);
+            if (!user_pass)
+                rel(m, q[0] == q[1]);
             std::vector<IntRef> x(a);
             x.insert(x.end(), q.begin(), q.end());
             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
             const Tuples tuples = expected(6, [](const Tuple& t) {
                 return t[3] == t[4] && sorts_stably(Tuple(t.begin(), t.begin() + 3), Tuple(t.begin() + 3, t.end()));
             });
-            return solves_at_every_level(m, ModelCompileOptions(), x, tuples, "aliased arg_sort");
+            return solves_at_every_level(m, user_pass ? aliasing(3, 4) : ModelCompileOptions(), x, tuples,
+                                         "aliased arg_sort");
         }
 
 #ifdef GECODE_HAS_FLOAT_VARS
         /// Check float arg_sort over fixed values whose first two
-        /// permutation entries are equal by Basic aliasing.
+        /// permutation entries are equal, by Basic aliasing or by a user pass.
         static bool
-        aliased_float_arg_sort() {
+        aliased_float_arg_sort(bool user_pass) {
             Gecode::Model m;
             const Tuple values = {2, 0, 1};
             std::vector<FloatRef> a;
@@ -1871,11 +1924,13 @@ namespace Test::Model { namespace {
                 a.push_back(m.float_var(v, v));
             const auto q = variables(m, 3);
             arg_sort(m, a, q);
-            rel(m, q[0] == q[1]);
+            if (!user_pass)
+                rel(m, q[0] == q[1]);
             branch(m, q, INT_VAR_NONE(), INT_VAL_MIN());
             const Tuples tuples =
                 expected(3, [&values](const Tuple& t) { return t[0] == t[1] && sorts_stably(values, t); });
-            return solves_at_every_level(m, ModelCompileOptions(), q, tuples, "aliased float arg_sort");
+            return solves_at_every_level(m, user_pass ? aliasing(0, 1) : ModelCompileOptions(), q, tuples,
+                                         "aliased float arg_sort");
         }
 #endif
     public:
@@ -1883,12 +1938,17 @@ namespace Test::Model { namespace {
         bool
         run() override {
             try {
-                if (!full_range_distinct_except() || !aliased_distinct_except() || !aliased_arg_sort())
+                if (!user_aliased_distinct(IntArgs({0, 0, 0})) || !user_aliased_distinct(IntArgs({0, 1, 0})) ||
+                    !full_range_distinct_except())
                     return false;
+                for (bool user_pass : {false, true}) {
+                    if (!aliased_distinct_except(user_pass) || !aliased_arg_sort(user_pass))
+                        return false;
 #ifdef GECODE_HAS_FLOAT_VARS
-                if (!aliased_float_arg_sort())
-                    return false;
+                    if (!aliased_float_arg_sort(user_pass))
+                        return false;
 #endif
+                }
                 return true;
             } catch (const std::exception& error) {
                 olog << error.what() << '\n';
@@ -1911,30 +1971,23 @@ namespace Test::Model { namespace {
         static Rectangles
         rectangles(const Gecode::Model& model) {
             Rectangles found;
-            const CompiledModel compiled = model.compile(ModelCompileLevel::Direct);
-            const auto& store = Inspector::store(compiled);
-            const auto& packing = store.scheduling->packing;
-            for (std::uint32_t i : ModelSupport::operation_records(store, ModelDetail::OperationKind::Packing)) {
-                const auto& r = packing.records[i];
-                if (r.kind != ModelPackingKind::RectangleStrict && r.kind != ModelPackingKind::RectangleNonstrict)
-                    continue;
-                // Rectangles keep two sizes as values, or sizes, and ends if
-                // explicit, as variables.
-                const bool fixed = (r.flags & ModelDetail::PackingFlag::fixed_sizes) != 0;
-                const bool ends = (r.flags & ModelDetail::PackingFlag::explicit_ends) != 0;
-                found.rows.push_back({std::size_t{r.first_count} * (fixed  ? 2U
-                                                                    : ends ? 6U
-                                                                           : 4U),
-                                      fixed ? 2 * std::size_t{r.first_count} : 0, ends});
-            }
-            for (const auto& linear : ModelSupport::int_linears(compiled)) {
-                if (linear.relation != IRT_EQ || linear.right != 0 || linear.terms.size() != 3)
-                    continue;
-                std::vector<int> coefficients;
-                for (const auto& term : linear.terms)
-                    coefficients.push_back(term.coefficient);
-                found.end_equalities += coefficients == std::vector<int>({1, 1, -1});
-            }
+            ModelCompileOptions options;
+            options.level = ModelCompileLevel::Direct;
+            (void)ModelSupport::compile_observed(model, options, [&](ModelPassContext& context) {
+                for (const auto& r : ModelPacking::records(context))
+                    if (r.record.kind() == ModelPackingKind::RectangleStrict ||
+                        r.record.kind() == ModelPackingKind::RectangleNonstrict)
+                        found.rows.push_back({ModelPacking::variables(context, r.index).size(),
+                                              ModelPacking::values(context, r.index).size(), r.record.explicit_ends()});
+                for (const auto& linear : ModelSupport::int_linears(context)) {
+                    if (linear.relation != IRT_EQ || linear.right != 0 || linear.terms.size() != 3)
+                        continue;
+                    std::vector<int> coefficients;
+                    for (const auto& term : linear.terms)
+                        coefficients.push_back(term.coefficient());
+                    found.end_equalities += coefficients == std::vector<int>({1, 1, -1});
+                }
+            });
             return found;
         }
         /// Return whether \a model keeps one rectangle record over its eight

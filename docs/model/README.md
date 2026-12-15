@@ -13,8 +13,10 @@ This guide follows the quickstart programs in
 [examples/model](../../examples/model/). The reference documentation, built
 with the `doc` target, documents every public declaration under the group
 *Symbolic models*; this guide names the subgroup for each topic instead of
-repeating its contracts. If you are porting a `Space` subclass or MiniModel
-code, start with [Migrating to Model](migration.md).
+repeating its contracts. Writing your own compilation passes is covered
+separately in [Writing compilation passes](passes.md). If you are porting a
+`Space` subclass or MiniModel code, start with
+[Migrating to Model](migration.md).
 
 ## A first program
 
@@ -50,7 +52,7 @@ and its relatives.
 
 ## The quickstarts
 
-Six small programs show the interface:
+Seven small programs show the interface:
 
 | Program | Shows |
 | --- | --- |
@@ -60,6 +62,7 @@ Six small programs show the interface:
 | [sudoku.cpp](../../examples/model/sudoku.cpp) | Matrix views and grid output |
 | [optimization.cpp](../../examples/model/optimization.cpp) | Auxiliary variables and an objective |
 | [custom-optimization.cpp](../../examples/model/custom-optimization.cpp) | A custom objective with its own order |
+| [compilation-passes.cpp](../../examples/model/compilation-passes.cpp) | A linked compilation pass |
 
 When `GECODE_ENABLE_EXAMPLES` is on, as it is by default in a top-level
 build, the build has a target `model-quickstart-<name>` for each of them.
@@ -89,10 +92,11 @@ the headers by responsibility:
 | `gecode/model/solve.hh` | `solve`, `solve_best`, `solutions` and `ModelSolution` |
 | `gecode/model/driver.hh` | The `Script` driver adapter |
 | `gecode/model/print.hh` | Printing models for people to read |
-| `gecode/model/passes.hh` | Settings of the built-in compilation passes |
+| `gecode/model/passes.hh` | Compilation passes |
+| `gecode/model/records/*.hh` | Typed record inspection for passes, one header per constraint family |
 
-`driver.hh`, `print.hh` and `passes.hh` are opt-in: the umbrella header does
-not include them.
+`driver.hh`, `print.hh`, `passes.hh` and the record headers are opt-in: the
+umbrella header does not include them.
 
 <a id="complete-native-lifecycle"></a>
 
@@ -874,7 +878,8 @@ trace(model, x, TE_PRUNE | TE_FIX, tracer);
 `compile()` runs a pipeline of named passes selected by a preset level. This
 section covers choosing a level other than the default `O1`, enabling or
 disabling passes by name and bounding the work of the costlier optional
-passes.
+passes. Writing your own passes is covered in
+[Writing compilation passes](passes.md).
 
 ### Levels and passes
 
@@ -1069,6 +1074,8 @@ that is not installed. C++ models use the general headers, which offer
   throw them.
 - [Running FlatZinc with fzn-gecode](fzn-gecode.md) describes the Model
   options of `fzn-gecode`.
+- [Writing compilation passes](passes.md) explains linked passes, typed edits
+  and what a pass author must guarantee.
 - [Adding a variable family](variable-families.md) lists what a new native
   variable type touches when it becomes a Model family.
 - The `examples/` directory holds the Gecode examples, written with Model,

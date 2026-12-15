@@ -24,7 +24,9 @@ that failed.
 | `ModelLimitExceeded` | A value, size or index exceeds what Model can represent | `distinct(model, offsets, x)` with an offset outside the Gecode integer limits |
 | `ModelInvalidState` | The operation is not available in the current state | `model.int_var(0, 1)` after `std::move(model).compile()`; `solution->values(x)` or `result.solution().values(x)` when a variable of `x` is not assigned; `result.solution()` when the search found none; `objective_value()` on a model without an integer objective; `root()` on a default-constructed `CompiledModel` |
 
-Errors during compilation name the pass that found them.
+Errors during compilation name the pass that found them; the
+[pass author guide](passes.md#what-the-compiler-checks) describes those
+messages.
 
 ## Native exceptions
 

@@ -1202,6 +1202,26 @@ namespace Gecode {
                 }
         }
 
+        /// Keep every variable of a family live except its requested
+        /// \a removals, which must not be live already.
+        void
+        retain_unrequested(const ModelDetail::PassState& edits, Pool<unsigned char>& live,
+                           const Pool<std::uint32_t>& removals) {
+            for (auto index : removals)
+                if (index >= live.size() || live[index])
+                    edits.reject("auxiliary removal has a surviving consumer or retained value");
+            std::ranges::fill(live, 1);
+            for (auto index : removals)
+                live[index] = 0;
+        }
+
+        /// Whether \a state requests the removal of an auxiliary.
+        bool
+        removes_auxiliaries(const ModelDetail::PassState& state) noexcept {
+            return std::ranges::any_of(state.remove,
+                                       [](const Pool<std::uint32_t>& removals) { return !removals.empty(); });
+        }
+
         /// Number the \a live variables of the family at index \a family in
         /// order in \a map, and return how many there are.
         std::size_t
@@ -1273,7 +1293,8 @@ namespace Gecode {
 
         BasicRemapping
         remap_basic(ModelDetail::Store& s, ModelDetail::HandleMap& handles, ModelCompileReport& report,
-                    BasicAnalysis& analysis, bool do_liveness, const ModelDetail::HandleMap* previous = nullptr) {
+                    BasicAnalysis& analysis, bool do_liveness, ModelDetail::PassState* edits = nullptr,
+                    const ModelDetail::HandleMap* previous = nullptr) {
             Representatives<ModelDetail::IntDomain>& representatives = analysis.representatives;
             const Pool<unsigned char>& aliases = analysis.aliases;
             BasicRemapping remapping;
@@ -1306,6 +1327,13 @@ namespace Gecode {
                 case ModelDetail::OperandScope::Opaque:
                     break;
                 }
+            }
+            if (edits) {
+                for (auto index : edits->remove[int_family])
+                    if (representatives.find(index) != index)
+                        edits->reject("cannot remove an aliased identity");
+                for (std::size_t family = 0; family < family_count; family++)
+                    retain_unrequested(*edits, remapping.live[family], edits->remove[family]);
             }
             handles.local = std::make_unique<HandleMap::LocalMap>();
             HandleMap::LocalMap& map = *handles.local;
@@ -3542,10 +3570,50 @@ namespace Gecode {
         HandleMap handles;
         ModelCompileReport report;
         auto analysis = analyze_basic(s, report, stages.aliasing, previous);
-        auto remapping = remap_basic(s, handles, report, analysis, stages.liveness, previous);
+        auto remapping = remap_basic(s, handles, report, analysis, stages.liveness, nullptr, previous);
         // Aliasing repairs canonical rows without normalizing unrelated raw rows.
         reconstruct_basic(s, handles, report, views, analysis, remapping, stages.cse, stages.normalization, true);
         return {std::move(handles.local), report};
+    }
+
+    bool
+    ModelDetail::has_pass_edits(const PassState& state) noexcept {
+        return !state.edits.empty() || !state.aliases.empty() || removes_auxiliaries(state);
+    }
+
+    void
+    ModelDetail::commit_pass_edits(PassState& state) {
+        if (!has_pass_edits(state))
+            return;
+        auto& s = *state.owned;
+        align_pass_retention(s);
+        if (!state.edits.empty()) {
+            Pool<Operation> operations;
+            operations.reserve(s.operations.size());
+            for (std::size_t i = 0; i < state.entry_count; ++i) {
+                const PassEdit& edit = state.edits[i];
+                if (edit.kind == PassEdit::Kind::Keep)
+                    operations.push_back(s.operations[i]);
+                else if (edit.kind == PassEdit::Kind::Replace)
+                    operations.append(s.operations.begin() + edit.first, s.operations.begin() + edit.end);
+            }
+            s.operations.swap(operations);
+        }
+        ModelCompileReport report;
+        auto analysis = analyze_basic(s, report, false, &state.handles);
+        for (const auto& alias : state.aliases) {
+            if (analysis.has_domain_check_barrier || analysis.roles[alias.keep] != AliasRole::Free ||
+                analysis.roles[alias.other] != AliasRole::Free)
+                state.reject("integer alias crosses an optimization barrier");
+            if (!analysis.representatives.unite(alias.keep, alias.other))
+                state.reject("integer alias has disjoint domains or repeated representatives");
+            ++report.aliases;
+        }
+        HandleMap step;
+        const bool removing = removes_auxiliaries(state);
+        auto remapping = remap_basic(s, step, report, analysis, removing, removing ? &state : nullptr, &state.handles);
+        reconstruct_basic(s, step, report, &state.bool2int_views, analysis, remapping, false, false, true);
+        compose_pass_map(state.handles, std::move(step.local));
     }
 
 } // namespace Gecode

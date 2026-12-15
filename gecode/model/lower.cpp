@@ -108,7 +108,8 @@ namespace Gecode::ModelDetail {
         void lower_open_int_list(Lowering& lowering, std::uint32_t index);
 
         /// Post \a operation through the lowering function of its kind. Kinds
-        /// that legalization rewrites never get here.
+        /// that legalization rewrites never get here: pass readiness rejects a
+        /// user pass that leaves one behind.
         void
         lower_operation(Lowering& lowering, const Operation& operation) {
             const std::uint32_t index = operation.index;

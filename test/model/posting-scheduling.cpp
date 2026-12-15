@@ -33,6 +33,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/records/element.hh>
 #include <gecode/minimodel.hh>
 #include <gecode/driver.hh>
 
