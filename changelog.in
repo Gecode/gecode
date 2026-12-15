@@ -103,7 +103,8 @@ constraints, branching, output and an optional objective as data. A Model
 compiles into a CompiledModel whose root produces a ModelSpace for Gecode's
 search engines, so a model needs no Space subclass, clone constructor,
 copy(), constrain() or print(). Model is enabled by default through
-GECODE_ENABLE_MODEL and requires the search and int components.
+GECODE_ENABLE_MODEL and requires the search and int components. See
+docs/model/README.md and docs/model/migration.md.
 [MORE]
 The component provides the gecodemodel library (CMake target
 Gecode::gecodemodel, with gecodemodel_shared and gecodemodel_static
@@ -152,6 +153,15 @@ Rank:   minor
 Add ModelScript, which runs a Model through the Script driver, and
 ModelDriverOptions, which add the options -model-optimization,
 -model-enable-passes and -model-disable-passes.
+
+[ENTRY]
+Module: model
+What:   documentation
+Rank:   minor
+[DESCRIPTION]
+Add the Model user guide in docs/model/ and the quickstart examples in
+examples/model/, which are installed to share/doc/gecode/examples/model with
+a standalone CMake project.
 
 [ENTRY]
 Module: int
