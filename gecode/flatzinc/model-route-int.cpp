@@ -1025,33 +1025,28 @@ namespace Gecode::FlatZinc {
         AST::Array* arguments = c[0]->get_array();
         std::vector<IntRef> variables;
         std::vector<int> literals;
-        bool duplicate_literal = false;
         for (AST::Node* argument : arguments->a) {
-            if (argument->is_int()) {
-                const int value = argument->get_int();
-                duplicate_literal |= std::ranges::find(literals, value) != literals.end();
-                literals.push_back(value);
-            } else {
+            if (argument->is_int())
+                literals.push_back(argument->get_int());
+            else
                 variables.push_back(int_variable(model, ints, argument, c.id));
-            }
         }
-        // A repeated literal or variable cannot take distinct values
-        if (duplicate_literal || has_repeated_variable(variables)) {
+        std::ranges::sort(literals);
+        if (std::ranges::adjacent_find(literals) != literals.end() || has_repeated_variable(variables)) {
             rel(model, Model::IntExpr(0) != Model::IntExpr(0), ipl);
-        } else {
-            // Each literal removes one value; the variables get one native
-            // distinct constraint, with bounds propagation for IPL_DEF.
-            for (IntRef variable : variables)
-                for (int literal : literals)
-                    rel(model, Model::IntExpr(variable) != Model::IntExpr(literal), ipl);
-            if (variables.size() > 1U) {
-                std::vector<Model::IntExpr> expressions;
-                expressions.reserve(variables.size());
-                for (IntRef variable : variables)
-                    expressions.emplace_back(variable);
-                distinct(model, expressions, ipl == IPL_DEF ? IPL_BND : ipl);
-            }
+            return;
         }
+        if (variables.empty() || arguments->a.size() < 2)
+            return;
+        // Fixed operands avoid a disequality for every variable-literal pair.
+        std::vector<Model::IntExpr> expressions;
+        expressions.reserve(arguments->a.size());
+        for (IntRef variable : variables)
+            expressions.emplace_back(variable);
+        for (int literal : literals)
+            if (literal >= Int::Limits::min && literal <= Int::Limits::max)
+                expressions.emplace_back(model.int_aux(literal, literal));
+        distinct(model, expressions, ipl == IPL_DEF ? IPL_BND : ipl);
     }
 
     void
