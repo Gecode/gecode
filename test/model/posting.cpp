@@ -35,6 +35,7 @@
 
 #include <gecode/minimodel.hh>
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 
 #include "test/model/support.hh"
 #include "test/test.hh"
@@ -648,6 +649,10 @@ namespace Test::Model { namespace {
                 !throws_prefix<ModelInvalidArgument>(
                     [&] { assign(m, std::vector<IntRef>{x[0]}, INT_VAR_MERIT_MAX(nullptr), INT_ASSIGN_MIN()); },
                     "assign(Model,int): "))
+                return false;
+            if (!throws_prefix<ModelInvalidArgument>(
+                    [&] { gecode_global_cardinality(m, {x[0], x[1]}, IntArgs({1}), IntArgs({2}), IntArgs({1})); },
+                    "gecode_global_cardinality(Model,bounds): "))
                 return false;
 #ifdef GECODE_HAS_SET_VARS
             auto s = m.set_var(IntSet::empty, IntSet(0, 3));

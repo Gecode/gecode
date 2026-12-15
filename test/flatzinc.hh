@@ -70,8 +70,12 @@ namespace Test::FlatZinc {
         FlatZincTest(TestTags tags, const std::string& name, const std::string& source, const std::string& expected,
                      bool all_solutions = false, std::vector<std::string> cmdline_opt = {},
                      OutputCheck check = OutputCheck(), BeforeRun before = BeforeRun());
-        /// Perform test
+        /// Perform the test at every Model level, unless the options choose one
         bool run() override;
+
+    protected:
+        /// Perform the test at Model level \a level, or as the options say if null
+        bool run_at(const char* level);
     };
 
     class FlatZincErrorTest : public FlatZincTest {

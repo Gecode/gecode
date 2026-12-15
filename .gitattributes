@@ -2,3 +2,4 @@
 # Model maintenance checks, which run from a Gecode checkout in CI.
 
 /misc/model-guide-snippets.py export-ignore
+/misc/flatzinc-predicate-check.py export-ignore

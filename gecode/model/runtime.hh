@@ -509,7 +509,8 @@ namespace Gecode {
     class GECODE_MODEL_EXPORT ModelBrancherContext : public ModelDependencyView {
         friend struct ModelDetail::Access;
         ModelSpace* _home;
-        ModelBrancherContext(ModelSpace&, const ModelDetail::DependencySpans&) noexcept;
+        const Rnd* _random;
+        ModelBrancherContext(ModelSpace&, const ModelDetail::DependencySpans&, const Rnd*) noexcept;
 
     public:
         /// Return the space to post in
@@ -1270,6 +1271,16 @@ namespace Gecode {
         void lower(const CompiledModel& compiled, const ModelBranchPlan* plan = nullptr);
         /// Keep only the retained variables; later calls do nothing.
         void finish_retention();
+        /**
+         * Keep only the retained variables that declared output, a custom
+         * objective or restart relaxation reads; later calls to either
+         * finish function do nothing.
+         *
+         * For frontends that read solutions back only through render().
+         * Afterwards var() and value readback of other handles throw
+         * ModelInvalidHandle, and CompiledModel::render rejects the space.
+         */
+        void finish_output_retention();
 #ifdef GECODE_HAS_FLOAT_VARS
         /**
          * \brief Replace the float BAB step declared by the objective
@@ -1327,8 +1338,8 @@ namespace Gecode {
         /**
          * \brief Accept a solved space whose completion variables can be completed
          *
-         * Accepts at once when every completion variable is assigned.
-         * Otherwise searches a clone with their branchings under
+         * Accepts at once when every variable of flatzinc_completion_branch
+         * is assigned. Otherwise searches a clone with their branchings under
          * \a options.stop and adds that work to \a stat.
          */
         SolutionCheck check_solution(Search::Statistics& stat, const Search::Options& options) override;

@@ -82,6 +82,7 @@ Paths are relative to `gecode/model/` unless they say otherwise.
 | Types and factories | [core.hh](../../gecode/model/core.hh) | Declare the handle, argument, optional and matrix types, the `ArrayTraits` specializations, the factories and the counts, all under the family guard. A `WordRelation` that converts to `BoolExpr` needs a guarded `BoolExpr` constructor. | `SetRef` and `FloatRef` blocks, `OptionalSetExpr`, `set_vars_impl` |
 | Posting header | new `word.hh`, included by [model.hh](../../gecode/model.hh) | Native vocabulary only, in the form `post(Model&, ...)`. Include `int.hh`, and wrap the whole body in the guard. | [set.hh](../../gecode/model/set.hh), [float.hh](../../gecode/model/float.hh) |
 | Runtime declarations | [runtime.hh](../../gecode/model/runtime.hh) | Add the `ModelDependencies` field, constructor parameter, handle types and `add` overload, the `DependencySpans` field, `ModelDependencyView::var` and `word_var`, the `ModelOutputContext` value readers, `branch`, `output`, `ModelSpace::var`, `values` and the group reader `word_values`, and the `CompiledModel` count. Add `minimize` and `maximize` only for an objective. | float and set blocks |
+| Frontend header | [flatzinc.hh](../../gecode/model/flatzinc.hh) | Only FlatZinc spellings that no general function provides. A family absent from FlatZinc adds nothing here. | `flatzinc_completion_branch` for sets and floats |
 | Solutions | [solve.hh](../../gecode/model/solve.hh) | `ModelSolution::value` and `values`. Add an objective value reader only for an objective. | `value(SetRef)`, `float_objective_value` |
 | Driver adapter | [driver.hh](../../gecode/model/driver.hh) | No change. Its only family-specific step is the float BAB step for a float objective. | `check_float_step` |
 
@@ -123,10 +124,11 @@ Paths are relative to `gecode/model/` unless they say otherwise.
 | `root(plan)` | [runtime.cpp](../../gecode/model/runtime.cpp) | Reject recorded word branching, as for sets and floats. | `SetBranch` case |
 | Output | [output.cpp](../../gecode/model/output.cpp), [model.cpp](../../gecode/model/model.cpp) | New `ModelOutputKind` values, a writer, the context readers, and the callback dependency count. | `write_set`, `SetScalar` |
 
-### Build, tests and documentation
+### FlatZinc, build, tests and documentation
 
 | Seam | File | Contract for a new family | Precedent |
 | --- | --- | --- | --- |
+| FlatZinc model route | `gecode/flatzinc/model-route*.{hh,cpp}`, [variable-slots.hh](../../gecode/flatzinc/variable-slots.hh), [plugin.hh](../../gecode/flatzinc/plugin.hh) | Needed only when FlatZinc has the family. Then it needs declarations, aliases, output, search annotations, restart values, predicate rows, slots and plugin arguments. | `new_set_var`, `post_set_search`, [model-route-set.cpp](../../gecode/flatzinc/model-route-set.cpp) |
 | Sources | [cmake/GecodeSources.cmake](../../cmake/GecodeSources.cmake), [CMakeLists.txt](../../CMakeLists.txt) | `GECODE_MODEL_WORD_SOURCES`, appended when the native module is enabled, and the module in `model_deps`. A public header goes in `GECODE_MODEL_PUBLIC_HEADERS`, which drives installation and Doxygen. | `GECODE_MODEL_SET_SOURCES` |
 | Guard | [config.hpp.in](../../gecode/support/config.hpp.in) | The native module defines the guard. Model reuses it and adds no option. | `GECODE_HAS_SET_VARS` |
 | Tests | `test/model/` | Lifecycle, readback, branching and output in `runtime.cpp`. Validation in `compile.cpp`, rollback in `fault.cpp`. `support.hh` accessors. Matrices in [test/model.cpp](../../test/model.cpp). | the set and float cases in each file |
@@ -154,6 +156,7 @@ directly.
 | `CustomRecord`, `OutputCallbackRecord`, `CustomObjective` ([store.hpp](../../gecode/model/store.hpp)) | `*_first/*_count` spans; `CustomObjective` pools | One span or pool each. Also update `dependency_spans` in [runtime-internal.hpp](../../gecode/model/runtime-internal.hpp) and callback lowering in [lower.cpp](../../gecode/model/lower.cpp). |
 | `ModelDependencies`, `DependencySpans` ([runtime.hh](../../gecode/model/runtime.hh)) | one field per family | One field, returned by `WordFamily::declared`. Callers name the optional fields because their positions depend on the build. |
 | Native selector agreement ([store.hpp](../../gecode/model/store.hpp)) | `static_assert` that set and float codes equal `IntVarBranch` codes | See [Branch selector codes](#branch-selector-codes). |
+| `VariableSlots` ([variable-slots.hh](../../gecode/flatzinc/variable-slots.hh)), plugin arguments ([plugin.hh](../../gecode/flatzinc/plugin.hh)) | `Int, Bool, Set, Float` | Only with FlatZinc support. |
 | Test footprints ([fault.cpp](../../test/model/fault.cpp)) | `Footprint` counts per family | One count, so rollback checks cover the family. |
 
 ## Order and code conventions

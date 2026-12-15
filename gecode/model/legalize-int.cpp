@@ -925,6 +925,121 @@ namespace Gecode::ModelDetail {
         out.commit([&]() noexcept { s.globals->array_updates = ArrayUpdatePools(); });
     }
 
+    namespace {
+
+        /// Append r.variables <=lex action(r.variables) as an order record and its operation.
+        void
+        append_symmetry_order(LegalizeEmitter& out, const SymmetryRecord& r, std::span<const std::uint32_t> action) {
+            Store& s = out.store();
+            OrderPools& o = s.globals->orders;
+            const std::uint32_t first = next_index(o.integers);
+            for (std::uint32_t i = 0; i < r.variable_count; i++)
+                o.integers.push_back(s.globals->symmetries.variables[r.variable_first + i]);
+            const std::uint32_t second = next_index(o.integers);
+            for (std::uint32_t i : action)
+                o.integers.push_back(s.globals->symmetries.variables[r.variable_first + i]);
+            const std::uint32_t index = next_index(o.records);
+            o.records.push_back({first, r.variable_count, second, r.variable_count, second + r.variable_count, 0, 0, 0,
+                                 0, OrderOpcode::LexLessEqual, OrderKind::Integer, 0, r.ipl});
+            out.emit(index, OperationKind::Order);
+        }
+
+    } // namespace
+
+    /*
+     * A symmetry over x becomes x <=lex sigma(x) for each distinct
+     * non-identity action sigma: the seven rotations and reflections of a
+     * square grid, or for permutation rows p and q the composition of q
+     * with the inverse of p.
+     */
+    void
+    legalize_static_symmetry(Store& s) {
+        LegalizeEmitter out(s);
+        out.reserve_operations(s.operations.size());
+        // Scratch for one action and the inverse of one permutation row.
+        Pool<std::uint32_t> a, inverse;
+        for (const auto& operation : s.operations) {
+            if (operation.kind != OperationKind::Symmetry) {
+                out.keep(operation);
+                continue;
+            }
+            assert(operation.index < s.globals->symmetries.records.size());
+            const auto& r = s.globals->symmetries.records[operation.index];
+            SequenceSet<std::uint32_t> actions;
+            if (r.square) {
+                const std::uint32_t d = r.width;
+                for (unsigned int k = 1; k < 8; k++) {
+                    a.clear();
+                    for (std::uint32_t y = 0; y < d; y++)
+                        for (std::uint32_t x = 0; x < d; x++) {
+                            std::uint32_t xx = 0, yy = 0;
+                            switch (k) {
+                            case 1:
+                                xx = d - 1 - y;
+                                yy = x;
+                                break;
+                            case 2:
+                                xx = d - 1 - x;
+                                yy = d - 1 - y;
+                                break;
+                            case 3:
+                                xx = y;
+                                yy = d - 1 - x;
+                                break;
+                            case 4:
+                                xx = d - 1 - x;
+                                yy = y;
+                                break;
+                            case 5:
+                                xx = x;
+                                yy = d - 1 - y;
+                                break;
+                            case 6:
+                                xx = y;
+                                yy = x;
+                                break;
+                            default:
+                                xx = d - 1 - y;
+                                yy = d - 1 - x;
+                                break;
+                            }
+                            a.push_back(yy * d + xx);
+                        }
+                    actions.insert(a);
+                }
+            } else {
+                const std::uint32_t n = r.width;
+                inverse.clear();
+                inverse.resize(n);
+                a.clear();
+                a.resize(n);
+                for (std::uint32_t i = 0; i < r.rows; i++) {
+                    for (std::uint32_t j = 0; j < n; j++)
+                        inverse[s.globals->symmetries.permutations[r.permutation_first + i * n + j]] = j;
+                    for (std::uint32_t k = 0; k < r.rows; k++) {
+                        bool identity = true;
+                        for (std::uint32_t j = 0; j < n; j++) {
+                            a[j] = s.globals->symmetries.permutations[r.permutation_first + k * n + inverse[j]];
+                            identity &= a[j] == j;
+                        }
+                        if (!identity)
+                            actions.insert(a);
+                    }
+                }
+            }
+            // The orders follow the lexicographic order of the actions.
+            Pool<std::uint32_t> order(actions.size());
+            for (std::size_t i = 0; i < order.size(); i++)
+                order[i] = static_cast<std::uint32_t>(i);
+            std::ranges::sort(order, [&](std::uint32_t x, std::uint32_t y) {
+                return std::ranges::lexicographical_compare(actions[x], actions[y]);
+            });
+            for (std::uint32_t i : order)
+                append_symmetry_order(out, r, actions[i]);
+        }
+        out.commit([&]() noexcept { s.globals->symmetries = SymmetryPools(); });
+    }
+
     /*
      * sort_by(x, keys) = y becomes arg_sort(keys, p) over fresh p[i] in
      * 0..n-1, which replaces the record in place, followed by the elements

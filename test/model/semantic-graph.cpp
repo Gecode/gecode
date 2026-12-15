@@ -30,6 +30,8 @@
 
 #include "test/model/semantic.hh"
 
+#include <gecode/model/flatzinc.hh>
+
 #include <algorithm>
 #include <numeric>
 #include <utility>
@@ -526,6 +528,139 @@ namespace Test::Model::Semantic { namespace {
             default_level());
     }
 
+    /// The node offset of the FlatZinc graph adapters
+    constexpr int graph_offset = 1;
+
+    /// Return \a g as Gecode arguments with nodes numbered from graph_offset
+    std::pair<IntArgs, IntArgs>
+    offset_endpoints(const Graph& g) {
+        IntArgs from(g.edges()), to(g.edges());
+        for (int e = 0; e < g.edges(); e++) {
+            from[e] = g.from[static_cast<std::size_t>(e)] + graph_offset;
+            to[e] = g.to[static_cast<std::size_t>(e)] + graph_offset;
+        }
+        return {from, to};
+    }
+
+    /// Whether some selected root reaches every selected node and edge
+    bool
+    is_connected(const Graph& g, const Selection& s) {
+        for (int root = 0; root < g.nodes; root++)
+            if (reaches_selected(g, s, root))
+                return true;
+        return false;
+    }
+
+    /**
+     * The FlatZinc graph adapters number the nodes from graph_offset, so a
+     * terminal x over [0,n] names node x - 1, and 0 names no node
+     */
+    void
+    create_offset_graphs() {
+        for (const Graph* g : {&digraph, &undirected_graph}) {
+            const bool directed = !g->undirected;
+            const std::string prefix =
+                directed ? "Int::Graph::FlatZinc::Directed::" : "Int::Graph::FlatZinc::Undirected::";
+            const auto [from, to] = offset_endpoints(*g);
+            const int n = g->nodes, e = g->edges();
+            const std::vector<int> weights = directed ? std::vector<int>{1, 1, 2, 1} : std::vector<int>{1, 2, 1, 1};
+            const IntArgs w(weights);
+            const int k = graph_offset;
+            (void)new PredicateTest(
+                prefix + "Reachable", {1, 0, n, n + e},
+                [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_reachable(m, from, to, v.ints[0], v.bool_args(0, n), v.bool_args(n, e), k, directed, p.ipl);
+                },
+                [g, k](const Assignment& a) { return reaches_selected(*g, selection(*g, a), a.ints[0] - k); },
+                default_level());
+            (void)new PredicateTest(
+                prefix + "Connected", {0, 0, 0, n + e},
+                [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_connected(m, from, to, v.bool_args(0, n), v.bool_args(n, e), k, directed, p.ipl);
+                },
+                [g](const Assignment& a) { return is_connected(*g, selection(*g, a)); }, default_level());
+            (void)new PredicateTest(
+                prefix + "Tree", {1, 0, n, n + e},
+                [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_tree(m, from, to, v.ints[0], v.bool_args(0, n), v.bool_args(n, e), k, directed, p.ipl);
+                },
+                [g, k](const Assignment& a) { return is_tree(*g, selection(*g, a), a.ints[0] - k); }, default_level());
+            (void)new PredicateTest(
+                prefix + "Path", {2, 0, n, n + e},
+                [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_path(m, from, to, v.ints[0], v.ints[1], v.bool_args(0, n), v.bool_args(n, e), k, directed,
+                                p.ipl);
+                },
+                [g, k](const Assignment& a) { return is_path(*g, selection(*g, a), a.ints[0] - k, a.ints[1] - k); },
+                default_level());
+            // x0 source, x1 sink, x2 cost
+            (void)new PredicateTest(
+                prefix + "BoundedPath", {3, 0, n, n + e},
+                [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    gecode_bounded_path(m, from, to, w, v.ints[0], v.ints[1], v.bool_args(0, n), v.bool_args(n, e),
+                                        v.ints[2], k, directed, p.ipl);
+                },
+                [g, k, weights](const Assignment& a) {
+                    const Selection s = selection(*g, a);
+                    return is_path(*g, s, a.ints[0] - k, a.ints[1] - k) && weight(weights, s) == a.ints[2];
+                },
+                default_level());
+            if (directed) {
+                // x0 root, x1 cost
+                (void)new PredicateTest(
+                    prefix + "Steiner", {2, 0, n, n + e},
+                    [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                        gecode_dsteiner(m, from, to, w, v.ints[0], v.bool_args(0, n), v.bool_args(n, e), v.ints[1], k,
+                                        p.ipl);
+                    },
+                    [g, k, weights](const Assignment& a) {
+                        const Selection s = selection(*g, a);
+                        return weight(weights, s) == a.ints[1] && is_tree(*g, s, a.ints[0] - k);
+                    },
+                    default_level());
+                // x0 root, x1 weight; b0.. edges
+                (void)new PredicateTest(
+                    prefix + "SpanningTree", {2, 0, n, e},
+                    [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                        gecode_dwst(m, n, from, to, w, v.ints[0], v.bool_args(0, e), v.ints[1], k, p.ipl);
+                    },
+                    [g, k, weights](const Assignment& a) {
+                        const Selection s{std::vector<int>(g->nodes, 1), a.bools};
+                        return is_tree(*g, s, a.ints[0] - k) && weight(weights, s) == a.ints[1];
+                    },
+                    default_level());
+            } else {
+                // x0 cost
+                (void)new PredicateTest(
+                    prefix + "Steiner", {1, 0, n, n + e},
+                    [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                        gecode_steiner(m, from, to, w, v.bool_args(0, n), v.bool_args(n, e), v.ints[0], k, p.ipl);
+                    },
+                    [g, weights](const Assignment& a) {
+                        const Selection s = selection(*g, a);
+                        if (weight(weights, s) != a.ints[0])
+                            return false;
+                        for (int root = 0; root < g->nodes; root++)
+                            if (is_tree(*g, s, root))
+                                return true;
+                        return false;
+                    },
+                    default_level());
+                // x0 weight; b0.. edges
+                (void)new PredicateTest(
+                    prefix + "SpanningTree", {1, 0, n, e},
+                    [=](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                        gecode_wst(m, n, from, to, w, v.bool_args(0, e), v.ints[0], k, p.ipl);
+                    },
+                    [g, weights](const Assignment& a) {
+                        const Selection s{std::vector<int>(g->nodes, 1), a.bools};
+                        return is_tree(*g, s, 0) && weight(weights, s) == a.ints[0];
+                    },
+                    default_level());
+            }
+        }
+    }
+
     /// Register the circuit, path, graph and flow semantic tests
     class Create {
     public:
@@ -536,6 +671,7 @@ namespace Test::Model::Semantic { namespace {
             create_reachability();
             create_weighted_graphs();
             create_flows();
+            create_offset_graphs();
         }
     };
 

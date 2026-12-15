@@ -27,6 +27,7 @@
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -549,6 +550,65 @@ namespace Gecode {
         record_steiner(m, f, t, w, free_root, n, e, c, 0, false, p, where);
     }
 
+    // FlatZinc frontend entry points declared in <gecode/model/flatzinc.hh>.
+    void
+    gecode_reachable(Model& m, const IntArgs& f, const IntArgs& t, const Model::IntExpr& r,
+                     const Model::BoolExprArgs& n, const Model::BoolExprArgs& e, int offset, bool directed,
+                     IntPropLevel p) {
+        const char* where = "gecode_reachable(Model)";
+        record_selectable(m, ModelDetail::OperationKind::Reachability, f, t, graph_terminal(r, where), n, e, offset,
+                          directed, p, where);
+    }
+    void
+    gecode_connected(Model& m, const IntArgs& f, const IntArgs& t, const Model::BoolExprArgs& n,
+                     const Model::BoolExprArgs& e, int offset, bool directed, IntPropLevel p) {
+        const char* where = "gecode_connected(Model)";
+        record_selectable(m, ModelDetail::OperationKind::Reachability, f, t, free_root, n, e, offset, directed, p,
+                          where);
+    }
+    void
+    gecode_tree(Model& m, const IntArgs& f, const IntArgs& t, const Model::IntExpr& r, const Model::BoolExprArgs& n,
+                const Model::BoolExprArgs& e, int offset, bool directed, IntPropLevel p) {
+        const char* where = "gecode_tree(Model)";
+        record_selectable(m, ModelDetail::OperationKind::Tree, f, t, graph_terminal(r, where), n, e, offset, directed,
+                          p, where);
+    }
+    void
+    gecode_wst(Model& m, unsigned n, const IntArgs& f, const IntArgs& t, const IntArgs& w, const Model::BoolExprArgs& e,
+               const Model::IntExpr& c, int offset, IntPropLevel p) {
+        const char* where = "gecode_wst(Model)";
+        record_weighted_tree(m, n, f, t, w, free_root, e, c, offset, false, p, where);
+    }
+    void
+    gecode_dwst(Model& m, unsigned n, const IntArgs& f, const IntArgs& t, const IntArgs& w, const Model::IntExpr& r,
+                const Model::BoolExprArgs& e, const Model::IntExpr& c, int offset, IntPropLevel p) {
+        const char* where = "gecode_dwst(Model)";
+        record_weighted_tree(m, n, f, t, w, graph_terminal(r, where), e, c, offset, true, p, where);
+    }
+    void
+    gecode_path(Model& m, const IntArgs& f, const IntArgs& t, const Model::IntExpr& s, const Model::IntExpr& z,
+                const Model::BoolExprArgs& n, const Model::BoolExprArgs& e, int offset, bool directed, IntPropLevel p) {
+        record_path(m, f, t, nullptr, s, z, n, e, 0, offset, directed, p, "gecode_path(Model)");
+    }
+    void
+    gecode_bounded_path(Model& m, const IntArgs& f, const IntArgs& t, const IntArgs& w, const Model::IntExpr& s,
+                        const Model::IntExpr& z, const Model::BoolExprArgs& n, const Model::BoolExprArgs& e,
+                        const Model::IntExpr& c, int offset, bool directed, IntPropLevel p) {
+        record_path(m, f, t, &w, s, z, n, e, c, offset, directed, p, "gecode_bounded_path(Model)");
+    }
+    void
+    gecode_steiner(Model& m, const IntArgs& f, const IntArgs& t, const IntArgs& w, const Model::BoolExprArgs& n,
+                   const Model::BoolExprArgs& e, const Model::IntExpr& c, int offset, IntPropLevel p) {
+        const char* where = "gecode_steiner(Model)";
+        record_steiner(m, f, t, w, free_root, n, e, c, offset, false, p, where);
+    }
+    void
+    gecode_dsteiner(Model& m, const IntArgs& f, const IntArgs& t, const IntArgs& w, const Model::IntExpr& r,
+                    const Model::BoolExprArgs& n, const Model::BoolExprArgs& e, const Model::IntExpr& c, int offset,
+                    IntPropLevel p) {
+        const char* where = "gecode_dsteiner(Model)";
+        record_steiner(m, f, t, w, graph_terminal(r, where), n, e, c, offset, true, p, where);
+    }
     void
     circuit(Model& m, const IntArgs& c, int o, const Model::IntExprArgs& x, Model::IntExpr z, IntPropLevel p) {
         const char* where = "circuit(Model,cost)";

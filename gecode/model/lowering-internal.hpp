@@ -83,6 +83,8 @@ namespace Gecode::ModelDetail {
 #ifdef GECODE_HAS_SET_VARS
         const SetVarArray& sets;
 #endif
+        /// The FlatZinc-seeded generator shared by random branchings, or null.
+        const Rnd* random;
         /// Conflict bins by packing record; lower_packing writes, lower_packing_assign reads
         Pool<IntSet> packing_conflicts;
         /// The declared objects that the root keeps
@@ -91,18 +93,16 @@ namespace Gecode::ModelDetail {
         PropagatorGroup root_only;
         /// Whether root_only has propagators
         bool has_root_only = false;
-        Lowering(ModelSpace& home0, const CompiledStore& store0)
+        Lowering(ModelSpace& home0, const CompiledStore& store0, const Rnd* random0)
             : home(home0), store(store0), ints(family_variables<IntFamily>(home0)),
-              bools(family_variables<BoolFamily>(home0))
+              bools(family_variables<BoolFamily>(home0)),
 #ifdef GECODE_HAS_FLOAT_VARS
-              ,
-              floats(family_variables<FloatFamily>(home0))
+              floats(family_variables<FloatFamily>(home0)),
 #endif
 #ifdef GECODE_HAS_SET_VARS
-              ,
-              sets(family_variables<SetFamily>(home0))
+              sets(family_variables<SetFamily>(home0)),
 #endif
-        {
+              random(random0) {
         }
         /// Return \a home posting into root_only.
         Home
@@ -185,12 +185,13 @@ namespace Gecode::ModelDetail {
     //@{
     /**
      * The selector states of one branch record, read in recording order.
+     * The shared FlatZinc generator, when given, replaces every generator.
      */
     class BranchStateCursor {
     public:
         /// Read the states of \a states from index \a first on.
-        BranchStateCursor(const BranchStateStore* states, std::uint32_t first) noexcept
-            : _states(states), _next(first) {}
+        BranchStateCursor(const BranchStateStore* states, std::uint32_t first, const Rnd* shared_random) noexcept
+            : _states(states), _next(first), _shared_random(shared_random) {}
         /// Return the next state's decay.
         double
         decay() noexcept {
@@ -199,7 +200,8 @@ namespace Gecode::ModelDetail {
         /// Return a copy of the next state's generator.
         Rnd
         generator() noexcept {
-            return next().random;
+            const Rnd& random = next().random;
+            return _shared_random ? *_shared_random : random;
         }
 
     private:
@@ -210,6 +212,7 @@ namespace Gecode::ModelDetail {
         }
         const BranchStateStore* _states;
         std::uint32_t _next;
+        const Rnd* _shared_random;
     };
 
     /**

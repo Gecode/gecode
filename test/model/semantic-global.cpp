@@ -31,6 +31,7 @@
 #include "test/model/semantic.hh"
 
 #include <algorithm>
+#include <gecode/model/flatzinc.hh>
 #include <utility>
 
 namespace Test::Model::Semantic { namespace {
@@ -274,6 +275,15 @@ namespace Test::Model::Semantic { namespace {
             },
             all_levels(), cardinality_count_probes());
         (void)new NativeTest(
+            "Int::Cardinality::Counts::Open", {5, 0, 2, 0},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_global_cardinality(m, v.int_args(0, 3), cover, v.int_args(3, 2), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                native_cardinality(home, v.int_args(0, 3), v.int_args(3, 2), false, p.ipl);
+            },
+            all_levels(), cardinality_count_probes());
+        (void)new NativeTest(
             "Int::Cardinality::Bounds::Closed", {3, 0, 2, 0},
             [occurrences](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
                 count(m, v.int_args(0, 3), occurrences, cover, p.ipl);
@@ -282,6 +292,15 @@ namespace Test::Model::Semantic { namespace {
                 native_cardinality_bounds(home, v.int_args(0, 3), low, up, true, p.ipl);
             },
             all_levels(), cardinality_bound_probes(true));
+        (void)new NativeTest(
+            "Int::Cardinality::Bounds::Open", {3, 0, 2, 0},
+            [low, up](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_global_cardinality(m, v.int_args(0, 3), cover, low, up, p.ipl);
+            },
+            [low, up](Space& home, const NativeVariables& v, const Posting& p) {
+                native_cardinality_bounds(home, v.int_args(0, 3), low, up, false, p.ipl);
+            },
+            all_levels(), cardinality_bound_probes(false));
         (void)new PredicateTest(
             "Int::Cardinality::Counts::Optional::Closed", {5, 0, 2, 3},
             [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
@@ -291,12 +310,28 @@ namespace Test::Model::Semantic { namespace {
                 return optional_cardinality_holds(slice(a.ints, 0, 3), a.bools, slice(a.ints, 3, 2), true);
             });
         (void)new PredicateTest(
+            "Int::Cardinality::Counts::Optional::Open", {5, 0, 2, 3},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_global_cardinality(m, v.optional_int_args(0, 0, 3), cover, v.int_args(3, 2), p.ipl);
+            },
+            [](const Assignment& a) {
+                return optional_cardinality_holds(slice(a.ints, 0, 3), a.bools, slice(a.ints, 3, 2), false);
+            });
+        (void)new PredicateTest(
             "Int::Cardinality::Bounds::Optional::Closed", {3, 0, 2, 3},
             [occurrences](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
                 count(m, v.optional_int_args(0, 0, 3), occurrences, cover, p.ipl);
             },
             [low, up](const Assignment& a) {
                 return optional_cardinality_bounds_hold(a.ints, a.bools, low, up, true);
+            });
+        (void)new PredicateTest(
+            "Int::Cardinality::Bounds::Optional::Open", {3, 0, 2, 3},
+            [low, up](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                gecode_global_cardinality(m, v.optional_int_args(0, 0, 3), cover, low, up, p.ipl);
+            },
+            [low, up](const Assignment& a) {
+                return optional_cardinality_bounds_hold(a.ints, a.bools, low, up, false);
             });
     }
 
@@ -527,6 +562,15 @@ namespace Test::Model::Semantic { namespace {
             [](const Assignment& a) {
                 return present_values_precede(a.ints, a.bools, 0, 1) && present_values_precede(a.ints, a.bools, 1, 2);
             });
+        // The values 1, 2, 3 of the domain [0,3] form the chain
+        (void)new NativeTest(
+            "Int::Precede::SeqChain", {4, 0, 3, 0},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                seq_precede_chain(m, v.int_args(0, 4), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                precede(home, v.int_args(0, 4), IntArgs{1, 2, 3}, p.ipl);
+            });
     }
 
     void
@@ -645,6 +689,18 @@ namespace Test::Model::Semantic { namespace {
         return DFA(0, {{0, 0, 0}, {0, 1, 1}, {1, 0, 0}}, {1});
     }
 
+    /// Return the NFA over states 1..2 and symbols \a s, \a s+1 of regular_nfa
+    DFA
+    last_first_nfa(int s) {
+        return DFA::nfa(1, {{1, s, 1}, {1, s, 2}, {1, s + 1, 1}, {2, s + 1, 2}}, {2});
+    }
+
+    /// The target sets of last_first_nfa by state and symbol
+    std::vector<IntSet>
+    last_first_targets() {
+        return {IntSet({1, 2}), IntSet(1, 1), IntSet::empty, IntSet(2, 2)};
+    }
+
     void
     create_automata() {
         (void)new NativeTest(
@@ -662,6 +718,32 @@ namespace Test::Model::Semantic { namespace {
             },
             [](Space& home, const NativeVariables& v, const Posting& p) {
                 extensional(home, v.bool_args(0, 4), isolated_ones_dfa(), p.ipl);
+            });
+        // States 1..3 and symbols 1..2: exactly two 1s; 0 and 3 are no symbol
+        (void)new NativeTest(
+            "Int::Regular", {4, 0, 3, 0},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                regular(m, v.int_args(0, 4), 3, 2, IntArgs{2, 1, 3, 2, 0, 3}, 1, IntSet(3, 3), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                extensional(home, v.int_args(0, 4),
+                            DFA(1, {{1, 1, 2}, {1, 2, 1}, {2, 1, 3}, {2, 2, 2}, {3, 2, 3}}, {3}), p.ipl);
+            });
+        (void)new NativeTest(
+            "Int::Regular::NFA", {3, 0, 3, 0},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                regular_nfa(m, v.int_args(0, 3), 2, 2, last_first_targets(), 1, IntSet(2, 2), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                extensional(home, v.int_args(0, 3), last_first_nfa(1), p.ipl);
+            });
+        (void)new NativeTest(
+            "Int::Regular::NFA::Symbols", {3, -1, 2, 0},
+            [](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                regular_nfa(m, v.int_args(0, 3), 2, 0, 1, last_first_targets(), 1, IntSet(2, 2), p.ipl);
+            },
+            [](Space& home, const NativeVariables& v, const Posting& p) {
+                extensional(home, v.int_args(0, 3), last_first_nfa(0), p.ipl);
             });
     }
 

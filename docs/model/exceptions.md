@@ -46,6 +46,7 @@ thrown.
 
 ## Command-line programs
 
-The [driver options](README.md#running-with-the-driver) check the
-compilation options before they search. An invalid level or pass name makes
-them print a message and exit with a failure status instead of throwing.
+The [driver options](README.md#running-with-the-driver) and
+[`fzn-gecode`](fzn-gecode.md) check the compilation options before they
+search. An invalid level or pass name makes them print a message and exit
+with a failure status instead of throwing.
