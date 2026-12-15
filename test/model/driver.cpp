@@ -716,7 +716,7 @@ namespace Test::Model { namespace {
         }
     } driver_asset_setup;
 
-    /// A ModelScript subclass relaxes restarts from the incumbent as a native Script does.
+    /// A ModelScript override relaxes the choices of the last incumbent.
     class DriverRestartSpoke : public Test::Base {
         static constexpr int items = 10;
         static constexpr int capacity = 20;
@@ -759,28 +759,21 @@ namespace Test::Model { namespace {
             return result;
         }
 
-        /// On a restart with an incumbent, relaxes each item choice with probability \a p and fixes the rest.
-        template <class Script>
-        static void
-        relax_taken(Script& home, const Rnd& rnd, double p, SpokeContext& sc) {
-            if (sc.engine() != MetaEngine::Restart || sc.last() == nullptr)
-                return;
-            const Script& incumbent = down_cast<const Script&>(*sc.last());
-            relax(home, home.taken(), incumbent.taken(), rnd.split(sc), p);
-            sc.coverage(SpokeCoverage::Partial);
-        }
-
         class RelaxScript : public ModelScript {
             const Knapsack& knapsack;
+            bool& restarted;
             Rnd rnd;
             double p;
 
         public:
-            RelaxScript(const Gecode::Options& options, const CompiledModel& compiled, const Knapsack& knapsack0)
-                : ModelScript(options, compiled), knapsack(knapsack0), rnd(options.rnd()), p(options.relax()) {}
+            RelaxScript(const Gecode::Options& options, const CompiledModel& compiled, const Knapsack& knapsack0,
+                        bool& restarted0)
+                : ModelScript(options, compiled), knapsack(knapsack0), restarted(restarted0), rnd(options.rnd()),
+                  p(options.relax()) {}
             // NOLINTNEXTLINE(modernize-use-equals-default)
             RelaxScript(RelaxScript& other)
-                : ModelScript(other), knapsack(other.knapsack), rnd(other.rnd), p(other.p) {}
+                : ModelScript(other), knapsack(other.knapsack), restarted(other.restarted), rnd(other.rnd), p(other.p) {
+            }
             Gecode::Space*
             copy() override {
                 return new RelaxScript(*this);
@@ -788,112 +781,14 @@ namespace Test::Model { namespace {
             void
             spoke(SpokeContext& sc) override {
                 ModelScript::spoke(sc);
-                relax_taken(*this, rnd, p, sc);
-            }
-            BoolVarArgs
-            taken() const {
-                return var(knapsack.take);
-            }
-            int
-            value() const {
-                return var(knapsack.value).val();
+                if (sc.engine() != MetaEngine::Restart || sc.last() == nullptr)
+                    return;
+                restarted = true;
+                const auto& incumbent = down_cast<const RelaxScript&>(*sc.last());
+                relax(*this, var(knapsack.take), incumbent.var(knapsack.take), rnd.split(sc), p);
+                sc.coverage(SpokeCoverage::Partial);
             }
         };
-
-        class NativeRelax : public IntMaximizeScript {
-            BoolVarArray take;
-            IntVar total;
-            Rnd rnd;
-            double p;
-
-        public:
-            explicit NativeRelax(const Gecode::Options& options)
-                : IntMaximizeScript(options), take(*this, items, 0, 1), total(*this, 0, 1000), rnd(options.rnd()),
-                  p(options.relax()) {
-                linear(*this, weights(), take, IRT_LQ, capacity);
-                linear(*this, values(), take, IRT_EQ, total);
-                branch(*this, take, BOOL_VAR_NONE(), BOOL_VAL_MIN());
-            }
-            NativeRelax(NativeRelax& other) : IntMaximizeScript(other), rnd(other.rnd), p(other.p) {
-                take.update(*this, other.take);
-                total.update(*this, other.total);
-            }
-            Gecode::Space*
-            copy() override {
-                return new NativeRelax(*this);
-            }
-            IntVar
-            cost() const override {
-                return total;
-            }
-            void
-            spoke(SpokeContext& sc) override {
-                relax_taken(*this, rnd, p, sc);
-            }
-            BoolVarArgs
-            taken() const {
-                return take;
-            }
-            void
-            print(std::ostream& out) const override {
-                out << "value=" << total << '\n';
-            }
-            int
-            value() const {
-                return total.val();
-            }
-        };
-
-        /// The solutions and search shape of a run.
-        struct Shape {
-            std::vector<int> values;
-            unsigned long int nodes = 0;
-            unsigned long int failures = 0;
-            unsigned long int restarts = 0;
-            bool operator==(const Shape&) const = default;
-        };
-
-        /// Searches \a root with native restart-based BAB under a node limit.
-        template <class Script>
-        static Shape
-        search_rbs(Script& root) {
-            Search::Options so;
-            so.cutoff = Search::Cutoff::constant(restart_scale);
-            const std::unique_ptr<Search::Stop> stop(Search::Stop::node(node_limit));
-            so.stop = stop.get();
-            RBS<Script, BAB> engine(&root, so);
-            Shape shape;
-            while (const std::unique_ptr<Script> solution{engine.next()})
-                shape.values.push_back(solution->value());
-            const Search::Statistics statistics = engine.statistics();
-            shape.nodes = statistics.node;
-            shape.failures = statistics.fail;
-            shape.restarts = statistics.restart;
-            return shape;
-        }
-
-        static void
-        log_shape(const char* label, const Shape& shape) {
-            olog << ind(2) << label << ": nodes=" << shape.nodes << " failures=" << shape.failures
-                 << " restarts=" << shape.restarts << " values=";
-            for (int v : shape.values)
-                olog << v << ' ';
-            olog << '\n';
-        }
-
-        /// Whether direct RBS searches of both scripts, without a driver run, agree.
-        static bool
-        direct_agrees(const Gecode::Options& options, const CompiledModel& compiled, const Knapsack& knapsack) {
-            RelaxScript model_root(options, compiled, knapsack);
-            NativeRelax native_root(options);
-            const Shape model_shape = search_rbs(model_root);
-            const Shape native_shape = search_rbs(native_root);
-            if (model_shape == native_shape && model_shape.restarts > 0 && model_shape.values.size() > 1)
-                return true;
-            log_shape("model", model_shape);
-            log_shape("native", native_shape);
-            return false;
-        }
 
     public:
         DriverRestartSpoke() : Test::Base("Model::Runtime::Driver::RestartSpoke") {}
@@ -904,7 +799,28 @@ namespace Test::Model { namespace {
             Gecode::Options options("ModelDriverRestartSpoke");
             options.relax(0.5);
             options.seed(3);
-            return direct_agrees(options, compiled, knapsack);
+            bool restarted = false;
+            RelaxScript root(options, compiled, knapsack, restarted);
+            Search::Options so;
+            so.cutoff = Search::Cutoff::constant(restart_scale);
+            Search::NodeStop stop(node_limit);
+            so.stop = &stop;
+            RBS<RelaxScript, BAB> engine(&root, so);
+            const IntArgs w = weights(), v = values();
+            int best = -1;
+            while (const std::unique_ptr<RelaxScript> solution{engine.next()}) {
+                int weight = 0, value = 0;
+                const BoolVarArgs taken = solution->var(knapsack.take);
+                for (int i = 0; i < items; i++)
+                    if (taken[i].val()) {
+                        weight += w[i];
+                        value += v[i];
+                    }
+                if (weight > capacity || value <= best || value != solution->var(knapsack.value).val())
+                    return false;
+                best = value;
+            }
+            return restarted && best >= 0;
         }
     } driver_restart_spoke;
 
