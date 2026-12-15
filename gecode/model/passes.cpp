@@ -35,6 +35,29 @@
 #include <memory>
 
 namespace Gecode {
+    namespace {
+        using ModelDetail::Access;
+        using ModelDetail::PassSettings;
+
+        /// Apply \a edit to a private copy of the pass settings of \a options.
+        void
+        edit_settings(ModelCompileOptions& options, const std::function<void(PassSettings&)>& edit) {
+            auto settings = Access::passes(options) ? std::make_shared<PassSettings>(*Access::passes(options))
+                                                    : std::make_shared<PassSettings>();
+            edit(*settings);
+            Access::passes(options) = std::move(settings);
+        }
+    } // namespace
+
+    void
+    model_dump_pass(ModelCompileOptions& options, const std::string& key, std::ostream& out) {
+        if (key.empty())
+            throw ModelInvalidArgument("model_dump_pass: empty key");
+        edit_settings(options, [&](PassSettings& settings) {
+            settings.dump_key = key;
+            settings.dump_out = &out;
+        });
+    }
 
     void
     ModelDetail::compose_pass_map(HandleMap& handles, std::unique_ptr<HandleMap::LocalMap> step) {

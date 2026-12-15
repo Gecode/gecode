@@ -132,6 +132,27 @@ namespace Gecode::ModelDetail {
         void run_builtin(BuiltinPass pass);
         /// Run the pending Basic span, if any.
         void flush_basic();
+        /// Complete deferred built-in work so a dump sees settled records.
+        void settle();
+        /**
+         * Run \a step, the pipeline step at \a slot, between the dumps of
+         * \a point when \a point surrounds it. Without a dump this costs one
+         * comparison.
+         */
+        template <class Step>
+        void
+        run_step(const ModelDetail::DumpPoint& point, std::size_t slot, Step step) {
+            if (!point.matches(slot)) {
+                step();
+                return;
+            }
+            write_dump(point, ModelDetail::DumpPhase::Before);
+            step();
+            write_dump(point, ModelDetail::DumpPhase::After);
+        }
+        /// Settle deferred built-in work and write the \a phase dump of
+        /// \a point.
+        void write_dump(const ModelDetail::DumpPoint& point, ModelDetail::DumpPhase phase);
     };
 
     using PassNeed = bool (*)(const Store&, const Operation&);

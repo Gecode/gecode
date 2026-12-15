@@ -88,6 +88,13 @@ namespace Gecode::ModelDetail {
             return x._report;
         }
 
+        /// Built-in pass settings of compile options.
+        template <class T>
+        static auto&
+        passes(T& x) noexcept {
+            return x._passes;
+        }
+
         /// Lowered variables of a ModelSpace, one array per family, and
         /// whether it keeps only the retained ones.
         template <class T>

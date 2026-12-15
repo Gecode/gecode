@@ -547,6 +547,13 @@ namespace {
 
     void
     solve_model(const JobShopOptions& opt) {
+        if (opt.model_inspection()) {
+            // Inspect the model of the adjusting phase, which the search solves.
+            Model::IntRefArray start;
+            IntRef makespan;
+            inspect_model(opt, job_shop_model(opt, true, start, makespan));
+            return;
+        }
         Rnd rnd = opt.rnd();
         Support::Timer timer;
         timer.start();

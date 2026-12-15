@@ -448,6 +448,24 @@ namespace Gecode {
                 return mask;
             }
 
+            /// Return the point of the first step of \a pipeline, in execution
+            /// order, that runs the pass \a key, writing to \a out.
+            DumpPoint
+            find_dump_point(const PassPipeline& pipeline, const std::string& key, std::ostream& out) {
+                for (std::size_t slot = 0; slot < BuiltinPassCount; ++slot)
+                    if ((pipeline.mask & builtin_pass_bit(slot)) && key == builtin_passes[slot].name)
+                        return {slot, &key, &out};
+                throw ModelInvalidArgument("Model::compile: dump pass '" + key + "' is not in the pipeline");
+            }
+
+            /// Place the dump that \a options request, if any, in \a pipeline.
+            void
+            place_dump(const ModelCompileOptions& options, PassPipeline& pipeline) {
+                const PassSettings* settings = Access::passes(options).get();
+                if (settings && !settings->dump_key.empty())
+                    pipeline.dump = find_dump_point(pipeline, settings->dump_key, *settings->dump_out);
+            }
+
         } // namespace
 
         Pool<std::string>
@@ -478,6 +496,7 @@ namespace Gecode {
         PassPipeline result;
         result.mask =
             pipeline_mask(options.level, builtin_bits(options.enable_passes), builtin_bits(options.disable_passes));
+        place_dump(options, result);
         return result;
     }
 

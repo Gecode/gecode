@@ -84,6 +84,7 @@ namespace Gecode {
         struct CompiledStore;
         struct RuntimeDescriptor;
         struct ObjectiveState;
+        struct PassSettings;
         struct HandleMap;
         struct BoolExpressionNode;
         struct IntExpressionStorage;
@@ -136,6 +137,12 @@ namespace Gecode {
         std::vector<std::string> enable_passes;
         /// Named built-in passes removed from the preset.
         std::vector<std::string> disable_passes;
+
+    private:
+        friend struct ModelDetail::Access;
+        /// Built-in pass settings (see passes.hh), shared immutably between
+        /// copies and absent on the ordinary path.
+        std::shared_ptr<const ModelDetail::PassSettings> _passes;
     };
 
     /**
