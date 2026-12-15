@@ -292,14 +292,6 @@ namespace Gecode {
                     inspector_payload(lookups->variables, record.payload_first, record.payload_count)};
         }
 
-        /// Return the family of the variables of table kind \a kind.
-        ModelVariableType
-        table_type(ModelTableKind kind) noexcept {
-            return kind == ModelTableKind::BooleanTable || kind == ModelTableKind::BooleanMember
-                       ? ModelVariableType::Boolean
-                       : ModelVariableType::Integer;
-        }
-
         const TableRecord&
         table_record(const ModelPassContext& context, std::size_t index) {
             return entry_store(context, PassView::Table, index).lookups->tables[index];
@@ -549,8 +541,7 @@ namespace Gecode {
     ModelTable::variables(const ModelPassContext& context, ModelRecordIndex<ModelTableRecord> index) {
         const auto& record = table_record(context, index.value());
         const auto& store = pass_store(context);
-        return {table_type(record.kind),
-                inspector_payload(store.lookups->variables, record.variable_first, record.variable_count)};
+        return {record.variable_type(), store.lookups->variables[record.variables]};
     }
 
     ModelBoolIndexes
@@ -558,8 +549,7 @@ namespace Gecode {
         const auto& record = table_record(context, index.value());
         const auto& store = pass_store(context);
         return (record.flags & TableFlag::optional)
-                   ? ModelBoolIndexes(inspector_payload(store.lookups->table_presences, record.presence_first,
-                                                        record.variable_count))
+                   ? ModelBoolIndexes(store.lookups->table_presences[record.presences()])
                    : ModelBoolIndexes();
     }
 
@@ -567,7 +557,7 @@ namespace Gecode {
     ModelTable::tuples(const ModelPassContext& context, ModelRecordIndex<ModelTableRecord> index) {
         const auto& record = table_record(context, index.value());
         const auto& store = pass_store(context);
-        return inspector_payload(store.lookups->tuples, record.tuple_first, record.tuple_count);
+        return store.lookups->tuples[record.tuples];
     }
 
     ModelPassRecords<ModelFlowRecord>
@@ -774,7 +764,7 @@ namespace Gecode {
         const auto& r = stored<TableRecord>(_record);
         if (r.kind != ModelTableKind::IntegerMember && r.kind != ModelTableKind::BooleanMember)
             return std::nullopt;
-        return ModelVariableIndex(table_type(r.kind), r.value);
+        return ModelVariableIndex(r.variable_type(), r.value);
     }
 
     ModelReification
@@ -783,12 +773,13 @@ namespace Gecode {
         const unsigned int literal = (r.flags & TableFlag::false_control)  ? 1
                                      : (r.flags & TableFlag::true_control) ? 2
                                                                            : 0;
-        return make_reification((r.flags & TableFlag::reified) != 0, r.control, r.mode, literal);
+        return make_reification((r.flags & TableFlag::reified) != 0, r.control.value(),
+                                std::to_underlying(r.mode.get()), literal);
     }
 
     IntPropLevel
     ModelTableRecord::ipl() const noexcept {
-        return static_cast<IntPropLevel>(stored<TableRecord>(_record).ipl);
+        return stored<TableRecord>(_record).ipl.get();
     }
 
     bool

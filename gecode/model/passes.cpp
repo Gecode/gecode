@@ -885,7 +885,7 @@ namespace Gecode {
             if (r.kind != ModelTableKind::IntegerDomain || (r.flags & TableFlag::optional))
                 return nullptr;
             const bool holds = r.opcode == ModelDetail::TableOpcode::IntIn ||
-                               ((r.flags & TableFlag::true_control) && static_cast<ReifyMode>(r.mode) != RM_RIMP);
+                               ((r.flags & TableFlag::true_control) && r.mode.get() != RM_RIMP);
             return holds ? &r : nullptr;
         }
 
@@ -904,14 +904,14 @@ namespace Gecode {
             Pool<std::uint32_t> domain_first(s.int_domains.size() + 1, 0);
             for (const std::uint32_t* p = first; p != last; ++p)
                 if (const TableRecord* r = unconditional_domain(s, *p))
-                    ++domain_first[s.lookups->variables[r->variable_first] + 1];
+                    ++domain_first[r->int_variables(s.lookups->variables)[0].value() + 1];
             for (std::size_t x = 0; x < s.int_domains.size(); ++x)
                 domain_first[x + 1] += domain_first[x];
             Pool<std::uint32_t> next(domain_first.begin(), domain_first.end() - 1);
             Pool<std::uint32_t> domain_tables(domain_first.back());
             for (const std::uint32_t* p = first; p != last; ++p)
                 if (const TableRecord* r = unconditional_domain(s, *p))
-                    domain_tables[next[s.lookups->variables[r->variable_first]]++] = s.operations[*p].index;
+                    domain_tables[next[r->int_variables(s.lookups->variables)[0].value()]++] = s.operations[*p].index;
             state.domain_tables = std::move(domain_tables);
             state.domain_first = std::move(domain_first);
         }
@@ -923,7 +923,7 @@ namespace Gecode {
 
         public:
             DomainRecordRanges(const Pool<int>& tuples, const TableRecord& r)
-                : _pair(tuples.data() + r.tuple_first), _end(_pair + r.tuple_count) {}
+                : _pair(tuples[r.tuples].data()), _end(_pair + r.tuples.count) {}
             bool
             operator()() const {
                 return _pair < _end;

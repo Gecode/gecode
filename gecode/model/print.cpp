@@ -532,7 +532,7 @@ namespace Gecode::ModelDetail { namespace {
         void
         operand(char letter, const F& value, std::uint32_t bias) {
             if (field())
-                out << letter << static_cast<std::uint32_t>(value) - bias;
+                out << letter << operand_index(value) - bias;
         }
 
     public:
@@ -1403,7 +1403,7 @@ namespace Gecode::ModelDetail { namespace {
             out << 'b';
         out << c.boolean;
         write_int_term(out, "value", c.operands & BoolIntOperand::int_literal, c.integer);
-        write_level(out, c.ipl);
+        write_level(out, std::to_underlying(c.ipl.get()));
     }
 
     /// Write the variables, states, symbols, initial and final states of \a a.
@@ -1889,17 +1889,18 @@ namespace Gecode::ModelDetail { namespace {
         const TableRecord& t = lookups.tables[i];
         std::ostream& out = p.stream();
         p.label(name_of(table_opcode_names, t.opcode));
-        const bool boolean = t.kind == ModelTableKind::BooleanTable || t.kind == ModelTableKind::BooleanMember;
-        write_operands(out, boolean ? 'b' : 'i', lookups.variables, t.variable_first, t.variable_count);
+        const bool boolean = t.variable_type() == ModelVariableType::Boolean;
+        write_operands(out, boolean ? 'b' : 'i', lookups.variables, t.variables.first, t.variables.count);
+        const std::span<const int> tuples = lookups.tuples[t.tuples];
         switch (t.kind) {
         case ModelTableKind::IntegerDomain:
             out << " in ";
-            write_range_pairs(out, lookups.tuples.data() + t.tuple_first, t.tuple_count / 2U);
+            write_range_pairs(out, tuples.data(), tuples.size() / 2U);
             break;
         case ModelTableKind::IntegerTable:
         case ModelTableKind::BooleanTable: {
-            const std::size_t arity = t.variable_count;
-            const std::size_t rows = arity == 0 ? 0 : t.tuple_count / arity;
+            const std::size_t arity = t.variables.count;
+            const std::size_t rows = arity == 0 ? 0 : tuples.size() / arity;
             out << " tuples=";
             ListWriter list(out);
             for (std::size_t row = 0; row < rows && list.next(); row++) {
@@ -1910,13 +1911,13 @@ namespace Gecode::ModelDetail { namespace {
                     if (k == list_limit)
                         out << "...";
                     else
-                        out << lookups.tuples[t.tuple_first + row * arity + k];
+                        out << tuples[row * arity + k];
                 }
                 out << ')';
             }
             list.close(rows);
-            if (t.representation != std::to_underlying(EPK_AUTO))
-                out << " representation=" << representation_names[t.representation & 3U];
+            if (t.representation.get() != EPK_AUTO)
+                out << " representation=" << name_of(representation_names, t.representation.get());
             break;
         }
         case ModelTableKind::IntegerMember:
@@ -1927,17 +1928,17 @@ namespace Gecode::ModelDetail { namespace {
             break;
         }
         if (t.flags & TableFlag::reified) {
-            out << ' ' << name_of(reify_mode_names, t.mode) << ' ';
+            out << ' ' << name_of(reify_mode_names, t.mode.get()) << ' ';
             if (t.flags & TableFlag::false_control)
                 out << 0;
             else if (t.flags & TableFlag::true_control)
                 out << 1;
             else
-                out << 'b' << t.control;
+                out << 'b' << t.control.value();
         }
         if (t.flags & TableFlag::optional)
-            write_indexes(out, "presences", 'b', lookups.table_presences, t.presence_first, t.variable_count);
-        write_level(out, t.ipl);
+            write_indexes(out, "presences", 'b', lookups.table_presences, t.presence_first, t.variables.count);
+        write_level(out, std::to_underlying(t.ipl.get()));
     }
 
     /**

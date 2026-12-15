@@ -377,24 +377,22 @@ namespace Gecode {
 
     ModelChannelOpcode
     ModelChannelRecord::opcode() const noexcept {
-        return static_cast<ModelChannelOpcode>(stored<ModelDetail::BoolIntRecord>(_record).opcode);
+        return stored<ModelDetail::BoolIntRecord>(_record).opcode;
     }
 
     ModelBoolOperand
     ModelChannelRecord::boolean() const noexcept {
-        const auto& r = stored<ModelDetail::BoolIntRecord>(_record);
-        return bool_operand(r.boolean, (r.operands & ModelDetail::BoolIntOperand::bool_literal) != 0);
+        return stored<ModelDetail::BoolIntRecord>(_record).bool_operand();
     }
 
     ModelIntOperand
     ModelChannelRecord::integer() const noexcept {
-        const auto& r = stored<ModelDetail::BoolIntRecord>(_record);
-        return int_operand(r.integer, (r.operands & ModelDetail::BoolIntOperand::int_literal) != 0);
+        return stored<ModelDetail::BoolIntRecord>(_record).int_operand();
     }
 
     IntPropLevel
     ModelChannelRecord::ipl() const noexcept {
-        return static_cast<IntPropLevel>(stored<ModelDetail::BoolIntRecord>(_record).ipl);
+        return stored<ModelDetail::BoolIntRecord>(_record).ipl.get();
     }
 
     ModelPassRecords<ModelChannelRecord>

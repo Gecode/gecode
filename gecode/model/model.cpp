@@ -152,8 +152,7 @@ namespace Gecode {
             for (auto& term : expression.terms) {
                 if (!term.boolean)
                     continue;
-                views.push_back({term.variable, variable, static_cast<unsigned char>(BoolIntOpcode::Bool2Int), 0,
-                                 static_cast<unsigned char>(IPL_DEF), 0});
+                views.push_back({.boolean = term.variable, .integer = variable, .opcode = BoolIntOpcode::Bool2Int});
                 (void)edit.append_operation(OperationKind::Bool2Int, record++);
                 term.variable = variable++;
             }
