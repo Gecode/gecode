@@ -137,9 +137,20 @@ namespace Gecode {
 
     ModelVariableGroup
     CompiledModel::variable_group(const std::string& name) const {
-        for (ModelVariableGroup& group : variable_groups())
-            if (group.source == ModelVariableGroupSource::Explicit && group.name == name)
-                return std::move(group);
+        if (_store && _store->variable_metadata) {
+            // Preserve declaration order when different families share a name.
+            ModelDetail::FamilyArray<std::size_t> next{};
+            for (const auto& declaration : _store->variable_metadata->groups) {
+                const auto family = ModelDetail::family_index(declaration.type);
+                const auto index = next[family]++;
+                if (declaration.name == name) {
+                    auto group = _runtime->handles->groups[family][index].group;
+                    Access::readback_owner(group) = _runtime->handles;
+                    Access::readback_index(group) = index;
+                    return group;
+                }
+            }
+        }
         throw ModelInvalidArgument("CompiledModel::variable_group: no group named '" + name + "'");
     }
 
