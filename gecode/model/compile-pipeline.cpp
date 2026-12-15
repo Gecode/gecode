@@ -94,6 +94,9 @@ namespace Gecode {
                 switch (op.kind) {
                 case OperationKind::IntExpression:
                 case OperationKind::BoolExpression:
+#ifdef GECODE_HAS_SET_VARS
+                case OperationKind::SetExpression:
+#endif
                     return true;
                 default:
                     return false;
@@ -115,6 +118,15 @@ namespace Gecode {
                 return opcode == ModelIntArithmeticOpcode::IntPlus || opcode == ModelIntArithmeticOpcode::IntMinus ||
                        opcode == ModelIntArithmeticOpcode::IntNegate;
             }
+#ifdef GECODE_HAS_SET_VARS
+            bool
+            needs_set_global_legalization(const Store&, const Operation& op) {
+                return op.kind == OperationKind::SetGlobal;
+            }
+#else
+            // Without set variables no operation needs the set-global legalizer.
+            constexpr std::nullptr_t needs_set_global_legalization = nullptr;
+#endif
             bool
             needs_count_global_legalization(const Store& s, const Operation& op) {
                 if (op.kind != OperationKind::CountGlobal)
@@ -211,6 +223,12 @@ namespace Gecode {
              [](PipelineRun& run) { legalize_bool2int(*run.owned, run.artifact.bool2int_views); }},
             {"integer-arithmetic-legalization", legalization, mandatory, Level::Direct, 0,
              needs_integer_arithmetic_legalization, [](PipelineRun& run) { legalize_integer_arithmetic(*run.owned); }},
+            {"set-global-legalization", legalization, mandatory, Level::Direct, 0, needs_set_global_legalization,
+             []([[maybe_unused]] PipelineRun& run) {
+#ifdef GECODE_HAS_SET_VARS
+                 legalize_set_globals(*run.owned);
+#endif
+             }},
             {"count-global-legalization", legalization, mandatory, Level::Direct, 0, needs_count_global_legalization,
              [](PipelineRun& run) { legalize_count_globals(*run.owned); }},
             {"count-matches-legalization", legalization, mandatory, Level::Direct, 0, needs_count_matches_legalization,

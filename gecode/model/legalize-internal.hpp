@@ -41,8 +41,8 @@
 // Helpers that more than one legalization source uses. The legalizers
 // themselves are declared in model-internal.hpp and defined by domain in
 // legalize-expr.cpp, legalize-bool.cpp, legalize-int.cpp,
-// legalize-scheduling.cpp and legalize-graph.cpp; legalize.cpp defines the
-// shared functions.
+// legalize-set.cpp, legalize-scheduling.cpp and legalize-graph.cpp;
+// legalize.cpp defines the shared functions.
 
 namespace Gecode::ModelDetail {
 

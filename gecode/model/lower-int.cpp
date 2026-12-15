@@ -1223,6 +1223,9 @@ namespace Gecode::ModelDetail {
             lower_bool_order(lowering, r);
             break;
         case OrderKind::Set:
+#ifdef GECODE_HAS_SET_VARS
+            lower_set_order(lowering, r);
+#endif
             break;
         }
     }

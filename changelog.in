@@ -117,6 +117,14 @@ named passes at the levels O0 (Direct), O1 (Basic, the default), O2
 (Advanced) and O3 (Full).
 
 [ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add the set variable family to Model: set variables, expressions,
+constraints and branching, enabled when Gecode is built with set variables.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   major
