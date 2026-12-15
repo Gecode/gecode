@@ -318,6 +318,13 @@
  */
 
 /**
+ * \defgroup TaskModelModelDriver Script driver
+ *
+ * Requires \code #include <gecode/model/driver.hh> \endcode
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskDriver Script commandline driver
  * \ingroup TaskModel
  */
