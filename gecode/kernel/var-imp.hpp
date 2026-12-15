@@ -537,31 +537,7 @@ namespace Gecode {
             }
         }
 
-        ActorLink* lists[2] = {&source.pl, &source.bl};
-        for (int i = 0; i < 2; i++) {
-            ActorLink* l = lists[i];
-            ActorLink* p_a = l;
-            ActorLink* c_a = p_a->next();
-            while (c_a != l) {
-                if (i == 0) {
-                    Propagator* p = Propagator::cast(c_a);
-                    if (p->u.advisors != nullptr) {
-                        ActorLink* a = p->u.advisors;
-                        p->u.advisors = nullptr;
-                        do {
-                            a->prev(p);
-                            a = a->next();
-                        } while (a != nullptr);
-                    }
-                }
-                ActorLink* fwd = c_a->prev();
-                if (fwd != p_a) {
-                    c_a->prev(p_a);
-                }
-                p_a = c_a;
-                c_a = c_a->next();
-            }
-        }
+        source.restore_actor_links(false);
 
         ActorLink** sub = static_cast<ActorLink**>(mm.subscriptions());
         recover_noidx();

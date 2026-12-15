@@ -106,6 +106,34 @@ namespace Test::Groups {
         }
     };
 
+    class KillTraced : public Test::Base {
+    public:
+        KillTraced() : Test::Base("PropagatorGroup::Kill::Traced") {}
+        bool
+        run() override {
+            using namespace Gecode;
+            std::ostringstream log;
+            StdTracer tracer(log);
+            GroupSpace s(0);
+            IntSharedArray values({2, 5, 7});
+            for (int i = 0; i < 6; ++i)
+                element(s(s.a), values, IntVar(s, 0, 2), IntVar(s, 0, 7), IPL_DOM);
+            trace(s(s.b), TE_POST, tracer);
+            if (s.status() == SS_FAILED)
+                return false;
+            // Looking up the recorder moves it ahead of the element propagators.
+            s.a.kill(s);
+            log.str("");
+            rel(s, IntVar(s, 0, 1), IRT_EQ, 1);
+            if (log.str().empty())
+                return false;
+            s.b.kill(s);
+            log.str("");
+            rel(s, IntVar(s, 0, 1), IRT_EQ, 1);
+            return log.str().empty();
+        }
+    } kill_traced;
+
     /// %Test for comparing propagator and brancher groups
     class Compare : public Test::Base {
     public:

@@ -137,13 +137,10 @@ namespace Gecode {
     }
 
     void
-    Space::ap_notice_dispose(Actor* a, bool duplicate) {
-        // Note that a might be a marked pointer!
-        if (duplicate && (d_fst != nullptr)) {
-            for (Actor** f = d_fst; f < d_cur; f++)
-                if (a == *f)
-                    return;
-        }
+    Space::ap_notice_dispose(Actor& a, bool duplicate) {
+        if (duplicate && (a.u.live.slot != UINT_MAX))
+            return;
+        assert(a.u.live.slot == UINT_MAX);
         if (d_cur == d_lst) {
             // Resize
             if (d_fst == nullptr) {
@@ -174,30 +171,23 @@ namespace Gecode {
                 d_lst = d_fst + 2 * n;
             }
         }
-        *(d_cur++) = a;
+        a.u.live.slot = static_cast<unsigned int>(d_cur - d_fst);
+        *(d_cur++) = &a;
     }
 
     void
-    Space::ap_ignore_dispose(Actor* a, bool duplicate) {
-        // Note that a might be a marked pointer!
+    Space::ap_ignore_dispose(Actor& a, bool duplicate) {
         if (is_partial_clone())
             return;
-
-        assert(d_fst != nullptr);
-        Actor** f = d_fst;
-        if (duplicate) {
-            while (f < d_cur)
-                if (a == *f)
-                    break;
-                else
-                    f++;
-            if (f == d_cur)
-                return;
-        } else {
-            while (a != *f)
-                f++;
+        const unsigned int slot = a.u.live.slot;
+        if (duplicate && (slot == UINT_MAX))
+            return;
+        assert((slot < d_cur - d_fst) && (d_fst[slot] == &a));
+        a.u.live.slot = UINT_MAX;
+        if (d_fst + slot != --d_cur) {
+            d_fst[slot] = *d_cur;
+            d_fst[slot]->u.live.slot = slot;
         }
-        *f = *(--d_cur);
     }
 
     Space::~Space() {
@@ -214,14 +204,10 @@ namespace Gecode {
         {
             Actor** a = d_fst;
             Actor** e = d_cur;
-            // So that d_unforce knows that deletion is in progress
+            // Calls to ignore() during disposal must leave the array intact.
             d_fst = nullptr;
-            while (a < e) {
-                // Ignore entries for tracers
-                if (!Support::marked(*a))
-                    (void)(*a)->dispose(*this);
-                a++;
-            }
+            while (a < e)
+                (void)(*a++)->dispose(*this);
         }
 #ifdef GECODE_HAS_VAR_DISPOSE
         // Delete variables that were registered for disposal
@@ -243,7 +229,11 @@ namespace Gecode {
         for (Actor** a = d_fst; a < d_cur; a++) {
             if (TraceRecorder* tr = dynamic_cast<TraceRecorder*>(*a))
                 if (!tr->disabled()) {
-                    std::swap(*d_fst, *a);
+                    if (a != d_fst) {
+                        assert((*d_fst != nullptr) && ((*d_fst)->u.live.slot == 0));
+                        std::swap((*d_fst)->u.live.slot, (*a)->u.live.slot);
+                        std::swap(*d_fst, *a);
+                    }
                     return tr;
                 }
         }
@@ -286,15 +276,15 @@ namespace Gecode {
             f_execute:
                 stat.propagate++;
                 // Keep old modification event delta
-                med_o = p->u.med;
+                med_o = p->u.live.med;
                 // Clear med but leave propagator in queue
-                p->u.med = 0;
+                p->u.live.med = 0;
                 switch (p->propagate(*this, med_o)) {
                 case ES_FAILED:
                     goto failed;
                 case ES_NOFIX:
                     // Find next, if possible
-                    if (p->u.med != 0) {
+                    if (p->u.live.med != 0) {
                     f_unstable:
                         // There is at least one propagator in a queue
                         do {
@@ -312,7 +302,7 @@ namespace Gecode {
                     // Fall through
                 case ES_FIX:
                     // Clear med
-                    p->u.med = 0;
+                    p->u.live.med = 0;
                     // Put into idle queue
                     p->unlink();
                     pl.head(p);
@@ -335,7 +325,7 @@ namespace Gecode {
                     goto f_stable_or_unstable;
                 case ES_PARTIAL_:
                     // Schedule propagator with specified propagator events
-                    assert(p->u.med != 0);
+                    assert(p->u.live.med != 0);
                     enqueue(p);
                     goto f_unstable;
                 default:
@@ -350,15 +340,15 @@ namespace Gecode {
                 if (p->disabled())
                     goto d_put_into_idle;
                 // Keep old modification event delta
-                med_o = p->u.med;
+                med_o = p->u.live.med;
                 // Clear med but leave propagator in queue
-                p->u.med = 0;
+                p->u.live.med = 0;
                 switch (p->propagate(*this, med_o)) {
                 case ES_FAILED:
                     goto failed;
                 case ES_NOFIX:
                     // Find next, if possible
-                    if (p->u.med != 0) {
+                    if (p->u.live.med != 0) {
                     d_unstable:
                         // There is at least one propagator in a queue
                         do {
@@ -377,7 +367,7 @@ namespace Gecode {
                 case ES_FIX:
                 d_put_into_idle:
                     // Clear med
-                    p->u.med = 0;
+                    p->u.live.med = 0;
                     // Put into idle queue
                     p->unlink();
                     pl.head(p);
@@ -400,7 +390,7 @@ namespace Gecode {
                     goto d_stable_or_unstable;
                 case ES_PARTIAL_:
                     // Schedule propagator with specified propagator events
-                    assert(p->u.med != 0);
+                    assert(p->u.live.med != 0);
                     enqueue(p);
                     goto d_unstable;
                 default:
@@ -428,16 +418,16 @@ namespace Gecode {
                     goto t_put_into_idle;
                 pc.p.vti.propagator(*p);
                 // Keep old modification event delta
-                med_o = p->u.med;
+                med_o = p->u.live.med;
                 // Clear med but leave propagator in queue
-                p->u.med = 0;
+                p->u.live.med = 0;
                 switch (p->propagate(*this, med_o)) {
                 case ES_FAILED:
                     GECODE_STATUS_TRACE(p, FAILED);
                     goto failed;
                 case ES_NOFIX:
                     // Find next, if possible
-                    if (p->u.med != 0) {
+                    if (p->u.live.med != 0) {
                         GECODE_STATUS_TRACE(p, NOFIX);
                     t_unstable:
                         // There is at least one propagator in a queue
@@ -458,7 +448,7 @@ namespace Gecode {
                     GECODE_STATUS_TRACE(p, FIX);
                 t_put_into_idle:
                     // Clear med
-                    p->u.med = 0;
+                    p->u.live.med = 0;
                     // Put into idle queue
                     p->unlink();
                     pl.head(p);
@@ -483,7 +473,7 @@ namespace Gecode {
                 case ES_PARTIAL_:
                     GECODE_STATUS_TRACE(p, NOFIX);
                     // Schedule propagator with specified propagator events
-                    assert(p->u.med != 0);
+                    assert(p->u.live.med != 0);
                     enqueue(p);
                     goto t_unstable;
                 default:
@@ -543,9 +533,9 @@ namespace Gecode {
         for (ActorLink* a = e->next(); a != e; a = a->next()) {
             Propagator* top = Propagator::cast(a);
             // Keep old modification event delta
-            ModEventDelta top_med_o = top->u.med;
+            ModEventDelta top_med_o = top->u.live.med;
             // Clear med but leave propagator in queue
-            top->u.med = 0;
+            top->u.live.med = 0;
             switch (top->propagate(*this, top_med_o)) {
             case ES_FIX:
                 break;
@@ -799,6 +789,39 @@ namespace Gecode {
         }
     }
 
+    void
+    Space::restore_disposal_slots() {
+        for (Actor** f = d_fst; f != d_cur; ++f)
+            (*f)->u.live.slot = static_cast<unsigned int>(f - d_fst);
+    }
+
+    void
+    Space::restore_actor_links(bool complete) {
+        ActorLink* prev = &pl;
+        for (ActorLink* a = pl.next(); a != &pl; a = a->next()) {
+            // Only forwarded propagators have an advisor list in the union.
+            if (complete || (a->prev() != prev)) {
+                auto& p = static_cast<Propagator&>(*a);
+                for (ActorLink* l = p.u.advisors; l != nullptr; l = l->next())
+                    l->prev(a);
+                if (complete)
+                    p.u = p.fwd()->u;
+                else
+                    p.u = {};
+                a->prev(prev);
+            }
+            prev = a;
+        }
+        prev = &bl;
+        for (ActorLink* a = bl.next(); a != &bl; a = a->next()) {
+            a->prev(prev);
+            prev = a;
+        }
+        // A failed copy can leave forwarding pointers to destroyed actors.
+        if (!complete)
+            restore_disposal_slots();
+    }
+
     Space*
     Space::_clone() {
         if (failed())
@@ -827,12 +850,9 @@ namespace Gecode {
                     c->d_fst = c->alloc<Actor*>(n + 1);
                     c->d_cur = c->d_fst;
                     c->d_lst = c->d_fst + n + 1;
-                    for (Actor** d_fst_iter = d_fst; d_fst_iter != d_cur; d_fst_iter++) {
-                        ptrdiff_t m;
-                        Actor* a = static_cast<Actor*>(Support::split_pointer(*d_fst_iter, m));
-                        if (a->prev())
-                            *(c->d_cur++) = Actor::cast(static_cast<ActorLink*>(Support::join_pointer(a->prev(), m)));
-                    }
+                    for (Actor** f = d_fst; f != d_cur; ++f)
+                        if ((*f)->prev())
+                            *(c->d_cur++) = Actor::cast((*f)->prev());
                 } catch (...) {
                     c->recover(*this);
                     c->d_fst = c->d_cur = c->d_lst = nullptr;
@@ -855,36 +875,11 @@ namespace Gecode {
         // Update variables with indexing structure
         c->update(static_cast<ActorLink**>(c->mm.subscriptions()));
 
-        // Re-establish prev links (reset forwarding information)
-        {
-            ActorLink* p_a = &pl;
-            ActorLink* c_a = p_a->next();
-            // First update propagators and advisors
-            while (c_a != &pl) {
-                Propagator* p = Propagator::cast(c_a);
-                if (p->u.advisors != nullptr) {
-                    ActorLink* a = p->u.advisors;
-                    p->u.advisors = nullptr;
-                    do {
-                        a->prev(p);
-                        a = a->next();
-                    } while (a != nullptr);
-                }
-                c_a->prev(p_a);
-                p_a = c_a;
-                c_a = c_a->next();
-            }
-        }
-        {
-            ActorLink* p_a = &bl;
-            ActorLink* c_a = p_a->next();
-            // Update branchers
-            while (c_a != &bl) {
-                c_a->prev(p_a);
-                p_a = c_a;
-                c_a = c_a->next();
-            }
-        }
+        restore_actor_links(true);
+        // A local object with no remaining handles has no copy. Keep the
+        // original positions until the source propagators have read them.
+        if (c->d_cur - c->d_fst != d_cur - d_fst)
+            c->restore_disposal_slots();
 
         // Reset links for local objects
         for (ActorLink* l = c->pc.c.local; l != nullptr; l = l->next())
