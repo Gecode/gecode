@@ -150,8 +150,9 @@ namespace Gecode::ModelDetail {
 
     /*
      * Every set global over sets s is rewritten:
-     * - pairwise distinct or disjoint: s[i] != s[j] or s[i] || s[j] for
-     *   every pair i < j; pairwise equal: s[0] = s[i] for every i > 0.
+     * - pairwise distinct: s[i] != s[j] for every pair i < j.
+     * - pairwise disjoint: a partition of a fresh set for three or more sets.
+     * - pairwise equal: s[0] = s[i] for every i > 0.
      * - count of s[i] = v, for a set variable or literal v: count(b) relation
      *   result over 0/1 channels of b[i] <-> s[i] = v.
      * - gcc and gcc bounds: per value c, count(b) = card[c], or
@@ -182,14 +183,37 @@ namespace Gecode::ModelDetail {
             }
             assert(operation.index < raw.records.size());
             const auto& r = raw.records[operation.index];
-            if (r.kind == SetGlobalKind::PairwiseDistinct || r.kind == SetGlobalKind::PairwiseDisjoint) {
-                auto relation = r.kind == SetGlobalKind::PairwiseDistinct ? SRT_NQ : SRT_DISJOINT;
+            if (r.kind == SetGlobalKind::PairwiseDisjoint) {
+                const auto first = r.set_first;
+                if (r.set_count == 2) {
+                    append_set_relation(out, raw.sets[first], SRT_DISJOINT, raw.sets[first + 1], r.ipl);
+                } else if (r.set_count > 2) {
+                    const auto bounds = next_index(sets.bounds);
+                    sets.bounds.push_back(Set::Limits::min);
+                    sets.bounds.push_back(Set::Limits::max);
+                    SetArrayRecord partition{};
+                    partition.kind = SetArrayKind::Union;
+                    partition.op = static_cast<unsigned char>(SOT_DISJOINT_UNION);
+                    partition.flags = SetArrayFlag::set_result;
+                    partition.ipl = r.ipl;
+                    partition.result =
+                        append_auxiliary(sets.domains, s.set_retained, SetDomain{bounds, 0, 1, 0, Set::Limits::card});
+                    partition.first = next_index(sets.array_sets);
+                    partition.count = r.set_count;
+                    sets.array_sets.append(raw.sets.begin() + first, raw.sets.begin() + first + r.set_count);
+                    const auto index = next_index(sets.array_records);
+                    sets.array_records.push_back(partition);
+                    emit_operation(out, index, OperationKind::SetArray);
+                }
+                continue;
+            }
+            if (r.kind == SetGlobalKind::PairwiseDistinct) {
                 // Check the quadratic expansion before emitting any of it.
                 const std::uint64_t n = r.set_count;
                 require_index_room(sets.records.size(), n * (n - 1) / 2, "set relation");
                 for (std::uint32_t i = 0; i < r.set_count; i++)
                     for (std::uint32_t j = i + 1; j < r.set_count; j++)
-                        append_set_relation(out, raw.sets[r.set_first + i], relation, raw.sets[r.set_first + j], r.ipl);
+                        append_set_relation(out, raw.sets[r.set_first + i], SRT_NQ, raw.sets[r.set_first + j], r.ipl);
                 continue;
             }
             if (r.kind == SetGlobalKind::PairwiseEqual) {
