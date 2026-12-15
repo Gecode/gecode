@@ -694,6 +694,16 @@ namespace Test::Model { namespace {
                     m.operation_count() != 0)
                     return false;
             }
+            {
+                Gecode::Model m;
+                auto x = m.float_var(0, 1), y = m.float_var(0, 1);
+                // The bounded output is its own parent.
+                if (!rejects<ModelInvalidArgument>(m, [&] {
+                        neural_net(m, {x}, IntArgs{0}, {y}, IntArgs{1}, FloatValArgs{0.0, 0.0}, FloatValArgs{1.0},
+                                   IntArgs{1}, IntArgs{0, 0}, ModelNeuronType::Linear);
+                    }))
+                    return false;
+            }
             const int n = 4096;
             Gecode::Model m;
             auto input = m.float_var(1, 1);
