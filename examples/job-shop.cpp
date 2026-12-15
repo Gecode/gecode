@@ -360,28 +360,6 @@ namespace {
         IntRef makespan;
     };
 
-    void
-    post_no_overload(Model& model, const Spec& spec, Model::IntRefArray start) {
-        const int n = spec.jobs(), m = spec.machines();
-        std::vector<IntRef> jobs(m * n);
-        IntArgs dur(m * n);
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < m; j++) {
-                const int k = spec.machine(i, j) * n + i;
-                jobs[k] = start[step_index(i, j, m)];
-                dur[k] = spec.duration(i, j);
-            }
-        for (int j = 0; j < m; j++) {
-            std::vector<IntRef> machine;
-            IntArgs durations(n);
-            for (int i = 0; i < n; i++) {
-                machine.push_back(jobs[j * n + i]);
-                durations[i] = dur[j * n + i];
-            }
-            unary(model, machine, durations);
-        }
-    }
-
     /// Return the tie-breaking limit for factor \a tbf, or none for no factor.
     BranchTbl
     tie_limit(double tbf) {
@@ -402,7 +380,8 @@ namespace {
             const ModelSpace& space = down_cast<const ModelSpace&>(home);
             const IntObject& int_object = space.object(ints);
             IntVar a = space.var(start[fst[i]]);
-            return (space.object(bools)[i] + int_object[fst[i]] + int_object[snd[i]]) / (a.size() + a.size());
+            IntVar b = space.var(start[snd[i]]);
+            return (space.object(bools)[i] + int_object[fst[i]] + int_object[snd[i]]) / (a.size() + b.size());
         };
     }
 
@@ -417,7 +396,7 @@ namespace {
                 const ModelSpace& space = down_cast<const ModelSpace&>(home);
                 IntVar a = space.var(start[fst[i]]);
                 IntVar b = space.var(start[snd[i]]);
-                return (x.afc() + a.afc() + b.afc()) / (a.size() + a.size());
+                return (x.afc() + a.afc() + b.afc()) / (a.size() + b.size());
             };
         case BRANCH_ACTION: {
             const ModelIntAction ints = action(model, start, opt.decay());
@@ -451,40 +430,46 @@ namespace {
         Model model;
         start = model.int_vars(n * m, 0, spec.upper());
         makespan = model.int_var(spec.lower(), spec.upper());
+        // Keep task indices in job order, including for the branching merits.
+        std::vector<int> by_machine(m * n);
+        IntArgs duration(n * m);
         for (int i = 0; i < n; i++) {
-            for (int j = 1; j < m; j++)
-                rel(model, start[step_index(i, j - 1, m)] + spec.duration(i, j) <= start[step_index(i, j, m)]);
-            rel(model, start[step_index(i, m - 1, m)] + spec.duration(i, m - 1) <= makespan);
+            for (int j = 0; j < m; j++) {
+                const int task = step_index(i, j, m);
+                by_machine[spec.machine(i, j) * n + i] = task;
+                duration[task] = spec.duration(i, j);
+                if (j > 0)
+                    rel(model, start[task - 1] + duration[task - 1] <= start[task]);
+            }
+            const int last = step_index(i, m - 1, m);
+            rel(model, start[last] + duration[last] <= makespan);
         }
-        if (!solving || opt.propagation() == PROP_UNARY)
-            post_no_overload(model, spec, start);
+        if (!solving || opt.propagation() == PROP_UNARY) {
+            for (int j = 0; j < m; j++) {
+                Model::IntExprArgs machine(n);
+                IntArgs times(n);
+                for (int i = 0; i < n; i++) {
+                    const int task = by_machine[j * n + i];
+                    machine[i] = start[task];
+                    times[i] = duration[task];
+                }
+                unary(model, machine, times);
+            }
+        }
         if (solving) {
             auto orders = model.bool_auxs(m * n * (n - 1) / 2);
             const Model::BoolExprArgs sorder(orders.begin(), orders.end());
             std::vector<int> fst, snd;
-            std::vector<IntRef> jobs(m * n);
-            IntArgs dur(m * n);
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < m; j++) {
-                    const int k = spec.machine(i, j) * n + i;
-                    jobs[k] = start[step_index(i, j, m)];
-                    dur[k] = spec.duration(i, j);
-                }
-            int k = 0;
             for (int j = 0; j < m; j++)
                 for (int i1 = 0; i1 < n; i1++)
                     for (int i2 = i1 + 1; i2 < n; i2++) {
-                        const int a = j * n + i1, b = j * n + i2;
-                        const int first = (dur[a] > dur[b]) ? a : b;
-                        const int second = (first == a) ? b : a;
-                        fst.push_back(first);
-                        snd.push_back(second);
-                        ++k;
+                        int a = by_machine[j * n + i1], b = by_machine[j * n + i2];
+                        if (duration[a] <= duration[b])
+                            std::swap(a, b);
+                        order(model, start[a], duration[a], start[b], duration[b], sorder[fst.size()]);
+                        fst.push_back(a);
+                        snd.push_back(b);
                     }
-            for (std::size_t i = 0; std::cmp_less(i, sorder.size()); i++) {
-                const int first = fst[i], second = snd[i];
-                order(model, jobs[first], dur[first], jobs[second], dur[second], sorder[i]);
-            }
             BoolVarBranch select =
                 BOOL_VAR_MERIT_MAX(order_merit(model, opt, start, sorder, fst, snd), tie_limit(opt.tbf()));
             if (opt.tbf() > 0.0)
