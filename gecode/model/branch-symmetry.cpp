@@ -205,12 +205,12 @@ namespace Gecode {
         columns_reflect_of(const Matrix& m, ModelVariableType family, const char* where) {
             const int nrows = static_cast<int>(m.rows());
             const int ncols = static_cast<int>(m.columns());
-            const int length = (ncols / 2) * nrows;
+            const int half = ncols / 2;
+            const int length = half * nrows;
             Pool<std::uint64_t> ids(2 * static_cast<std::size_t>(length));
             for (int i = 0; i < length; i++) {
-                // Native breaks i into coordinates by ncols here too.
-                const int r1 = i / ncols;
-                const int c1 = i % ncols;
+                const int r1 = i / half;
+                const int c1 = i % half;
                 ids[i] = m(c1, r1).id();
                 ids[length + i] = m(ncols - c1 - 1, r1).id();
             }
