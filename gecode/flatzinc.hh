@@ -190,13 +190,14 @@ namespace Gecode::FlatZinc {
 
         /// \name Execution options
         //@{
-        Gecode::Driver::EnumOption<Gecode::ScriptMode> _mode;    ///< Script mode to run
-        Gecode::Driver::BoolOption _stat;                        ///< Emit statistics
-        Gecode::Driver::StringValueOption _output;               ///< Output file
-        Gecode::Driver::StringOption _model_optimization;        ///< Model level
-        Gecode::Driver::StringValueOption _model_enable_passes;  ///< Passes to enable
-        Gecode::Driver::StringValueOption _model_disable_passes; ///< Passes to disable
-        Gecode::Driver::BoolOption _model_pipeline;              ///< Print pipeline
+        Gecode::Driver::EnumOption<Gecode::ScriptMode> _mode;      ///< Script mode to run
+        Gecode::Driver::BoolOption _stat;                          ///< Emit statistics
+        Gecode::Driver::StringValueOption _output;                 ///< Output file
+        Gecode::Driver::StringOption _model_optimization;          ///< Model level
+        Gecode::Driver::StringValueOption _model_enable_passes;    ///< Passes to enable
+        Gecode::Driver::StringValueOption _model_disable_passes;   ///< Passes to disable
+        Gecode::Driver::IntOption _model_distinct_clique_min_size; ///< Clique threshold
+        Gecode::Driver::BoolOption _model_pipeline;                ///< Print pipeline
 
 #ifdef GECODE_HAS_CPPROFILER
         Gecode::Driver::ProfilerOption _profiler; ///< Use this execution id for the CP-profiler
@@ -231,6 +232,8 @@ namespace Gecode::FlatZinc {
               _model_optimization("model-optimization", "model compilation optimization level", 1),
               _model_enable_passes("model-enable-passes", "comma-separated built-in model passes to enable"),
               _model_disable_passes("model-disable-passes", "comma-separated built-in model passes to disable"),
+              _model_distinct_clique_min_size("model-distinct-clique-min-size",
+                                              "minimum clique size for the distinct-clique pass", 3),
               _model_pipeline("model-pipeline", "print the effective model pipeline", false)
 
 #ifdef GECODE_HAS_CPPROFILER
@@ -278,6 +281,7 @@ namespace Gecode::FlatZinc {
             add(_model_optimization);
             add(_model_enable_passes);
             add(_model_disable_passes);
+            add(_model_distinct_clique_min_size);
             add(_model_pipeline);
 #ifdef GECODE_HAS_CPPROFILER
             add(_profiler);

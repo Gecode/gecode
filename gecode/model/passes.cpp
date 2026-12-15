@@ -50,6 +50,13 @@ namespace Gecode {
     } // namespace
 
     void
+    model_set_distinct_clique_min_size(ModelCompileOptions& options, unsigned int size) {
+        if (size < 2)
+            throw ModelInvalidArgument("model_set_distinct_clique_min_size: size must be at least 2");
+        edit_settings(options, [&](PassSettings& settings) { settings.distinct_clique.min_size = size; });
+    }
+
+    void
     model_dump_pass(ModelCompileOptions& options, const std::string& key, std::ostream& out) {
         if (key.empty())
             throw ModelInvalidArgument("model_dump_pass: empty key");

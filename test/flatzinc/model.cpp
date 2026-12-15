@@ -215,6 +215,7 @@ namespace Test::FlatZinc { namespace {
         std::string errors;
         std::vector<std::string> pipeline;
         std::vector<Gecode::ModelVariableGroup> variable_groups;
+        std::uint32_t distinct_clique_min_size = 0;
         std::size_t compiled_set_vars = 0;
     };
 
@@ -292,6 +293,8 @@ namespace Test::FlatZinc { namespace {
         result.pipeline = root->model_pipeline();
         if (inspect_groups)
             result.variable_groups = root->model_compiled().variable_groups();
+        result.distinct_clique_min_size =
+            Gecode::ModelDetail::distinct_clique_settings(options.model_compile_options()).min_size;
 #ifdef GECODE_HAS_SET_VARS
         result.compiled_set_vars = root->model_compiled().set_var_count();
 #endif
@@ -734,12 +737,14 @@ namespace Test::FlatZinc { namespace {
             }
             const RunResult overridden =
                 run_route(tracer, Gecode::ModelCompileLevel::Direct,
-                          {"-a", "--model-enable-passes", "cse,liveness,cse", "--model-disable-passes", "aliasing"});
+                          {"-a", "--model-enable-passes", "cse,liveness,cse", "--model-disable-passes", "aliasing",
+                           "--model-distinct-clique-min-size", "5"});
             Gecode::ModelCompileOptions expected;
             expected.level = Gecode::ModelCompileLevel::Direct;
             expected.enable_passes = {"cse", "liveness"};
             expected.disable_passes = {"aliasing"};
-            if (overridden.pipeline != Gecode::model_compile_pipeline(expected))
+            if (overridden.pipeline != Gecode::model_compile_pipeline(expected) ||
+                overridden.distinct_clique_min_size != 5)
                 return false;
             if (!route_options_fail({"--model-enable-passes", "unknown"}, "options: unknown built-in pass 'unknown'") ||
                 !route_options_fail({"--model-enable-passes", "cse,,liveness"}, "empty pass name") ||
@@ -748,7 +753,11 @@ namespace Test::FlatZinc { namespace {
                 !route_options_fail({"--model-enable-passes", "cse", "--model-disable-passes", "normalization"},
                                     "requires disabled pass 'normalization'") ||
                 !route_options_fail({"--model-disable-passes", "lowering-preparation"},
-                                    "mandatory pass 'lowering-preparation'"))
+                                    "mandatory pass 'lowering-preparation'") ||
+                !route_options_fail({"--model-distinct-clique-min-size", "1"},
+                                    "-model-distinct-clique-min-size must be at least 2") ||
+                !route_options_fail({"--model-distinct-clique-min-size", "-1"},
+                                    "-model-distinct-clique-min-size must be at least 2"))
                 return false;
             const std::vector<std::vector<std::string>> solution_options = {{}, {"-n", "0"}, {"-a"}, {"-n", "3"}};
             const std::string expected_summaries[] = {
@@ -6065,8 +6074,8 @@ namespace Test::FlatZinc { namespace {
                 for (unsigned int level = 0; level < 4; level++) {
                     const RunResult modeled =
                         run_route(runs[index].source, static_cast<Gecode::ModelCompileLevel>(level), {"-a"});
-                    // The levels can enumerate inverse_offsets in different
-                    // orders, so compare its sorted solutions
+                    // auto-table can change the enumeration order for
+                    // inverse_offsets, so compare its sorted solutions
                     const std::string actual =
                         index == 7 ? sorted_solution_summary(modeled.output) : solution_summary(modeled.output);
                     if (actual != runs[index].expected || !modeled.errors.empty())

@@ -114,16 +114,16 @@ namespace {
             distinct(model, x);
             branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
             std::ostringstream out;
-            ModelCompileOptions options(ModelCompileLevel::Basic);
-            options.enable_passes = {"cse"};
-            options.disable_passes = {"liveness"};
+            ModelCompileOptions options(ModelCompileLevel::Advanced);
+            options.enable_passes = {"distinct-clique"};
+            options.disable_passes = {"cse"};
             for (const std::string& name : model_compile_pipeline(options))
                 out << name << '\n';
             CompiledModel compiled = model.compile(options);
             std::string expected;
             for (const std::string& name : compiled.pass_names())
                 expected += name + '\n';
-            return out.str() == expected && expected.contains("\ncse\n") && !expected.contains("\nliveness\n");
+            return out.str() == expected && expected.contains("\ndistinct-clique\n") && !expected.contains("\ncse\n");
         }
     } pipeline;
 

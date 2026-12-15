@@ -161,7 +161,9 @@ namespace Test::Model { namespace {
     } compile_open_list_length;
 
     /// The passes that some preset enables and O0 leaves out
-    const char* const preset_optional_passes[] = {"normalization", "aliasing", "liveness", "cse"};
+    const char* const preset_optional_passes[] = {
+        "normalization", "aliasing",   "liveness",        "implication-chain",
+        "cse",           "auto-table", "distinct-clique", "lifted-cumulative"};
 
     /// Return the pipeline of preset \a level
     std::vector<std::string>
@@ -217,8 +219,8 @@ namespace Test::Model { namespace {
             if (!check(direct == derived, "O0 is O3 without the preset optional passes"))
                 return false;
             const auto basic = with_passes(direct, {"normalization", "aliasing", "liveness"});
-            const auto advanced = with_passes(basic, {"cse"});
-            const auto& full = advanced;
+            const auto advanced = with_passes(basic, {"implication-chain", "cse"});
+            const auto full = with_passes(advanced, {"auto-table", "distinct-clique", "lifted-cumulative"});
             if (!check(full == preset_pipeline(ModelCompileLevel::Full), "the listed preset passes cover O3"))
                 return false;
             for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
@@ -234,6 +236,8 @@ namespace Test::Model { namespace {
                 if (!check(pipeline == expected, "each preset selects its listed passes") ||
                     !check(Gecode::Model().compile(preset).pass_names() == pipeline,
                            "a preset artifact reports its pipeline") ||
+                    !check(contains(pipeline, "auto-table") == (level == ModelCompileLevel::Full),
+                           "only O3 runs auto-table") ||
                     !check(contains(pipeline, "cse") == at_least_o2, "O2 and O3 run cse"))
                     return false;
             }
@@ -275,16 +279,23 @@ namespace Test::Model { namespace {
         bool
         run() override {
             ModelCompileOptions forward, backward;
-            forward.enable_passes = {"cse", "liveness", "aliasing"};
-            backward.enable_passes = {"aliasing", "liveness", "cse"};
+            forward.enable_passes = {"cse", "liveness", "auto-table"};
+            backward.enable_passes = {"auto-table", "liveness", "cse"};
             if (!check(model_compile_pipeline(forward) == model_compile_pipeline(backward),
                        "the enable order does not change the pipeline"))
                 return false;
             const auto full = preset_pipeline(ModelCompileLevel::Full);
             const auto aliasing = position(full, "aliasing");
             const auto liveness = position(full, "liveness");
+            const auto auto_table = position(full, "auto-table");
+            const auto implication_chain = position(full, "implication-chain");
             return check(aliasing < liveness, "aliasing runs before liveness chooses representatives") &&
-                   check(position(full, "lowering-preparation") == full.size() - 1, "lowering preparation runs last");
+                   check(auto_table < position(full, "normalization") && auto_table < aliasing && auto_table < liveness,
+                         "auto-table sees the components before the basic passes") &&
+                   check(position(full, "lowering-preparation") == full.size() - 1, "lowering preparation runs last") &&
+                   check(position(full, "boolean-legalization") < implication_chain &&
+                             implication_chain < position(full, "bool2int-to-channel"),
+                         "implication chains see legal Boolean records before bool2int channels");
         }
     } pipeline_ordering;
 

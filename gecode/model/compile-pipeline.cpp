@@ -268,11 +268,22 @@ namespace Gecode {
                 const auto integers = s.int_domains.size(), booleans = s.bool_domains.size();
                 ModelDetail::ModelLegalizer::graphs(run.owned);
                 append_graph_auxiliaries(*run.owned, integers, booleans);
+                run.graph_provenance = true;
+            }
+
+            void
+            run_auto_table(PipelineRun& run) {
+                auto& diagnostics = run.artifact.diagnostics;
+                const auto before = diagnostics.auto_tables;
+                ModelDetail::ModelOptimizer::auto_table(run.owned, diagnostics, ModelDetail::AutoTableSettings(),
+                                                        &run.handles);
+                run.payload_cleanup_pending = diagnostics.auto_tables != before;
             }
 
             // Shorthands for the registry below.
             constexpr auto legalization = PassStage::Legalization;
             constexpr auto basic = PassStage::Basic;
+            constexpr auto optimization = PassStage::Optimization;
             constexpr auto preparation = PassStage::Preparation;
             constexpr auto mandatory = PassRole::Mandatory;
             constexpr auto optional = PassRole::Optional;
@@ -280,7 +291,8 @@ namespace Gecode {
 
         } // namespace
 
-        // The built-in passes in slot order.
+        // The built-in passes in slot order. Optional rewrites that must see
+        // records before Basic remapping belong to Legalization.
         constexpr PassDefinition builtin_passes[] = {
             {"graph-legalization", legalization, mandatory, Level::Direct, 0, needs_graph_legalization,
              run_graph_legalization},
@@ -303,13 +315,13 @@ namespace Gecode {
              needs_float_piecewise_legalization,
              []([[maybe_unused]] PipelineRun& run) {
 #ifdef GECODE_HAS_FLOAT_VARS
-                 legalize_float_piecewise(*run.owned);
+                                     legalize_float_piecewise(*run.owned);
 #endif
              }},
             {"float-neural-legalization", legalization, mandatory, Level::Direct, 0, needs_float_neural_legalization,
              []([[maybe_unused]] PipelineRun& run) {
 #ifdef GECODE_HAS_FLOAT_VARS
-                 legalize_float_neural(*run.owned);
+                                     legalize_float_neural(*run.owned);
 #endif
              }},
             {"expression-legalization", legalization, mandatory, Level::Direct, 0, needs_expression_legalization,
@@ -318,6 +330,9 @@ namespace Gecode {
              [](PipelineRun& run) { legalize_reification(*run.owned); }},
             {"boolean-legalization", legalization, mandatory, Level::Direct, 0, needs_boolean_legalization,
              [](PipelineRun& run) { legalize_boolean(*run.owned); }},
+            {"implication-chain", legalization, optional, Level::Advanced, builtin_pass_bit(PassBooleanLegalization),
+             nullptr,
+             [](PipelineRun& run) { ModelDetail::ModelOptimizer::implication_chain(*run.owned, &run.handles); }},
             {"bool2int-to-channel", legalization, mandatory, Level::Direct, 0, needs_bool2int_to_channel,
              [](PipelineRun& run) { legalize_bool2int(*run.owned, run.artifact.bool2int_views); }},
             {"integer-arithmetic-legalization", legalization, mandatory, Level::Direct, 0,
@@ -325,7 +340,7 @@ namespace Gecode {
             {"set-global-legalization", legalization, mandatory, Level::Direct, 0, needs_set_global_legalization,
              []([[maybe_unused]] PipelineRun& run) {
 #ifdef GECODE_HAS_SET_VARS
-                 legalize_set_globals(*run.owned);
+                                     legalize_set_globals(*run.owned);
 #endif
              }},
             {"count-global-legalization", legalization, mandatory, Level::Direct, 0, needs_count_global_legalization,
@@ -336,6 +351,7 @@ namespace Gecode {
              [](PipelineRun& run) { legalize_network_flows(*run.owned); }},
             {"regular-to-dfa", legalization, mandatory, Level::Direct, 0, needs_regular_to_dfa,
              [](PipelineRun& run) { regular_to_dfa(*run.owned); }},
+            {"auto-table", legalization, optional, Level::Full, 0, nullptr, run_auto_table},
             {"compact-cumulative-legalization", legalization, mandatory, Level::Direct, 0,
              needs_compact_cumulative_legalization, [](PipelineRun& run) { legalize_compact_cumulative(*run.owned); }},
             // Basic runs only join the pending span; flush_basic executes it.
@@ -347,6 +363,16 @@ namespace Gecode {
              [](PipelineRun& run) { run.pending_basic.stages.liveness = true; }},
             {"cse", basic, optional, Level::Advanced, builtin_pass_bit(PassNormalization), nullptr,
              [](PipelineRun& run) { run.pending_basic.stages.cse = true; }},
+            {"distinct-clique", optimization, optional, Level::Full, 0, nullptr,
+             [](PipelineRun& run) {
+                 ModelDetail::ModelOptimizer::distinct_clique(*run.owned, run.artifact.diagnostics,
+                                                              ModelDetail::distinct_clique_settings(run.options));
+             }},
+            {"lifted-cumulative", optimization, optional, Level::Full, 0, nullptr,
+             [](PipelineRun& run) {
+                 ModelDetail::ModelOptimizer::lifted_cumulative(*run.owned, run.artifact.diagnostics,
+                                                                ModelDetail::LiftedCumulativeSettings());
+             }},
             {"lowering-preparation", preparation, mandatory, Level::Direct, 0, nullptr, [](PipelineRun& run) {
                  run.artifact.payloads = ModelDetail::ModelOptimizer::lowering_preparation(*run.owned);
                  run.payloads_prepared = true;

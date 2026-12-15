@@ -87,6 +87,9 @@ namespace Gecode::FlatZinc {
         options.level = static_cast<ModelCompileLevel>(_model_optimization.value());
         options.enable_passes = comma_separated_names(_model_enable_passes.value());
         options.disable_passes = comma_separated_names(_model_disable_passes.value());
+        if (_model_distinct_clique_min_size.value() < 2)
+            throw FlatZinc::Error("Model FlatZinc options", "-model-distinct-clique-min-size must be at least 2");
+        model_set_distinct_clique_min_size(options, static_cast<unsigned int>(_model_distinct_clique_min_size.value()));
         return options;
     }
 

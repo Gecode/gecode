@@ -389,7 +389,9 @@ namespace Gecode::ModelDetail {
                     continue;
                 }
                 for (std::size_t j = decomposition->first; j < decomposition->last; j++) {
-                    out.keep(s.operations[j]);
+                    Operation generated = s.operations[j];
+                    mark_graph_generated(generated);
+                    out.keep(generated);
                 }
             }
             out.commit();

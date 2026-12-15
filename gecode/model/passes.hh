@@ -49,6 +49,14 @@ namespace Gecode {
      * the selected pipeline (thrown when compiling).
      */
     GECODE_MODEL_EXPORT void model_dump_pass(ModelCompileOptions& options, const std::string& key, std::ostream& out);
+
+    /**
+     * Set the minimum clique arity that the built-in `distinct-clique` pass
+     * replaces by one `distinct` (default 3). The setting only affects
+     * compilations that select the pass.
+     * \exception ModelInvalidArgument if \a size is less than 2.
+     */
+    GECODE_MODEL_EXPORT void model_set_distinct_clique_min_size(ModelCompileOptions&, unsigned int size);
     /// @}
 } // namespace Gecode
 
