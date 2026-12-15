@@ -526,6 +526,12 @@ namespace Test::Model::Semantic { namespace {
             },
             default_level());
         (void)new PredicateTest(
+            "Set::Disjoint::Repeated", set_shape(2, 1, 2),
+            [](Gecode::Model& m, const ModelVariables& v, const Posting&) {
+                disjoint(m, {v.sets[0], v.sets[1], v.sets[0]});
+            },
+            [](const Assignment& a) { return a.sets[0].empty(); }, default_level());
+        (void)new PredicateTest(
             "Set::Disjoint", set_shape(3, 1, 3),
             [](Gecode::Model& m, const ModelVariables& v, const Posting&) { disjoint(m, v.set_args(0, 3)); },
             [](const Assignment& a) {

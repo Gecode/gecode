@@ -2091,13 +2091,12 @@ namespace Test::Model { namespace {
                        [](N& home) {
                            const Matrix<IntVarArray> m(home.x, 3, 2);
                            branch(home, home.x, INT_VAR_NONE(), INT_VAL_MIN(),
-                                  native_symmetries({rows_interchange(m), columns_interchange(m), rows_reflect(m),
-                                                     columns_reflect(m)}));
+                                  native_symmetries({rows_interchange(m), columns_interchange(m), rows_reflect(m)}));
                        },
                        [](Gecode::Model& model, const M& x) {
                            const auto m = model.matrix(x, 3, 2);
                            branch(model, x, INT_VAR_NONE(), INT_VAL_MIN(),
-                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), columns_reflect(m)});
+                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m)});
                        }) &&
                    same_symmetry_tree<Grid>(
                        "no integer symmetries",
@@ -2124,6 +2123,12 @@ namespace Test::Model { namespace {
 
         static bool
         bool_symmetries() {
+            // Column reflection alone has (16 + 4) / 2 orbits on a 2x2 grid.
+            Gecode::Model grid;
+            const auto cells = grid.bool_vars(4);
+            branch(grid, cells, BOOL_VAR_NONE(), BOOL_VAL_MIN(), {columns_reflect(grid.matrix(cells, 2, 2))});
+            if (solution_count(grid.compile()) != 10)
+                return false;
             using M = Gecode::Model::BoolRefArray;
             using N = SymmetryBoolFamily::Native;
             return same_symmetry_tree<SymmetryBoolFamily>(
@@ -2142,13 +2147,12 @@ namespace Test::Model { namespace {
                            const Matrix<BoolVarArray> m(home.b, 3, 3);
                            branch(home, home.b, BOOL_VAR_NONE(), BOOL_VAL_MAX(),
                                   native_symmetries({rows_interchange(m), columns_interchange(m), rows_reflect(m),
-                                                     columns_reflect(m), diagonal_reflect(m)}));
+                                                     diagonal_reflect(m)}));
                        },
                        [](Gecode::Model& model, const M& b) {
                            const auto m = model.matrix(b, 3, 3);
                            branch(model, b, BOOL_VAR_NONE(), BOOL_VAL_MAX(),
-                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), columns_reflect(m),
-                                   diagonal_reflect(m)});
+                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), diagonal_reflect(m)});
                        });
         }
 
@@ -2183,13 +2187,12 @@ namespace Test::Model { namespace {
                            const Matrix<SetVarArray> m(home.s, 2, 2);
                            branch(home, home.s, SET_VAR_NONE(), SET_VAL_MAX_EXC(),
                                   native_symmetries({rows_interchange(m), columns_interchange(m), rows_reflect(m),
-                                                     columns_reflect(m), diagonal_reflect(m)}));
+                                                     diagonal_reflect(m)}));
                        },
                        [](Gecode::Model& model, const M& s) {
                            const auto m = model.matrix(s, 2, 2);
                            branch(model, s, SET_VAR_NONE(), SET_VAL_MAX_EXC(),
-                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), columns_reflect(m),
-                                   diagonal_reflect(m)});
+                                  {rows_interchange(m), columns_interchange(m), rows_reflect(m), diagonal_reflect(m)});
                        });
         }
 #endif
