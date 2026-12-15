@@ -107,8 +107,8 @@ Rank:   minor
 Fix signed integer overflow in LDSB value symmetries. values_reflect() now
 throws Int::OutOfLimits when the range holds more than INT_MAX values, and
 returns an empty symmetry for reversed ranges instead of passing a negative
-size to IntArgs. ValueSymmetryImp computes its bitset span in unsigned int
-to avoid overflow when values span more than INT_MAX.
+size to IntArgs. LDSB also computes bitset spans and offsets without signed
+overflow when symmetric values span more than INT_MAX.
 
 [ENTRY]
 Module: kernel
