@@ -30,9 +30,7 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 #include <iomanip>
 
@@ -52,21 +50,22 @@ namespace {
      *
      * \relates CarSequence
      */
-    class CarOptions : public SizeOptions {
+    class CarOptions : public ModelDriverOptions<SizeOptions> {
     private:
         /// Max slack parameter
         Driver::UnsignedIntOption _max_stalls;
 
     public:
         /// Initialize options for example with name \a s
-        CarOptions(const char* s) : SizeOptions(s), _max_stalls("maxstall", "Maximum numbere of stalls", 30) {
+        CarOptions(const char* s)
+            : ModelDriverOptions<SizeOptions>(s), _max_stalls("maxstall", "Maximum numbere of stalls", 30) {
             // Add options
             add(_max_stalls);
         }
         /// Parse options from arguments \a argv (number is \a argc)
         void
         parse(int& argc, char* argv[]) {
-            SizeOptions::parse(argc, argv);
+            ModelDriverOptions<SizeOptions>::parse(argc, argv);
         }
         /// Get max stalls
         int
@@ -189,6 +188,7 @@ namespace {
 } // namespace
 
 /**
+ * \file
  * \brief %Example: Car sequencing
  *
  * See problem 1 at http://www.csplib.org/.
@@ -199,237 +199,154 @@ namespace {
  *
  * \ingroup Example
  */
-class CarSequencing : public Script {
-public:
-    /// Branching variants
-    enum {
-        BRANCH_INORDER, ///< Branch from left to right
-        BRANCH_MIDDLE   ///< Branch from middle out
-    };
-    /// Propagation variants
-    enum {
-        PROP_REGULAR, ///< Use regular constraints
-        PROP_CUSTOM   ///< Use custom constraint
-    };
+enum { BRANCH_INORDER, BRANCH_MIDDLE };
 
-protected:
-    /// Problem number
-    const int problem;
-    /// Number of cars
-    const int car_count;
-    /// Number of options
-    const int option_count;
-    /// Number of classes
-    const int class_count;
-    /// Maximum number of stalls
-    const int max_stalls;
-    /// Stall number
-    const int stall_value;
-    /// End number
-    const int end_value;
-    /// Number of stalls (cost to minimize)
-    IntVar stall_count;
-    /// Number of end markers
-    IntVar end_count;
-    /// Sequence of cars produced
-    IntVarArray s;
+enum { PROP_REGULAR, PROP_CUSTOM };
 
-public:
-    /// Initial model
-    CarSequencing(const CarOptions& opt)
-        : Script(opt), problem(opt.size()), car_count(problems[problem][0]), option_count(problems[problem][1]),
-          class_count(problems[problem][2]), max_stalls(opt.max_stalls()), stall_value(class_count),
-          end_value(class_count + 1), stall_count(*this, 0, max_stalls), end_count(*this, 0, max_stalls),
-          s(*this, car_count + max_stalls, 0, class_count + 1) {
-        // Read problem
-        const int* problem_cursor = problems[problem] + 3;
+static Model
+car_sequencing_model(const CarOptions& opt) {
 
-        // Sequence requirements for the options.
-        IntArgs max(option_count), block(option_count);
-        for (int i = 0; i < option_count; ++i) {
-            max[i] = *problem_cursor++;
-        }
-        for (int i = 0; i < option_count; ++i) {
-            block[i] = *problem_cursor++;
-        }
-        // Number of cars per class
-        IntArgs ncc(class_count);
-        // What classes require an option
-        IntSetArgs classes(option_count);
-        int** class_data = new int*[option_count];
-        for (int i = option_count; i--;)
-            class_data[i] = new int[class_count];
-        int* n = new int[option_count];
-        for (int i = option_count; i--;)
-            n[i] = 0;
-        // Read data
-        for (int c = 0; c < class_count; ++c) {
-            problem_cursor++;
-            ncc[c] = *problem_cursor++;
-            for (int o = 0; o < option_count; ++o) {
-                if (*problem_cursor++) {
-                    class_data[o][n[o]++] = c;
-                }
-            }
-        }
-        // Transfer specification data to int-sets
-        for (int o = option_count; o--;) {
-            classes[o] = IntSet(class_data[o], n[o]);
-            delete[] class_data[o];
-        }
-        delete[] class_data;
-        delete[] n;
+    const int problem = static_cast<int>(opt.size());
+    const int car_count = problems[problem][0];
+    const int option_count = problems[problem][1];
+    const int class_count = problems[problem][2];
+    const int max_stalls = opt.max_stalls();
+    const int stall_value = class_count;
+    const int end_value = class_count + 1;
+    Model model;
+    IntRef stall_count = model.int_var(0, max_stalls);
+    IntRef end_count = model.int_var(0, max_stalls);
+    const int nslots = car_count + max_stalls;
+    auto s = model.int_vars(nslots, 0, class_count + 1);
 
-        // Count the cars
-        {
-            IntSetArgs c(class_count + 2);
-            for (int i = class_count; i--;) {
-                c[i] = IntSet(ncc[i], ncc[i]);
-            }
-            c[stall_value] = IntSet(0, max_stalls);
-            c[end_value] = IntSet(0, max_stalls);
-            count(*this, s, c);
-        }
-
-        // Count number of end and stalls
-        count(*this, s, stall_value, IRT_EQ, stall_count);
-        count(*this, s, end_value, IRT_EQ, end_count);
-        rel(*this, stall_count + end_count == max_stalls);
-
-        // Make sure nothing is overloaded
-        IntSet one(1, 1);
-        for (int o = option_count; o--;) {
-            // sb[i] reflects if car s[i] has option o
-            BoolVarArgs sb(s.size());
-            for (int i = s.size(); i--;) {
-                BoolVar b(*this, 0, 1);
-                dom(*this, s[i], classes[o], b);
-                sb[i] = b;
-            }
-            sequence(*this, sb, one, block[o], 0, max[o]);
-        }
-
-        // End-markers located at end only
-        switch (opt.propagation()) {
-        case PROP_REGULAR: {
-            IntArgs class_values(class_count), class_or_stall_values(class_count + 1);
-            for (int i = class_count; i--;) {
-                class_values[i] = i;
-                class_or_stall_values[i] = i;
-            }
-            class_or_stall_values[class_count] = stall_value;
-            REG r = *REG(class_values) + REG(class_or_stall_values) + *REG(end_value);
-            extensional(*this, s, r);
-            for (int pos = s.size() - 1, i = 0; i < max_stalls; ++i, --pos) {
-                rel(*this, (end_count > i) >> (s[pos] == end_value));
-            }
-        } break;
-        case PROP_CUSTOM: {
-            push_to_end(*this, s, end_count, end_value);
-        } break;
-        }
-
-        // Branching
-        switch (opt.branching()) {
-        case BRANCH_INORDER:
-            branch(*this, s, INT_VAR_NONE(), INT_VAL_MIN());
-            break;
-        case BRANCH_MIDDLE: {
-            IntVarArgs m(s.size());
-            int mid = s.size() / 2;
-            int pos = 0;
-            m[pos++] = s[mid];
-            for (int i = 1; i <= m.size() / 2; ++i) {
-                if (mid - i >= 0)
-                    m[pos++] = s[mid - i];
-                if (mid + i < s.size())
-                    m[pos++] = s[mid + i];
-            }
-            assert(pos == m.size());
-            branch(*this, m, INT_VAR_NONE(), INT_VAL_MIN());
-            break;
-        }
-        }
+    const int* problem_cursor = problems[problem] + 3;
+    IntArgs maximum(option_count), block(option_count);
+    for (int i = 0; i < option_count; ++i)
+        maximum[i] = *problem_cursor++;
+    for (int i = 0; i < option_count; ++i)
+        block[i] = *problem_cursor++;
+    IntArgs ncc(class_count);
+    IntSetArgs classes(option_count);
+    std::vector<std::vector<int>> class_data(static_cast<std::size_t>(option_count));
+    for (int c = 0; c < class_count; ++c) {
+        problem_cursor++;
+        ncc[c] = *problem_cursor++;
+        for (int o = 0; o < option_count; ++o)
+            if (*problem_cursor++)
+                class_data[o].push_back(c);
+    }
+    for (int o = 0; o < option_count; ++o) {
+        const auto& values = class_data[o];
+        classes[o] = IntSet(values.data(), static_cast<int>(values.size()));
     }
 
-    /// Return cost
-    void
-    constrain(const Space& _best) override {
-        const CarSequencing& best = down_cast<const CarSequencing&>(_best);
-        rel(*this, stall_count, IRT_LT, best.stall_count.val());
+    IntSetArgs cardinalities(class_count + 2);
+    for (int i = 0; i < class_count; ++i)
+        cardinalities[i] = IntSet(ncc[i], ncc[i]);
+    cardinalities[stall_value] = IntSet(0, max_stalls);
+    cardinalities[end_value] = IntSet(0, max_stalls);
+    count(model, s, cardinalities);
+    count(model, s, stall_value, IRT_EQ, stall_count);
+    count(model, s, end_value, IRT_EQ, end_count);
+    rel(model, stall_count + end_count == max_stalls);
+
+    IntSet one(1, 1);
+    for (int o = option_count; o--;) {
+        std::vector<Model::BoolExpr> option;
+        option.reserve(s.size());
+        for (IntRef car : s) {
+            BoolAux present = model.bool_aux();
+            dom(model, car, classes[o], eqv(present));
+            option.emplace_back(present);
+        }
+        sequence(model, option, one, block[o], 0, maximum[o]);
     }
 
-    using Script::compare;
-    /// Compare objective values
-    SpaceComparison
-    compare(const Space& _other) const override {
-        const CarSequencing& other = down_cast<const CarSequencing&>(_other);
-        return compare_int(stall_count.val(), other.stall_count.val(), Sense::Minimize);
+    if (opt.propagation() == PROP_REGULAR) {
+        IntArgs class_values(class_count), class_or_stall_values(class_count + 1);
+        for (int i = class_count; i--;) {
+            class_values[i] = i;
+            class_or_stall_values[i] = i;
+        }
+        class_or_stall_values[class_count] = stall_value;
+        REG regular = *REG(class_values) + REG(class_or_stall_values) + *REG(end_value);
+        extensional(model, s, regular);
+        for (int pos = nslots - 1, i = 0; i < max_stalls; ++i, --pos) {
+            BoolAux required = model.bool_aux();
+            rel(model, end_count > i, eqv(required));
+            rel(model, s[pos] == end_value, imp(required));
+        }
+    } else {
+        post(model, "car-sequencing push to end", {Model::IntExprArgs(s) << end_count},
+             ModelPropagatorCallback([s, end_count, end_value](ModelPropagatorContext& context) {
+                 push_to_end(context.home(), context.var(s), context.var(end_count), end_value);
+             }));
     }
 
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        int width = class_count > 9 ? 2 : 1;
-        const char* space = class_count > 9 ? " " : "";
-        os << "Stall slots=" << stall_count << ", End slots=" << end_count << '\n';
-        int i = 0;
-        for (; i < s.size(); ++i) {
-            if (s[i].assigned()) {
-                int v = s[i].val();
-                if (v == end_value)
+    if (opt.branching() == BRANCH_INORDER) {
+        branch(model, s, INT_VAR_NONE(), INT_VAL_MIN());
+    } else {
+        std::vector<IntRef> middle;
+        middle.reserve(s.size());
+        const int mid = nslots / 2;
+        middle.push_back(s[mid]);
+        for (int i = 1; middle.size() < s.size(); ++i) {
+            if (mid - i >= 0)
+                middle.push_back(s[mid - i]);
+            if (mid + i < nslots)
+                middle.push_back(s[mid + i]);
+        }
+        branch(model, middle, INT_VAR_NONE(), INT_VAL_MIN());
+    }
+
+    minimize(model, stall_count);
+    output_callback(
+        model, "car-sequencing", {Model::IntExprArgs(s) << stall_count << end_count},
+        [s, stall_count, end_count, nslots, class_count, stall_value, end_value](ModelOutputContext& context) {
+            const int width = class_count > 9 ? 2 : 1;
+            const char* space = class_count > 9 ? " " : "";
+            context.stream() << "Stall slots=" << context.var(stall_count) << ", End slots=" << context.var(end_count)
+                             << '\n';
+            int i = 0;
+            for (; i < nslots; ++i) {
+                const IntVar slot = context.var(s[i]);
+                if (!slot.assigned())
+                    context.stream() << space << "? ";
+                else if (slot.val() == end_value)
                     break;
-                if (v == stall_value)
-                    os << space << "_ ";
+                else if (slot.val() == stall_value)
+                    context.stream() << space << "_ ";
                 else
-                    os << std::setw(width) << v << " ";
-            } else {
-                os << space << "? ";
+                    context.stream() << std::setw(width) << slot.val() << " ";
+                if ((i + 1) % 20 == 0)
+                    context.stream() << '\n';
             }
-            if ((i + 1) % 20 == 0)
-                os << '\n';
-        }
-        if (i % 20)
-            os << '\n';
-        os << '\n';
-    }
+            if (i % 20)
+                context.stream() << '\n';
+            context.stream() << '\n';
+        });
+    return model;
+}
 
-    /// Constructor for cloning \a s
-    CarSequencing(CarSequencing& cs)
-        : Script(cs), problem(cs.problem), car_count(cs.car_count), option_count(cs.option_count),
-          class_count(cs.class_count), max_stalls(cs.max_stalls), stall_value(cs.stall_value), end_value(cs.end_value) {
-        stall_count.update(*this, cs.stall_count);
-        end_count.update(*this, cs.end_count);
-        s.update(*this, cs.s);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new CarSequencing(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates CarSequencing
- */
 int
 main(int argc, char* argv[]) {
     CarOptions opt("CarSequencing");
     opt.solutions(0);
     opt.size(0);
-    opt.branching(CarSequencing::BRANCH_INORDER);
-    opt.branching(CarSequencing::BRANCH_INORDER, "inorder");
-    opt.branching(CarSequencing::BRANCH_MIDDLE, "middle");
-    opt.propagation(CarSequencing::PROP_CUSTOM);
-    opt.propagation(CarSequencing::PROP_REGULAR, "regular");
-    opt.propagation(CarSequencing::PROP_CUSTOM, "custom");
+    opt.branching(BRANCH_INORDER);
+    opt.branching(BRANCH_INORDER, "inorder");
+    opt.branching(BRANCH_MIDDLE, "middle");
+    opt.propagation(PROP_CUSTOM);
+    opt.propagation(PROP_REGULAR, "regular");
+    opt.propagation(PROP_CUSTOM, "custom");
     opt.parse(argc, argv);
     if (opt.size() >= n_problems) {
         std::cerr << "Error: size must be between 0 and " << n_problems - 1 << '\n';
         return 1;
     }
 
-    Script::run<CarSequencing, BAB, CarOptions>(opt);
+    Model model = car_sequencing_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

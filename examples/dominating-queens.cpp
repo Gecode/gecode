@@ -30,13 +30,14 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
 /**
+ * \file
  * \brief %Example: Dominating Queens
  *
  * Place a number of queens on a n times n chessboard such that
@@ -47,124 +48,72 @@ using namespace Gecode;
  * Constraint, Constraints, 11(4), 271-293, 2006.
  *
  * \ingroup Example
- *
  */
-class DominatingQueens : public IntMinimizeScript {
-protected:
-    /// Size of the board
-    const int n;
-    /// Fields on the board
-    IntVarArray b;
-    /// Number of queens
-    IntVar q;
-    /// Compute coordinate pair from \a x and \a y
-    int
-    xy(int x, int y) const {
-        return y * n + x;
-    }
-    /// Compute x coordinate from pair \a xy
-    int
-    x(int xy) const {
-        return xy % n;
-    }
-    /// Compute y coordinate from pair \a xy
-    int
-    y(int xy) const {
-        return xy / n;
-    }
-    /// Compute set of fields that can be attacked by \a xy
-    IntSet
-    attacked(int xy) {
-        IntArgs a;
+static Model
+dominating_queens_model(const ModelSizeOptions& opt) {
+    const int n = static_cast<int>(opt.size());
+    Model model;
+    // Each field takes the fields that can attack it.
+    std::vector<IntRef> b;
+    b.reserve(static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
+    for (int field = 0; field < n * n; field++) {
+        const int field_x = field % n;
+        const int field_y = field / n;
+        IntArgs attacked;
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++)
-                if ((i == x(xy)) ||                     // Same row
-                    (j == y(xy)) ||                     // Same column
-                    (abs(i - x(xy)) == abs(j - y(xy)))) // Same diagonal
-                    a << DominatingQueens::xy(i, j);
-        return IntSet(a);
+                if ((i == field_x) || (j == field_y) || (abs(i - field_x) == abs(j - field_y)))
+                    attacked << j * n + i;
+        b.push_back(model.int_var(IntSet(attacked)));
     }
+    auto q = model.int_var(1, n);
 
-public:
-    /// The actual problem
-    DominatingQueens(const SizeOptions& opt)
-        : IntMinimizeScript(opt), n(opt.size()), b(*this, n * n, 0, n * n - 1), q(*this, 1, n) {
+    nvalues(model, b, IRT_LQ, q);
 
-        // Constrain field to the fields that can attack a field
-        for (int i = 0; i < n * n; i++)
-            dom(*this, b[i], attacked(i));
+    if (n <= 120)
+        dom(model, q, IntSet((n + 1) / 2, (n + 1) / 2 + 1));
 
-        // At most q queens can be placed
-        nvalues(*this, b, IRT_LQ, q);
+    branch(model, b, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
+    branch(model, q, INT_VAL_MAX());
+    minimize(model, q);
 
-        /*
-         * According to: P. R. J. Östergard and W. D. Weakley, Values
-         * of Domination Numbers of the Queen's Graph, Electronic Journal
-         * of Combinatorics, 8:1-19, 2001, for n <= 120, the minimal number
-         * of queens is either ceil(n/2) or ceil(n/2 + 1).
-         */
-        if (n <= 120)
-            dom(*this, q, (n + 1) / 2, (n + 1) / 2 + 1);
-
-        branch(*this, b, INT_VAR_SIZE_MIN(), INT_VAL_MIN());
-        // Try the easier solution first
-        branch(*this, q, INT_VAL_MAX());
-    }
-
-    /// Return cost
-    IntVar
-    cost() const override {
-        return q;
-    }
-
-    /// Constructor for cloning \a s
-    DominatingQueens(DominatingQueens& s) : IntMinimizeScript(s), n(s.n) {
-        b.update(*this, s.b);
-        q.update(*this, s.q);
-    }
-
-    /// Perform copying during cloning
-    Space*
-    copy() override {
-        return new DominatingQueens(*this);
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tNumber of Queens: " << q << '\n';
-        os << "\tBoard: " << b << '\n';
-        if (b.assigned()) {
-            os << std::flush;
-            // Print a nice board
-            bool* placed = new bool[n * n];
-            for (int i = 0; i < n * n; i++)
-                placed[i] = false;
-            for (int i = 0; i < n * n; i++)
-                placed[b[i].val()] = true;
-            for (int j = 0; j < n; j++) {
-                std::cout << "\t\t";
-                for (int i = 0; i < n; i++)
-                    std::cout << (placed[xy(i, j)] ? 'Q' : '.') << ' ';
-                std::cout << '\n';
-            }
-            std::cout << std::flush;
-            delete[] placed;
+    output_callback(model, "dominating-queens", {Model::IntExprArgs(b) << q}, [b, q, n](ModelOutputContext& context) {
+        context.stream() << "\tNumber of Queens: " << context.var(q) << '\n';
+        context.stream() << "\tBoard: {";
+        bool assigned = true;
+        for (std::size_t i = 0; i < b.size(); i++) {
+            if (i != 0)
+                context.stream() << ", ";
+            const IntVar square = context.var(b[i]);
+            assigned = assigned && square.assigned();
+            context.stream() << square;
         }
-        os << '\n';
-    }
-};
+        context.stream() << "}" << '\n';
+        if (assigned) {
+            std::vector<bool> placed(static_cast<std::size_t>(n * n), false);
+            for (IntRef variable : b)
+                placed[context.value(variable)] = true;
+            for (int j = 0; j < n; j++) {
+                context.stream() << "\t\t";
+                for (int i = 0; i < n; i++)
+                    context.stream() << (placed[j * n + i] ? 'Q' : '.') << ' ';
+                context.stream() << '\n';
+            }
+        }
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-/** \brief Main-function
- *  \relates DominatingQueens
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("DominatingQueens");
+    ModelSizeOptions opt("DominatingQueens");
     opt.size(7);
     opt.solutions(0);
     opt.parse(argc, argv);
-    IntMinimizeScript::run<DominatingQueens, BAB, SizeOptions>(opt);
+
+    Model model = dominating_queens_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

@@ -30,9 +30,10 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <algorithm>
+#include <gecode/model/driver.hh>
+
+#include <vector>
 
 using namespace Gecode;
 
@@ -54,23 +55,7 @@ namespace {
     extern const unsigned int n_examples;
 } // namespace
 
-/**
- * \brief %Example: open-shop scheduling
- *
- * \ingroup Example
- *
- */
-class OpenShop : public IntMinimizeScript {
-protected:
-    /// The instance specification
-    const OpenShopSpec& spec;
-    /// Precedences
-    BoolVarArray b;
-    /// Makespan
-    IntVar makespan;
-    /// Start times
-    IntVarArray _start;
-
+namespace {
     /// %Task representation for CROSH heuristic
     class Task {
     public:
@@ -94,7 +79,7 @@ protected:
      *
      */
     void
-    crosh(Matrix<IntArgs>& dur, int& minmakespan, int& maxmakespan) {
+    crosh(const OpenShopSpec& spec, Matrix<IntArgs>& dur, int& minmakespan, int& maxmakespan) {
         Support::RandomGenerator rnd;
 
         // Compute maximum makespan as the sum of all production times.
@@ -207,116 +192,97 @@ protected:
         }
     }
 
-public:
-    /// The actual problem
-    OpenShop(const SizeOptions& opt)
-        : IntMinimizeScript(opt), spec(examples[opt.size()]),
-          b(*this, (spec.n + spec.m - 2) * spec.n * spec.m / 2, 0, 1), makespan(*this, 0, Int::Limits::max),
-          _start(*this, spec.m * spec.n, 0, Int::Limits::max) {
-
-        Matrix<IntVarArray> start(_start, spec.m, spec.n);
+    /**
+     * \file
+     * \brief %Example: open-shop scheduling
+     *
+     * \ingroup Example
+     */
+    Model
+    open_shop_model(const ModelSizeOptions& opt) {
+        const OpenShopSpec& spec = examples[opt.size()];
+        Model model;
+        auto b = model.bool_auxs((spec.n + spec.m - 2) * spec.n * spec.m / 2);
+        auto makespan = model.int_var(0, Int::Limits::max);
+        auto _start = model.int_vars(spec.m * spec.n, 0, Int::Limits::max);
         IntArgs _dur(spec.m * spec.n, spec.p);
         Matrix<IntArgs> dur(_dur, spec.m, spec.n);
 
         int minmakespan;
         int maxmakespan;
-        crosh(dur, minmakespan, maxmakespan);
-        rel(*this, makespan <= maxmakespan);
-        rel(*this, makespan >= minmakespan);
+        crosh(spec, dur, minmakespan, maxmakespan);
+        rel(model, makespan <= maxmakespan);
+        rel(model, makespan >= minmakespan);
 
         int k = 0;
         for (int m = 0; m < spec.m; m++)
             for (int j0 = 0; j0 < spec.n - 1; j0++)
                 for (int j1 = j0 + 1; j1 < spec.n; j1++) {
                     // The tasks on machine m of jobs j0 and j1 must be disjoint
-                    rel(*this, b[k] == (start(m, j0) + dur(m, j0) <= start(m, j1)));
-                    rel(*this, b[k++] == (start(m, j1) + dur(m, j1) > start(m, j0)));
+                    rel(model, _start[j0 * spec.m + m] + dur(m, j0) <= _start[j1 * spec.m + m], eqv(b[k]));
+                    rel(model, _start[j1 * spec.m + m] + dur(m, j1) > _start[j0 * spec.m + m], eqv(b[k++]));
                 }
 
         for (int j = 0; j < spec.n; j++)
             for (int m0 = 0; m0 < spec.m - 1; m0++)
                 for (int m1 = m0 + 1; m1 < spec.m; m1++) {
                     // The tasks in job j on machine m0 and m1 must be disjoint
-                    rel(*this, b[k] == (start(m0, j) + dur(m0, j) <= start(m1, j)));
-                    rel(*this, b[k++] == (start(m1, j) + dur(m1, j) > start(m0, j)));
+                    rel(model, _start[j * spec.m + m0] + dur(m0, j) <= _start[j * spec.m + m1], eqv(b[k]));
+                    rel(model, _start[j * spec.m + m1] + dur(m1, j) > _start[j * spec.m + m0], eqv(b[k++]));
                 }
 
         // The makespan is greater than the end time of the latest job
         for (int m = 0; m < spec.m; m++) {
             for (int j = 0; j < spec.n; j++) {
-                rel(*this, start(m, j) + dur(m, j) <= makespan);
+                rel(model, _start[j * spec.m + m] + dur(m, j) <= makespan);
             }
         }
 
         // First branch over the precedences
-        branch(*this, b, BOOL_VAR_AFC_MAX(opt.decay()), BOOL_VAL_MAX());
-        // When the precedences are fixed, simply assign the start times
-        assign(*this, _start, INT_ASSIGN_MIN());
-        // When the start times are fixed, use the tightest makespan
-        assign(*this, makespan, INT_ASSIGN_MIN());
-    }
+        branch(model, b, BOOL_VAR_AFC_MAX(opt.decay()), BOOL_VAL_MAX());
+        assign(model, _start, INT_VAR_NONE(), INT_ASSIGN_MIN());
+        assign(model, makespan, INT_ASSIGN_MIN());
+        minimize(model, makespan);
 
-    /// Constructor for cloning \a s
-    OpenShop(OpenShop& s) : IntMinimizeScript(s), spec(s.spec) {
-        b.update(*this, s.b);
-        makespan.update(*this, s.makespan);
-        _start.update(*this, s._start);
-    }
-
-    /// Perform copying during cloning
-    Space*
-    copy() override {
-        return new OpenShop(*this);
-    }
-
-    /// Minimize the makespan
-    IntVar
-    cost() const override {
-        return makespan;
-    }
-
-    /// Helper class for representing tasks when printing a solution
-    class PrintTask {
-    public:
-        int start; //< Start time
-        int job;   //< Job number
-        int p;     //< Processing time
-        /// Comparison of tasks based on start time, used for sorting
-        bool
-        operator()(const PrintTask& t1, const PrintTask& t2) {
-            return t1.start < t2.start;
-        }
-    };
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        Region re;
-        PrintTask* m = re.alloc<PrintTask>(spec.n);
-        for (int i = 0; i < spec.m; i++) {
-            int k = 0;
-            for (int j = 0; j < spec.n; j++) {
-                m[k].start = _start[i * spec.n + j].val();
-                m[k].job = j;
-                m[k].p = spec.p[i * spec.n + j];
-                k++;
+        /// Helper class for representing tasks when printing a solution
+        class PrintTask {
+        public:
+            int start; //< Start time
+            int job;   //< Job number
+            int p;     //< Processing time
+            /// Comparison of tasks based on start time, used for sorting
+            bool
+            operator()(const PrintTask& t1, const PrintTask& t2) {
+                return t1.start < t2.start;
             }
-            Support::quicksort(m, spec.n, m[0]);
-            os << "Machine " << i << ": ";
-            for (int j = 0; j < spec.n; j++)
-                os << "\t" << m[j].job << "(" << m[j].p << ")";
-            os << " = " << m[spec.n - 1].start + m[spec.n - 1].p << '\n';
-        }
-        os << "Makespan: " << makespan << '\n';
+        };
+
+        /// Print solution
+        output_callback(model, "open-shop", {Model::IntExprArgs(_start) << makespan},
+                        [_start, makespan, &spec](ModelOutputContext& context) {
+                            std::vector<PrintTask> tasks(spec.n);
+                            for (int i = 0; i < spec.m; i++) {
+                                for (int j = 0; j < spec.n; j++)
+                                    tasks[j] = {context.value(_start[i * spec.n + j]), j, spec.p[i * spec.n + j]};
+                                std::ranges::sort(tasks, PrintTask());
+                                context.stream() << "Machine " << i << ": ";
+                                for (const PrintTask& task : tasks)
+                                    context.stream() << "\t" << task.job << "(" << task.p << ")";
+                                const PrintTask& last = tasks.back();
+                                context.stream() << " = " << last.start + last.p << '\n';
+                            }
+                            context.stream() << "Makespan: " << context.value(makespan) << '\n';
+                        });
+        return model;
     }
-};
+} // namespace
 
 /** \brief Main-function
  *  \relates OpenShop
  */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("OpenShop");
+    ModelSizeOptions opt("OpenShop");
     opt.iterations(500);
     opt.size(0);
     opt.solutions(0);
@@ -325,7 +291,8 @@ main(int argc, char* argv[]) {
         std::cerr << "Error: size must be between 0 and " << n_examples - 1 << '\n';
         return 1;
     }
-    IntMinimizeScript::run<OpenShop, BAB, SizeOptions>(opt);
+    Model model = open_shop_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

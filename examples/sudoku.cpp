@@ -31,23 +31,21 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
-#include <string>
-#include <cmath>
 #include <cctype>
-#include <cstring>
+#include <cmath>
+#include <optional>
+#include <string>
 
 using namespace Gecode;
 
-#include <examples/sudoku-instances.hh>
+#include "sudoku-instances.hh"
 
 /**
+ * \file
  * \brief %Example: Solving %Sudoku puzzles using integer constraints
  *
  * The instance is either the number of a built-in instance or a file in
@@ -58,92 +56,69 @@ using namespace Gecode;
  *
  * \ingroup Example
  */
-class Sudoku : public Script {
-protected:
-    /// The side of the grid
-    int nn;
-    /// Values for the fields
-    IntVarArray x;
-
-public:
-    /// Constructor
-    Sudoku(const InstanceOptions& opt) : Script(opt) {
-        SudokuInstance si(opt);
-        nn = si.nn;
-        x = IntVarArray(*this, nn * nn, 1, nn);
-        Matrix<IntVarArray> m(x, nn, nn);
-
-        // Constraints for rows and columns
-        for (int i = 0; i < nn; i++) {
-            distinct(*this, m.row(i), opt.ipl());
-            distinct(*this, m.col(i), opt.ipl());
-        }
-
-        // Constraints for boxes
-        for (int i = 0; i < nn; i += si.bw) {
-            for (int j = 0; j < nn; j += si.bh) {
-                distinct(*this, m.slice(i, i + si.bw, j, j + si.bh), opt.ipl());
-            }
-        }
-
-        // Fill-in predefined fields
-        for (int i = 0; i < nn; i++)
-            for (int j = 0; j < nn; j++)
-                if (int v = si.givens[j * nn + i])
-                    rel(*this, m(i, j), IRT_EQ, v);
-
-        branch(*this, x, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+static Model
+sudoku_model(const InstanceOptions& opt, const SudokuInstance& si) {
+    const int nn = si.nn;
+    Model model;
+    auto x = model.int_vars(nn * nn, 1, nn);
+    auto m = model.matrix(x, nn, nn);
+    for (int i = 0; i < nn; i++) {
+        distinct(model, m.row(i), opt.ipl());
+        distinct(model, m.column(i), opt.ipl());
     }
+    for (int i = 0; i < nn; i += si.bw)
+        for (int j = 0; j < nn; j += si.bh)
+            distinct(model, m.slice(i, i + si.bw, j, j + si.bh), opt.ipl());
+    for (int i = 0; i < nn; i++)
+        for (int j = 0; j < nn; j++)
+            if (int value = si.givens[j * nn + i])
+                rel(model, m(i, j) == value);
 
-    /// Constructor for cloning \a s
-    Sudoku(Sudoku& s) : Script(s), nn(s.nn) {
-        x.update(*this, s.x);
-    }
-
-    /// Perform copying during cloning
-    Space*
-    copy() override {
-        return new Sudoku(*this);
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "  ";
-        for (int i = 0; i < nn * nn; i++) {
-            if (x[i].assigned()) {
-                print_value(os, x[i].val());
-                os << " ";
+    branch(model, x, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+    output_callback(model, "sudoku", {x}, [x, nn](ModelOutputContext& context) {
+        context.stream() << "  ";
+        for (std::size_t i = 0; i < x.size(); i++) {
+            const IntVar value = context.var(x[i]);
+            if (value.assigned()) {
+                print_value(context.stream(), value.val());
+                context.stream() << " ";
             } else {
-                os << ". ";
+                context.stream() << ". ";
             }
             if ((i + 1) % nn == 0)
-                os << '\n' << "  ";
+                context.stream() << '\n' << "  ";
         }
-        os << '\n';
-    }
-};
+        context.stream() << '\n';
+    });
+    return model;
+}
 
-/** \brief Main-function
- *  \relates Sudoku
- */
+/// Return the instance in \a opt, or nothing after reporting why there is none
+static std::optional<SudokuInstance>
+read_instance(const InstanceOptions& opt) {
+    try {
+        SudokuInstance si(opt);
+        if (si.valid())
+            return si;
+        std::cerr << "Error: instance must be a number between 0 and " << n_examples - 1 << " or a file" << '\n';
+    } catch (const Instance::Error& e) {
+        std::cerr << e.what() << '\n';
+    }
+    return std::nullopt;
+}
+
 int
 main(int argc, char* argv[]) {
-    InstanceOptions opt("Sudoku", instance_spec);
+    ModelDriverOptions<InstanceOptions> opt("Sudoku", instance_spec);
     opt.instance("0");
     opt.ipl(IPL_DOM);
     opt.solutions(1);
     opt.parse(argc, argv);
-    try {
-        if (!SudokuInstance(opt).valid()) {
-            std::cerr << "Error: instance must be a number between 0 and " << n_examples - 1 << " or a file" << '\n';
-            return 1;
-        }
-    } catch (const Instance::Error& e) {
-        std::cerr << e.what() << '\n';
+    const std::optional<SudokuInstance> si = read_instance(opt);
+    if (!si)
         return 1;
-    }
-    Script::run<Sudoku, DFS, InstanceOptions>(opt);
+
+    run_model(opt, sudoku_model(opt, *si));
     return 0;
 }
 
