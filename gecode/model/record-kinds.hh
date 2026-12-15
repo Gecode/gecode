@@ -461,6 +461,126 @@ namespace Gecode {
     enum class ModelSetExpressionUse : unsigned char { Materialize, Relation, Reify };
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    /**
+     * The constraint of a ModelFloatArithmeticRecord over its floats.
+     *
+     * - Plus, Times, Div, Min and Max: result() is x() op y().
+     * - Abs, Sqr and Sqrt: result() is op(x()).
+     * - Pow and NRoot: result() is the exponent()-th power and root of x().
+     * - Ite: result() is x() when Boolean condition() holds and y()
+     *   otherwise.
+     * - Exp, Ln, the trigonometric functions and their inverses: result()
+     *   is op(x()), with MPFR only.
+     * - Log and PowBase: result() is the base()-logarithm of x() and base()
+     *   raised to x(), with MPFR only.
+     * \ingroup TaskModelModelFloatRecords
+     */
+    enum class ModelFloatArithmeticOpcode : unsigned char {
+        Plus,
+        Times,
+        Div,
+        Min,
+        Max,
+        Abs,
+        Sqr,
+        Sqrt,
+        Pow,
+        NRoot,
+        Ite
+#ifdef GECODE_HAS_MPFR
+        ,
+        Exp,
+        Ln,
+        Log,
+        PowBase,
+        ASin,
+        Sin,
+        ACos,
+        Cos,
+        ATan,
+        Tan
+#endif
+    };
+
+    /**
+     * The constraint of a ModelFloatArrayRecord over its entries.
+     *
+     * - ElementConstants, ElementVariables and ElementOptional: float
+     *   result() is the entry at integer selector() minus offset(); the
+     *   optional entry must be present.
+     * - MemberConstants, MemberVariables and MemberOptional: float result()
+     *   equals one of the entries, or one of the present entries.
+     * \ingroup TaskModelModelFloatRecords
+     */
+    enum class ModelFloatArrayOpcode : unsigned char {
+        ElementConstants,
+        ElementVariables,
+        ElementOptional,
+        MemberVariables,
+        MemberOptional,
+        MemberConstants
+    };
+
+    /**
+     * The constraint of a ModelFloatOrderRecord over its first floats x and
+     * its second array y.
+     *
+     * - LexLess and LexLessEqual: x is lexicographically less than, or less
+     *   than or equal to, the floats y.
+     * - Increasing, StrictIncreasing, Decreasing and StrictDecreasing: x is
+     *   monotone.
+     * - Sort: the floats y are x sorted.
+     * - ArgSort: the integers y are the stable sorting permutation of x,
+     *   numbered from offset().
+     * - Minimum and Maximum: float result() is the least and greatest of x.
+     * - ArgMinimum and ArgMaximum: integer result() is the position of the
+     *   least and greatest of x, numbered from offset(), the first one when
+     *   tiebreak(). A weak() result is present by result_presence() only
+     *   when an entry is.
+     *
+     * An optional() record orders, sorts or compares only the present
+     * entries of x.
+     * \ingroup TaskModelModelFloatRecords
+     */
+    enum class ModelFloatOrderOpcode : unsigned char {
+        LexLess,
+        LexLessEqual,
+        Increasing,
+        StrictIncreasing,
+        Decreasing,
+        StrictDecreasing,
+        Sort,
+        ArgSort,
+        Minimum,
+        Maximum,
+        ArgMinimum,
+        ArgMaximum
+    };
+
+    /// Whether a piecewise linear function is continuous, given by its
+    /// breakpoints, or given by separate segments.
+    /// \ingroup TaskModelModelFloatRecords
+    enum class ModelFloatPiecewiseKind : unsigned char { Continuous, NonContinuous };
+
+    /**
+     * The branches of a ModelFloatConditionalRecord: constants for Literal
+     * and OptionalLiteral, floats otherwise. An Optional result and branch
+     * have a presence.
+     * \ingroup TaskModelModelFloatRecords
+     */
+    enum class ModelFloatConditionalKind : unsigned char { Literal, Variable, OptionalLiteral, OptionalVariable };
+
+    /**
+     * How a ModelFloatExpressionRecord uses its expressions: Materialize
+     * makes result() equal to the left expression, Relation posts the left
+     * expression relation() the right one, and Reify reifies that relation
+     * by control() in mode().
+     * \ingroup TaskModelModelFloatRecords
+     */
+    enum class ModelFloatExpressionUse : unsigned char { Materialize, Relation, Reify };
+#endif
+
 } // namespace Gecode
 
 #endif

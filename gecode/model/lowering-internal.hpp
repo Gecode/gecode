@@ -77,6 +77,9 @@ namespace Gecode::ModelDetail {
         /// The compiled variables of \a home
         const IntVarArray& ints;
         const BoolVarArray& bools;
+#ifdef GECODE_HAS_FLOAT_VARS
+        const FloatVarArray& floats;
+#endif
 #ifdef GECODE_HAS_SET_VARS
         const SetVarArray& sets;
 #endif
@@ -91,6 +94,10 @@ namespace Gecode::ModelDetail {
         Lowering(ModelSpace& home0, const CompiledStore& store0)
             : home(home0), store(store0), ints(family_variables<IntFamily>(home0)),
               bools(family_variables<BoolFamily>(home0))
+#ifdef GECODE_HAS_FLOAT_VARS
+              ,
+              floats(family_variables<FloatFamily>(home0))
+#endif
 #ifdef GECODE_HAS_SET_VARS
               ,
               sets(family_variables<SetFamily>(home0))
@@ -151,6 +158,16 @@ namespace Gecode::ModelDetail {
     void lower_unary_scheduling(Lowering& lowering, std::uint32_t index);
     void lower_packing(Lowering& lowering, std::uint32_t index);
     void lower_packing_assign(Lowering& lowering, std::uint32_t index);
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    void lower_float_channel(Lowering& lowering, std::uint32_t index);
+    void lower_float_relation(Lowering& lowering, std::uint32_t index);
+    void lower_float_linear(Lowering& lowering, std::uint32_t index);
+    void lower_float_arithmetic(Lowering& lowering, std::uint32_t index);
+    void lower_float_array(Lowering& lowering, std::uint32_t index);
+    void lower_float_order(Lowering& lowering, std::uint32_t index);
+    void lower_float_branch(Lowering& lowering, std::uint32_t index);
+#endif
 
 #ifdef GECODE_HAS_SET_VARS
     void lower_set(Lowering& lowering, std::uint32_t index);
@@ -344,7 +361,7 @@ namespace Gecode::ModelDetail {
         }
     }
 
-#ifdef GECODE_HAS_SET_VARS
+#if defined(GECODE_HAS_SET_VARS) || defined(GECODE_HAS_FLOAT_VARS)
     /// Whether a lexicographic order admits equal sequences.
     enum class LexOrder { Strict, NonStrict };
 

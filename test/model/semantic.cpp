@@ -32,6 +32,7 @@
 #include "test/int.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -124,6 +125,13 @@ namespace Test::Model::Semantic {
                 for (const std::vector<int>& set : a.sets)
                     s += values_text(set);
             }
+            if (!a.floats.empty()) {
+                std::ostringstream boxes;
+                boxes << (a.float_points ? " floats" : " float boxes from");
+                for (double v : a.floats)
+                    boxes << ' ' << v;
+                s += boxes.str();
+            }
             if (is_reified(shape))
                 s += " control=" + std::to_string(a.control);
             return s;
@@ -165,6 +173,10 @@ namespace Test::Model::Semantic {
             for (int i = 0; i < shape.sets.count; i++)
                 variables.sets.push_back(model.set_var(IntSet::empty, IntSet(shape.sets.min, shape.sets.max)));
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (int i = 0; i < shape.floats.count; i++)
+                variables.floats.push_back(model.float_var(shape.floats.min, shape.floats.max));
+#endif
             return variables;
         }
 
@@ -203,10 +215,17 @@ namespace Test::Model::Semantic {
             for (SetRef x : variables.sets)
                 resolved.sets << root.var(x);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (FloatRef x : variables.floats)
+                resolved.floats << root.var(x);
+#endif
             return resolved;
         }
 
-        /// Return the values of the assigned shape variables
+        /**
+         * Return the values of the assigned discrete shape variables; the
+         * caller supplies the float boxes.
+         */
         Assignment
         assigned_values(const NativeVariables& variables, const Shape& shape) {
             Assignment a;
@@ -227,6 +246,31 @@ namespace Test::Model::Semantic {
             return a;
         }
 
+        /// Return the next float above \a v
+        double
+        next_float(double v) {
+            return std::nextafter(v, v + 1);
+        }
+
+        /// Return every tuple of float box starts, one tuple without floats
+        std::vector<std::vector<double>>
+        float_boxes(const FloatShape& floats) {
+            std::vector<double> grid;
+            for (int k = 0; floats.min + k * floats.step <= floats.max; k++)
+                grid.push_back(floats.min + k * floats.step);
+            std::vector<std::vector<double>> boxes{{}};
+            for (int i = 0; i < floats.count; i++) {
+                std::vector<std::vector<double>> longer;
+                for (const std::vector<double>& box : boxes)
+                    for (double v : grid) {
+                        longer.push_back(box);
+                        longer.back().push_back(v);
+                    }
+                boxes = std::move(longer);
+            }
+            return boxes;
+        }
+
 #ifdef GECODE_HAS_SET_VARS
         /// Branch on the shape sets of \a home, whose search enumerates them
         void
@@ -234,6 +278,16 @@ namespace Test::Model::Semantic {
             branch(home, variables.sets, SET_VAR_NONE(), SET_VAL_MIN_INC());
         }
 #endif
+
+        /// Restrict the shape floats of \a home to the boxes, or the \a points, starting at \a box
+        void
+        restrict_floats([[maybe_unused]] Space& home, [[maybe_unused]] const NativeVariables& variables,
+                        [[maybe_unused]] const std::vector<double>& box, [[maybe_unused]] bool points) {
+#ifdef GECODE_HAS_FLOAT_VARS
+            for (std::size_t i = 0; i < box.size(); i++)
+                dom(home, variables.floats[static_cast<int>(i)], box[i], points ? box[i] : next_float(box[i]));
+#endif
+        }
 
         void
         sort_distinct(std::vector<Assignment>& solutions) {
@@ -243,18 +297,26 @@ namespace Test::Model::Semantic {
 
         /**
          * Return the solutions of \a root projected onto the shape variables,
-         * which \a variables_of reads from a space. A projection repeats when
-         * auxiliaries take several values.
+         * which \a variables_of reads from a space. Every float box gets its
+         * own search; a projection repeats when auxiliaries take several
+         * values.
          */
         template <class Root, class VariablesOf>
         std::vector<Assignment>
-        projected_solutions(Root& root, const VariablesOf& variables_of, const Shape& shape) {
+        box_solutions(Root& root, const VariablesOf& variables_of, const Shape& shape) {
             std::vector<Assignment> solutions;
             if (root.status() == SS_FAILED)
                 return solutions;
-            DFS<Root> search(&root);
-            while (std::unique_ptr<Root> solution{search.next()})
-                solutions.push_back(assigned_values(variables_of(*solution), shape));
+            for (const std::vector<double>& box : float_boxes(shape.floats)) {
+                std::unique_ptr<Root> start(root.clone());
+                restrict_floats(*start, variables_of(*start), box, shape.floats.points);
+                DFS<Root> search(start.get());
+                while (std::unique_ptr<Root> solution{search.next()}) {
+                    solutions.push_back(assigned_values(variables_of(*solution), shape));
+                    solutions.back().floats = box;
+                    solutions.back().float_points = shape.floats.points;
+                }
+            }
             sort_distinct(solutions);
             return solutions;
         }
@@ -262,7 +324,7 @@ namespace Test::Model::Semantic {
         /**
          * Return the Model solutions projected onto the shape variables. The
          * plan branches on every integer and Boolean, the harness on the
-         * shape sets.
+         * shape sets; float auxiliaries are only propagated, as natively.
          */
         std::vector<Assignment>
         model_solutions(const CompiledModel& compiled, const ModelVariables& variables, const Shape& shape) {
@@ -270,7 +332,7 @@ namespace Test::Model::Semantic {
 #ifdef GECODE_HAS_SET_VARS
             branch_on_sets(*root, root_variables(*root, variables, shape));
 #endif
-            return projected_solutions(
+            return box_solutions(
                 *root, [&](const ModelSpace& space) { return root_variables(space, variables, shape); }, shape);
         }
 
@@ -281,6 +343,9 @@ namespace Test::Model::Semantic {
 #ifdef GECODE_HAS_SET_VARS
             SetVarArray _sets;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            FloatVarArray _floats;
+#endif
             Shape _shape;
 
         public:
@@ -289,6 +354,9 @@ namespace Test::Model::Semantic {
                   _bools(*this, shape.bools + (is_reified(shape) ? 1 : 0), 0, 1),
 #ifdef GECODE_HAS_SET_VARS
                   _sets(*this, shape.sets.count, IntSet::empty, shape.sets.min, shape.sets.max),
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                  _floats(*this, shape.floats.count, shape.floats.min, shape.floats.max),
 #endif
                   _shape(shape) {
                 post(*this, variables(), posting);
@@ -303,6 +371,9 @@ namespace Test::Model::Semantic {
                 _bools.update(*this, source._bools);
 #ifdef GECODE_HAS_SET_VARS
                 _sets.update(*this, source._sets);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                _floats.update(*this, source._floats);
 #endif
             }
             Space*
@@ -320,6 +391,9 @@ namespace Test::Model::Semantic {
 #ifdef GECODE_HAS_SET_VARS
                 v.sets = SetVarArgs(_sets);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                v.floats = FloatVarArgs(_floats);
+#endif
                 return v;
             }
         };
@@ -327,7 +401,7 @@ namespace Test::Model::Semantic {
         std::vector<Assignment>
         native_solutions(const Shape& shape, const NativePost& post, const Posting& posting) {
             NativeSpace root(shape, post, posting);
-            return projected_solutions(root, [](const NativeSpace& space) { return space.variables(); }, shape);
+            return box_solutions(root, [](const NativeSpace& space) { return space.variables(); }, shape);
         }
 
         /// Return every tuple of \a n values from \a domain
@@ -377,11 +451,13 @@ namespace Test::Model::Semantic {
             const auto int_tuples = all_tuples(shape.ints, IntSet(shape.min, shape.max), rand);
             const auto bool_tuples = all_tuples(shape.bools, IntSet(0, 1), rand);
             const auto set_tuples = all_set_tuples(shape.sets.count, shape.sets.min, shape.sets.max);
+            const auto boxes = float_boxes(shape.floats);
             std::vector<Assignment> assignments;
             for (const std::vector<int>& ints : int_tuples)
                 for (const std::vector<int>& bools : bool_tuples)
                     for (const std::vector<std::vector<int>>& sets : set_tuples)
-                        assignments.push_back({ints, bools, 0, sets});
+                        for (const std::vector<double>& box : boxes)
+                            assignments.push_back({ints, bools, 0, sets, box, shape.floats.points});
             return assignments;
         }
 
@@ -397,6 +473,14 @@ namespace Test::Model::Semantic {
                 return !holds || control;
             }
             throw std::logic_error("unknown reification mode");
+        }
+
+        /// Return the sorted \a solutions without the sorted \a undecided assignments
+        std::vector<Assignment>
+        decided(const std::vector<Assignment>& solutions, const std::vector<Assignment>& undecided) {
+            std::vector<Assignment> kept;
+            std::ranges::set_difference(solutions, undecided, std::back_inserter(kept), std::less<>{});
+            return kept;
         }
 
         /// Describe the first difference between two sorted solution lists
@@ -551,13 +635,24 @@ namespace Test::Model::Semantic {
             return a.bools < b.bools;
         if (a.sets != b.sets)
             return a.sets < b.sets;
+        if (a.floats != b.floats)
+            return a.floats < b.floats;
         return a.control < b.control;
     }
 
     bool
     operator==(const Assignment& a, const Assignment& b) {
-        return a.ints == b.ints && a.bools == b.bools && a.sets == b.sets && a.control == b.control;
+        return a.ints == b.ints && a.bools == b.bools && a.sets == b.sets && a.floats == b.floats &&
+               a.control == b.control;
     }
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVal
+    Assignment::box(int i) const {
+        const double v = floats[static_cast<std::size_t>(i)];
+        return float_points ? FloatVal(v) : FloatVal(v, next_float(v));
+    }
+#endif
 
     Gecode::Model::Reify
     ModelVariables::reify(ReifyMode mode) const {
@@ -614,6 +709,16 @@ namespace Test::Model::Semantic {
     }
 #endif
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    Gecode::Model::FloatExprArgs
+    ModelVariables::float_args(int first, int n) const {
+        Gecode::Model::FloatExprArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = floats[static_cast<std::size_t>(first) + i];
+        return args;
+    }
+#endif
+
     Reify
     NativeVariables::reify(ReifyMode mode) const {
         return Reify(control, mode);
@@ -641,6 +746,16 @@ namespace Test::Model::Semantic {
         SetVarArgs args(n);
         for (int i = 0; i < n; i++)
             args[i] = sets[first + i];
+        return args;
+    }
+#endif
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatVarArgs
+    NativeVariables::float_args(int first, int n) const {
+        FloatVarArgs args(n);
+        for (int i = 0; i < n; i++)
+            args[i] = floats[first + i];
         return args;
     }
 #endif
@@ -770,7 +885,8 @@ namespace Test::Model::Semantic {
         for (ModelCompileLevel level : compile_levels) {
             try {
                 const CompiledModel compiled = model.compile(level);
-                const std::vector<Assignment> actual = model_solutions(compiled, variables, _shape);
+                const std::vector<Assignment> actual =
+                    decided(model_solutions(compiled, variables, _shape), expected.undecided);
                 if (std::optional<std::string> mismatch = solution_mismatch(actual, expected.solutions, _shape))
                     ok = fail(describe(level, posting), *mismatch);
                 if (!check_propagation(level, posting, compiled, variables))
@@ -822,7 +938,7 @@ namespace Test::Model::Semantic {
 
     Reference
     NativeTest::expected_solutions(const Posting& posting) const {
-        return {native_solutions(shape(), _native, posting)};
+        return {native_solutions(shape(), _native, posting), {}};
     }
 
     bool
@@ -885,21 +1001,45 @@ namespace Test::Model::Semantic {
 
     PredicateTest::PredicateTest(const std::string& name, Shape shape, ModelPost post, Predicate predicate,
                                  std::vector<IntPropLevel> levels)
-        : Test(name, shape, std::move(post), std::move(levels)), _predicate(std::move(predicate)) {}
+        : Test(name, shape, std::move(post), std::move(levels)),
+          _predicate([predicate = std::move(predicate)](const Assignment& a) {
+              return predicate(a) ? Truth::True : Truth::False;
+          }) {}
+
+#ifdef GECODE_HAS_FLOAT_VARS
+    PredicateTest::PredicateTest(const std::string& name, Shape shape, ModelPost post, BoxPredicate predicate,
+                                 std::vector<IntPropLevel> levels)
+        : Test(name, shape, std::move(post), std::move(levels)),
+          _predicate([predicate = std::move(predicate)](const Assignment& a) {
+              switch (predicate(a)) {
+              case ::Test::Float::MT_FALSE:
+                  return Truth::False;
+              case ::Test::Float::MT_TRUE:
+                  return Truth::True;
+              case ::Test::Float::MT_MAYBE:
+                  return Truth::Undecided;
+              }
+              throw std::logic_error("unknown float truth value");
+          }) {}
+#endif
 
     Reference
     PredicateTest::expected_solutions(const Posting& posting) const {
         const std::vector<int> controls = is_reified(shape()) ? std::vector<int>{0, 1} : std::vector<int>{0};
         Reference reference;
         for (Assignment& a : all_assignments(shape(), _rand)) {
-            const bool holds = _predicate(a);
+            const Truth truth = _predicate(a);
             for (int control : controls) {
                 a.control = control;
-                if (is_reified(shape()) ? reified_holds(posting.mode, holds, control != 0) : holds)
+                const bool holds = truth == Truth::True;
+                if (truth == Truth::Undecided)
+                    reference.undecided.push_back(a);
+                else if (is_reified(shape()) ? reified_holds(posting.mode, holds, control != 0) : holds)
                     reference.solutions.push_back(a);
             }
         }
         sort_distinct(reference.solutions);
+        sort_distinct(reference.undecided);
         return reference;
     }
 

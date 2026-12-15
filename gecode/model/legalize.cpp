@@ -62,6 +62,29 @@ namespace Gecode::ModelDetail {
         }
     }
 
+#ifdef GECODE_HAS_FLOAT_VARS
+    FloatRelType
+    complement(FloatRelType relation) {
+        switch (relation) {
+        case FRT_EQ:
+            return FRT_NQ;
+        case FRT_NQ:
+            return FRT_EQ;
+        case FRT_LQ:
+            return FRT_GR;
+        case FRT_LT:
+            return FRT_GQ;
+        case FRT_GQ:
+            return FRT_LT;
+        case FRT_GR:
+            return FRT_LQ;
+        default:
+            GECODE_NEVER;
+            return FRT_EQ;
+        }
+    }
+#endif
+
 } // namespace Gecode::ModelDetail
 
 // STATISTICS: model-any
