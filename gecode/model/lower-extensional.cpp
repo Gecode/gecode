@@ -176,18 +176,20 @@ namespace Gecode::ModelDetail {
         /// Return the integer variables of table record \a r.
         IntVarArgs
         table_ints(const Lowering& lowering, const TableRecord& r) {
-            IntVarArgs x;
-            for (ModelIntIndex v : r.int_variables(lowering.store.lookups->variables))
-                x << lowering.var(v);
+            const auto variables = r.int_variables(lowering.store.lookups->variables);
+            IntVarArgs x(static_cast<int>(variables.size()));
+            for (int i = 0; i < x.size(); i++)
+                x[i] = lowering.var(variables[i]);
             return x;
         }
 
         /// Return the Boolean variables of table record \a r.
         BoolVarArgs
         table_bools(const Lowering& lowering, const TableRecord& r) {
-            BoolVarArgs x;
-            for (ModelBoolIndex v : r.bool_variables(lowering.store.lookups->variables))
-                x << lowering.var(v);
+            const auto variables = r.bool_variables(lowering.store.lookups->variables);
+            BoolVarArgs x(static_cast<int>(variables.size()));
+            for (int i = 0; i < x.size(); i++)
+                x[i] = lowering.var(variables[i]);
             return x;
         }
 
@@ -284,11 +286,13 @@ namespace Gecode::ModelDetail {
             control.control = lowering.var(r.control);
         if (optional && tuple_kind) {
             // The tuples need hold only when every variable is present.
-            BoolVarArgs guards;
-            for (ModelBoolIndex presence : ModelBoolIndexes(lookups.table_presences[r.presences()]))
-                guards << lowering.var(presence);
+            const ModelBoolIndexes presences(lookups.table_presences[r.presences()]);
+            const int n = static_cast<int>(presences.size());
+            BoolVarArgs guards(n + (variable_control ? 1 : 0));
+            for (int i = 0; i < n; i++)
+                guards[i] = lowering.var(presences[i]);
             if (variable_control)
-                guards << control.control;
+                guards[n] = control.control;
             control.control = BoolVar(home, 0, 1);
             rel(home, BOT_AND, guards, control.control, ipl);
             control.controlled = true;
