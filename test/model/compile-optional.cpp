@@ -198,33 +198,6 @@ namespace Test::Model { namespace {
         retained(const Gecode::Model& model, std::size_t count) {
             return implications(model, enabled()).size() == count;
         }
-        /// Return the chain b0 -> b1 -> b2 whose middle is a root of kind \a kind
-        static Gecode::Model
-        rooted(unsigned int kind) {
-            Gecode::Model model;
-            auto v = model.bool_vars(3);
-            right_implication(model, v[0], v[1]);
-            right_implication(model, v[1], v[2]);
-            switch (kind) {
-            case 0:
-                branch(model, {v[1]}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
-                break;
-            case 1:
-                variable_group(model, "middle", {{}, std::vector<BoolRef>{v[1]}});
-                break;
-            case 2:
-                post(model, "middle", {{}, std::vector<BoolRef>{v[1]}},
-                     ModelPropagatorCallback([](ModelPropagatorContext&) {}));
-                break;
-            case 3:
-                output(model, v[1]);
-                break;
-            default:
-                output_callback(model, "middle", {{}, std::vector<BoolRef>{v[1]}}, [](ModelOutputContext&) {});
-                break;
-            }
-            return model;
-        }
 
     public:
         ImplicationChains() : Test::Base("Model::Compile::Optional::ImplicationChain") {}
@@ -252,42 +225,44 @@ namespace Test::Model { namespace {
                 return false;
 
             Gecode::Model fan_out;
-            auto fo = fan_out.bool_vars(4);
+            auto fo = fan_out.bool_auxs(4);
             right_implication(fan_out, fo[0], fo[1]);
             right_implication(fan_out, fo[1], fo[2]);
             right_implication(fan_out, fo[1], fo[3]);
             if (!retained(fan_out, 3))
                 return false;
             Gecode::Model fan_in;
-            auto fi = fan_in.bool_vars(4);
+            auto fi = fan_in.bool_auxs(4);
             right_implication(fan_in, fi[0], fi[2]);
             right_implication(fan_in, fi[1], fi[2]);
             right_implication(fan_in, fi[2], fi[3]);
             if (!retained(fan_in, 3))
                 return false;
             Gecode::Model cycle;
-            auto cy = cycle.bool_vars(3);
+            auto cy = cycle.bool_auxs(3);
             right_implication(cycle, cy[0], cy[1]);
             right_implication(cycle, cy[1], cy[2]);
             right_implication(cycle, cy[2], cy[0], IPL_DOM);
             if (!retained(cycle, 3))
                 return false;
             Gecode::Model rooted_cycle;
-            auto rc = rooted_cycle.bool_vars(3);
+            const BoolRef root = rooted_cycle.bool_var();
+            auto rc = rooted_cycle.bool_auxs(2);
+            right_implication(rooted_cycle, root, rc[0]);
             right_implication(rooted_cycle, rc[0], rc[1]);
-            right_implication(rooted_cycle, rc[1], rc[2]);
-            right_implication(rooted_cycle, rc[2], rc[0]);
-            output(rooted_cycle, rc[0]);
+            right_implication(rooted_cycle, rc[1], root);
+            output(rooted_cycle, root);
             if (!retained(rooted_cycle, 3))
                 return false;
             Gecode::Model fixed;
-            BoolRef fa = fixed.bool_var(), fb = fixed.bool_var(0, 0), fc = fixed.bool_var();
+            BoolRef fa = fixed.bool_var(), fc = fixed.bool_var();
+            BoolAux fb = fixed.bool_aux(0, 0);
             right_implication(fixed, fa, fb);
             right_implication(fixed, fb, fc);
             if (!retained(fixed, 2))
                 return false;
             Gecode::Model levels;
-            auto lv = levels.bool_vars(3);
+            auto lv = levels.bool_auxs(3);
             right_implication(levels, lv[0], lv[1], IPL_BND);
             right_implication(levels, lv[1], lv[2], IPL_DOM);
             if (!retained(levels, 2))
@@ -300,9 +275,19 @@ namespace Test::Model { namespace {
                        "an implication with a variable result is not a chain link"))
                 return false;
 
-            for (unsigned int root = 0; root < 5; root++)
-                if (!retained(rooted(root), 2))
-                    return false;
+            Gecode::Model observed;
+            auto v = observed.bool_vars(3);
+            right_implication(observed, v[0], v[1]);
+            right_implication(observed, v[1], v[2]);
+            if (!retained(observed, 2))
+                return false;
+            Gecode::Model branched;
+            auto aux = branched.bool_auxs(3);
+            right_implication(branched, aux[0], aux[1]);
+            right_implication(branched, aux[1], aux[2]);
+            branch(branched, aux[1], BOOL_VAL_MIN());
+            if (!retained(branched, 2))
+                return false;
             Gecode::Model separated;
             BoolRef separated_first = separated.bool_var();
             BoolAux separated_middle = separated.bool_aux();
