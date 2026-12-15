@@ -35,6 +35,7 @@
 
 #include <cassert>
 #include <fstream>
+#include <map>
 #include <vector>
 
 using namespace Gecode;
@@ -292,67 +293,36 @@ namespace {
         const unsigned int norders = opt.size(), nslabs = opt.size();
         Model model;
         auto slab = model.int_vars(norders, 0, nslabs - 1);
-        auto slab_load = model.int_vars(nslabs, 0, 45);
+        auto slab_load = model.int_vars(nslabs, 0, opt.max_capacity());
         auto slab_cost = model.int_vars(nslabs, 0, Int::Limits::max);
         auto total_cost = model.int_var(0, Int::Limits::max);
 
-        auto order_in_slab = model.bool_auxs(norders * nslabs);
-        auto intslab = model.int_vars(norders * nslabs, 0, 1);
-        for (std::size_t i = 0; i < order_in_slab.size(); i++)
-            channel(model, order_in_slab[i], intslab[i]);
+        const auto assigned = model.matrix(model.bool_auxs(norders * nslabs), nslabs, norders);
+        IntArgs weights(norders);
+        int total_weight = 0;
+        std::map<int, std::vector<unsigned int>> by_color;
         for (unsigned int i = 0; i < norders; i++) {
-            std::vector<Model::BoolExpr> tmp;
-            tmp.reserve(nslabs);
-            for (unsigned int j = 0; j < nslabs; j++)
-                tmp.emplace_back(order_in_slab[j + i * nslabs]);
-            channel(model, tmp, slab[i]);
+            channel(model, assigned.row(i), slab[i]);
+            weights[i] = opt.orders()[i][order_weight];
+            total_weight += weights[i];
+            by_color[opt.orders()[i][order_color]].push_back(i);
         }
         for (unsigned int s = 0; s < nslabs; s++) {
-            IntArgs coefficients(norders + 1);
-            std::vector<IntRef> row;
-            row.reserve(norders + 1);
-            for (unsigned int i = 0; i < norders; i++) {
-                coefficients[i] = opt.orders()[i][order_weight];
-                row.push_back(intslab[s + i * nslabs]);
+            linear(model, weights, assigned.column(s), IRT_EQ, slab_load[s]);
+            Model::BoolExprArgs colors;
+            for (const auto& [color, orders] : by_color) {
+                Model::BoolExprArgs members;
+                for (unsigned int i : orders)
+                    members << assigned(s, i);
+                const auto present = model.bool_aux();
+                rel(model, BOT_OR, members, present);
+                colors << present;
             }
-            coefficients[norders] = -1;
-            row.push_back(slab_load[s]);
-            linear(model, coefficients, row, IRT_EQ, 0);
+            linear(model, colors, IRT_LQ, 2);
         }
-        int totalweight = 0;
-        for (unsigned int i = 0; i < norders; i++)
-            totalweight += opt.orders()[i][order_weight];
-        linear(model, IntArgs::create(nslabs, 1, 0), slab_load, IRT_EQ, totalweight);
+        linear(model, slab_load, IRT_EQ, total_weight);
 
-        // Instance files may label colors from 1, so cover the largest label.
-        int ncolors = opt.ncolors();
-        for (unsigned int o = 0; o < norders; o++)
-            ncolors = std::max(ncolors, opt.orders()[o][order_color] + 1);
-        std::vector<int> color_order_count(ncolors, 0);
-        for (unsigned int o = 0; o < norders; o++)
-            color_order_count[opt.orders()[o][order_color]]++;
-        auto no_color = model.bool_aux(0, 0);
-        for (unsigned int s = 0; s < nslabs; s++) {
-            std::vector<Model::BoolExpr> has_color;
-            has_color.reserve(ncolors);
-            for (int c = 0; c < ncolors; c++) {
-                if (color_order_count[c] != 0) {
-                    std::vector<Model::BoolExpr> hasc;
-                    hasc.reserve(color_order_count[c]);
-                    for (unsigned int o = 0; o < norders; o++)
-                        if (opt.orders()[o][order_color] == c)
-                            hasc.emplace_back(order_in_slab[s + o * nslabs]);
-                    auto present = model.bool_aux();
-                    rel(model, BOT_OR, hasc, present);
-                    has_color.emplace_back(present);
-                } else {
-                    has_color.emplace_back(no_color);
-                }
-            }
-            linear(model, IntArgs::create(ncolors, 1, 0), has_color, IRT_LQ, 2);
-        }
-
-        IntArgs loss(opt.max_capacity(), opt.loss());
+        IntArgs loss(opt.max_capacity() + 1, opt.loss());
         for (unsigned int s = 0; s < nslabs; s++)
             element(model, loss, slab_load[s], slab_cost[s]);
         IntArgs cost_coefficients = IntArgs::create(nslabs + 1, 1, 0);
@@ -360,9 +330,6 @@ namespace {
         linear(model, cost_coefficients, Model::IntExprArgs(slab_cost) << total_cost, IRT_EQ, 0);
 
         if (opt.symmetry() == SYMMETRY_BRANCHING) {
-            IntArgs weights(norders);
-            for (unsigned int i = 0; i < norders; i++)
-                weights[i] = opt.orders()[i][order_weight];
             branch(model, "steel-mill branch", {Model::IntExprArgs(slab) << slab_load},
                    [slab, slab_load, weights](ModelBrancherContext& context) {
                        ViewArray<Int::IntView> slab_views(context.home(), context.var(slab));
@@ -502,7 +469,7 @@ SteelMillOptions::parse(int& argc, char* argv[]) {
         _loss = new int[_maxcapacity + 1];
         _loss[0] = 0;
         int currcap = 0;
-        for (int c = 1; c < _maxcapacity; ++c) {
+        for (int c = 1; c <= _maxcapacity; ++c) {
             if (c > _capacities[currcap])
                 ++currcap;
             _loss[c] = _capacities[currcap] - c;

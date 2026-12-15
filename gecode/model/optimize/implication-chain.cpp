@@ -280,55 +280,22 @@ namespace Gecode {
                 cycle_done[visited] = 1;
         }
 
-        Pool<unsigned char> processed = cyclic;
-        Pool<std::uint32_t> generation(edges.size(), 0);
         Pool<unsigned char> removed(s.operations.size(), 0);
         Pool<std::uint32_t> replacement(s.operations.size(), absent);
-        std::uint32_t current_generation = 0;
         bool changed = false;
-        for (std::uint32_t seed = 0; seed < edges.size(); seed++) {
-            if (processed[seed])
+        // Compatible links are a subset of the links checked for cycles above.
+        // Each remaining chain has exactly one start and no forks.
+        for (std::uint32_t start = 0; start < edges.size(); start++) {
+            if (cyclic[start] || g.previous(start) != absent)
                 continue;
-            // Walk back over compatible links to the first edge of the chain of
-            // seed. Edges on intermediary cycles are processed above, so the walk
-            // ends; the forward walk then folds the chain into its first edge,
-            // which takes the consequent of the last.
-            ++current_generation;
-            std::uint32_t start = seed;
-            Pool<std::uint32_t> backward;
-            for (;;) {
-                if (generation[start] == current_generation) {
-                    for (std::uint32_t edge : backward)
-                        processed[edge] = 1;
-                    start = absent;
-                    break;
-                }
-                generation[start] = current_generation;
-                backward.push_back(start);
-                const std::uint32_t prior = g.previous(start);
-                if (prior == absent)
-                    break;
-                start = prior;
-            }
-            if (start == absent)
+            std::uint32_t last = start;
+            for (auto edge = g.next(start); edge != absent; edge = g.next(edge))
+                last = edge;
+            if (last == start || edges[start].antecedent == edges[last].consequent)
                 continue;
-
-            Pool<std::uint32_t> path;
-            for (std::uint32_t edge = start; edge != absent; edge = g.next(edge)) {
-                if (processed[edge])
-                    break;
-                processed[edge] = 1;
-                path.push_back(edge);
-            }
-            if (path.size() < 2)
-                continue;
-            const auto& first = edges[path.front()];
-            const auto& last = edges[path.back()];
-            if (first.antecedent == last.consequent)
-                continue;
-            replacement[first.operation] = last.consequent;
-            for (std::size_t i = 1; i < path.size(); i++)
-                removed[edges[path[i]].operation] = 1;
+            replacement[edges[start].operation] = edges[last].consequent;
+            for (auto edge = g.next(start); edge != absent; edge = g.next(edge))
+                removed[edges[edge].operation] = 1;
             changed = true;
         }
         if (changed)

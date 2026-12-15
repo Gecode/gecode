@@ -56,21 +56,20 @@ namespace Gecode {
         const std::size_t range_values = 2U * static_cast<std::size_t>(domain.ranges());
         auto& lookups = edit.family(s.lookups);
         std::uint32_t variable = edit.reserve(lookups.variables, n);
-        std::uint32_t tuple = edit.reserve(lookups.tuples, n * range_values);
+        const std::uint32_t tuple = edit.reserve(lookups.tuples, range_values);
         std::uint32_t table = edit.reserve(lookups.tables, n);
         (void)edit.reserve(s.operations, n);
+        for (IntSetRanges r(domain); r(); ++r) {
+            lookups.tuples.push_back(r.min());
+            lookups.tuples.push_back(r.max());
+        }
         for (std::size_t i = 0; i < n; i++) {
             lookups.variables.push_back(first + static_cast<std::uint32_t>(i));
-            for (IntSetRanges r(domain); r(); ++r) {
-                lookups.tuples.push_back(r.min());
-                lookups.tuples.push_back(r.max());
-            }
             lookups.tables.push_back({.variables = {variable++, 1},
                                       .tuples = {tuple, static_cast<std::uint32_t>(range_values)},
                                       .presence_first = static_cast<std::uint32_t>(lookups.table_presences.size()),
                                       .opcode = ModelDetail::TableOpcode::IntIn,
                                       .kind = ModelTableKind::IntegerDomain});
-            tuple += static_cast<std::uint32_t>(range_values);
             s.operations.push_back({table++, OperationKind::Table});
         }
     }

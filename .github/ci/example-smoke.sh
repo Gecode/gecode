@@ -5,7 +5,8 @@
 set -euo pipefail
 
 bin_dir="${1:?usage: example-smoke.sh <bin-dir>}"
-examples_list="$(dirname "$0")/../../examples/CMakeLists.txt"
+examples_list="$bin_dir/../examples/examples.txt"
+[[ -s "$examples_list" ]] || { echo "missing or empty example list: $examples_list" >&2; exit 1; }
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -83,10 +84,10 @@ expect_error "the time window of a node is invalid" "$bin_dir/tsptw" "$work_dir/
 cat > "$work_dir/job-shop.txt" <<'EOF'
 # two jobs on two machines
 2 2
-0 3 1 2
-1 2 0 1
+0 1 1 5
+0 1 1 5
 EOF
-expect "makespan: 5" "$bin_dir/job-shop" -probes 0 "$work_dir/job-shop.txt"
+expect "makespan: 11" "$bin_dir/job-shop" -probes 0 "$work_dir/job-shop.txt"
 
 # The spec checks that the machines exist
 cat > "$work_dir/job-shop-machine.txt" <<'EOF'
@@ -135,6 +136,15 @@ cat > "$work_dir/steel-mill.txt" <<'EOF'
 EOF
 expect "Total cost=11" "$bin_dir/steel-mill" -solutions 0 "$work_dir/steel-mill.txt" 3
 
+# An order can fill the largest slab exactly
+cat > "$work_dir/exact-fill.txt" <<'EOF'
+1 10
+1
+1
+10 1
+EOF
+expect "Total cost=0" "$bin_dir/steel-mill" -solutions 0 "$work_dir/exact-fill.txt" 1
+
 # Five clues of one value cannot fit a 4x4 grid
 cat > "$work_dir/sudoku-clues.txt" <<'EOF'
 # size=4 box=2x2
@@ -155,17 +165,14 @@ fi
 first_solution() {
   local name="$1"
   shift
-  # Configurations without set or float variables skip some examples
-  [[ -x "$bin_dir/$name" ]] || return 0
   expect "solutions: *[1-9]" "$bin_dir/$name" -solutions 1 "$@"
 }
 
-for source in $(sed -n '/^set(GECODE_EXAMPLE_SOURCES/,/)/p' "$examples_list" | grep -o '[a-z0-9-]*\.cpp'); do
-  name="${source%.cpp}"
+while IFS= read -r name; do
   case "$name" in
     sat | job-shop) ;;
     black-hole) first_solution "$name" 3 ;;
     magic-square) first_solution "$name" 5 ;;
     *) first_solution "$name" ;;
   esac
-done
+done < "$examples_list"

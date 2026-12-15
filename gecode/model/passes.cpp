@@ -215,39 +215,22 @@ namespace Gecode {
             return static_cast<std::size_t>(pass_view(kind));
         }
 
-        /**
-         * Group the entry operations of \a state by public view with a
-         * counting sort, which keeps stream order within each view, and sort
-         * the record indexes of each view together with their stream
-         * positions.
-         */
+        /// Group operations by public view, preserving stream order within each view.
         void
         group_by_view(PassState& state) {
+            if (!state.view_first.empty())
+                return;
             const Pool<Operation>& operations = state.owned->operations;
-            Pool<std::uint32_t>& first = state.view_first;
-            first.assign(pass_view_count + 1, 0);
+            Pool<std::uint32_t> first(pass_view_count + 1, 0);
             for (const Operation& operation : operations)
                 ++first[view_bucket(operation.kind) + 1];
             for (std::size_t view = 0; view < pass_view_count; ++view)
                 first[view + 1] += first[view];
             Pool<std::uint32_t> next(first.begin(), first.end() - 1);
             state.view_ordinals.resize(operations.size());
-            // Each key holds a record index above the stream position of its
-            // operation, so sorting the keys sorts the records of a view.
-            Pool<std::uint64_t> keys(operations.size());
-            for (std::size_t i = 0; i < operations.size(); ++i) {
-                const std::uint32_t position = next[view_bucket(operations[i].kind)]++;
-                state.view_ordinals[position] = static_cast<std::uint32_t>(i);
-                keys[position] = std::uint64_t{operations[i].index} << 32 | i;
-            }
-            for (std::size_t view = 0; view < pass_view_count; ++view)
-                std::sort(keys.begin() + first[view], keys.begin() + first[view + 1]);
-            state.view_records.resize(operations.size());
-            state.view_record_ordinals.resize(operations.size());
-            for (std::size_t i = 0; i < operations.size(); ++i) {
-                state.view_records[i] = static_cast<std::uint32_t>(keys[i] >> 32);
-                state.view_record_ordinals[i] = static_cast<std::uint32_t>(keys[i]);
-            }
+            for (std::size_t i = 0; i < operations.size(); ++i)
+                state.view_ordinals[next[view_bucket(operations[i].kind)]++] = static_cast<std::uint32_t>(i);
+            state.view_first = std::move(first);
         }
 
     }} // namespace ModelDetail
@@ -259,7 +242,6 @@ namespace Gecode {
         if (inspected)
             return;
         entry_count = owned->operations.size();
-        group_by_view(*this);
         inspected = true;
     }
 
@@ -281,6 +263,7 @@ namespace Gecode {
     ModelDetail::pass_view_size(const ModelPassContext& context, PassView view) {
         PassState& state = *Access::state(context);
         state.inspect();
+        group_by_view(state);
         const auto bucket = static_cast<std::size_t>(view);
         return state.view_first[bucket + 1] - state.view_first[bucket];
     }
@@ -289,16 +272,32 @@ namespace Gecode {
     ModelDetail::entry_operation(const ModelPassContext& context, PassView view, std::size_t record) {
         PassState& state = *Access::state(context);
         state.inspect();
+        group_by_view(state);
         const auto bucket = static_cast<std::size_t>(view);
-        const std::uint32_t* first = state.view_records.begin() + state.view_first[bucket];
-        const std::uint32_t* last = state.view_records.begin() + state.view_first[bucket + 1];
-        const std::uint32_t* found = record > std::numeric_limits<std::uint32_t>::max()
-                                         ? last
-                                         : std::lower_bound(first, last, static_cast<std::uint32_t>(record));
-        if (found == last || *found != record)
+        if (state.by_record.empty())
+            state.by_record.resize(pass_view_count);
+        auto& ordinals = state.by_record[bucket];
+        const auto& operations = state.owned->operations;
+        if (ordinals.empty()) {
+            const auto* first = state.view_ordinals.begin() + state.view_first[bucket];
+            const auto* last = state.view_ordinals.begin() + state.view_first[bucket + 1];
+            ordinals = Pool<std::uint32_t>(first, last);
+            if (!std::is_sorted(first, last,
+                                [&operations](auto a, auto b) { return operations[a].index < operations[b].index; }))
+                std::sort(ordinals.begin(), ordinals.end(), [&operations](auto a, auto b) {
+                    return std::pair{operations[a].index, a} < std::pair{operations[b].index, b};
+                });
+        }
+        // Dense record IDs are positions. Deleted records can leave holes.
+        if (record < ordinals.size() && operations[ordinals[record]].index == record &&
+            (record == 0 || operations[ordinals[record - 1]].index != record))
+            return Access::make<ModelPassOperation>(state.invocation, std::size_t{ordinals[record]});
+        const auto* found =
+            std::lower_bound(ordinals.begin(), ordinals.end(), record,
+                             [&operations](std::uint32_t i, std::size_t r) { return operations[i].index < r; });
+        if (found == ordinals.end() || operations[*found].index != record)
             state.reject("record is not in the callback entry stream");
-        const std::size_t ordinal =
-            state.view_record_ordinals[static_cast<std::size_t>(found - state.view_records.begin())];
+        const std::size_t ordinal = *found;
         return Access::make<ModelPassOperation>(state.invocation, ordinal);
     }
 
@@ -459,6 +458,7 @@ namespace Gecode {
     ModelPassContext::view_entry(unsigned char view, std::size_t position) const {
         ModelDetail::PassState& state = *_state;
         state.inspect();
+        ModelDetail::group_by_view(state);
         const std::size_t first = state.view_first[view];
         if (position >= state.view_first[view + 1] - first)
             state.reject_index("record position out of range");
@@ -896,6 +896,7 @@ namespace Gecode {
          */
         void
         index_domain_records(PassState& state) {
+            group_by_view(state);
             const Store& s = *state.owned;
             const auto table = static_cast<std::size_t>(PassView::Table);
             const std::uint32_t* first = state.view_ordinals.begin() + state.view_first[table];

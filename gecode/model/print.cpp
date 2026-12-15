@@ -428,12 +428,17 @@ namespace Gecode::ModelDetail { namespace {
                 out << ' ';
             return true;
         }
-        /// Close the list.
+        /// Close a list whose full length is known.
+        void
+        close(std::uint64_t total) {
+            if (total > list_limit)
+                out << " ... (" << total << " total)";
+            out << ']';
+        }
+        /// Close a streamed list.
         void
         close() {
-            if (count > list_limit)
-                out << " ... (" << count << " total)";
-            out << ']';
+            close(count);
         }
     };
 
@@ -442,10 +447,9 @@ namespace Gecode::ModelDetail { namespace {
     void
     write_scalar_list(std::ostream& out, const T* first, std::size_t count) {
         ListWriter list(out);
-        for (std::size_t i = 0; i < count; i++)
-            if (list.next())
-                write_scalar(out, first[i]);
-        list.close();
+        for (std::size_t i = 0; i < count && list.next(); i++)
+            write_scalar(out, first[i]);
+        list.close(count);
     }
 
     /// Write the propagation level \a level when it is not the default.
@@ -1266,12 +1270,11 @@ namespace Gecode::ModelDetail { namespace {
     write_linear(const Records& r, const LinearRecord& l, std::ostream& out) {
         out << ' ';
         ListWriter list(out);
-        for (std::uint32_t i = 0; i < l.count; i++)
-            if (list.next()) {
-                const LinearTerm& t = r.linear_terms[l.first + i];
-                out << t.coefficient << "*i" << t.variable;
-            }
-        list.close();
+        for (std::uint32_t i = 0; i < l.count && list.next(); i++) {
+            const LinearTerm& t = r.linear_terms[l.first + i];
+            out << t.coefficient << "*i" << t.variable;
+        }
+        list.close(l.count);
         out << ' ' << name_of(int_relation_names, l.relation) << ' ' << l.right;
         write_level(out, l.ipl);
     }
@@ -1297,16 +1300,15 @@ namespace Gecode::ModelDetail { namespace {
         std::ostream& out = p.stream();
         out << ' ';
         ListWriter list(out);
-        for (std::uint32_t j = 0; j < d.count; j++)
-            if (list.next()) {
-                const DistinctTerm& t = r.distinct_terms[d.first + j];
-                out << 'i' << t.variable;
-                if (t.offset > 0)
-                    out << '+' << t.offset;
-                else if (t.offset < 0)
-                    out << t.offset;
-            }
-        list.close();
+        for (std::uint32_t j = 0; j < d.count && list.next(); j++) {
+            const DistinctTerm& t = r.distinct_terms[d.first + j];
+            out << 'i' << t.variable;
+            if (t.offset > 0)
+                out << '+' << t.offset;
+            else if (t.offset < 0)
+                out << t.offset;
+        }
+        list.close(d.count);
         write_level(out, d.ipl);
     }
 
@@ -1364,14 +1366,13 @@ namespace Gecode::ModelDetail { namespace {
                        std::uint32_t count) {
         out << ' ' << name << '=';
         ListWriter list(out);
-        for (std::uint32_t j = 0; j < count; j++)
-            if (list.next()) {
-                const BoolClauseTerm& t = core.clause_terms[first + j];
-                if (!t.literal)
-                    out << 'b';
-                out << t.value;
-            }
-        list.close();
+        for (std::uint32_t j = 0; j < count && list.next(); j++) {
+            const BoolClauseTerm& t = core.clause_terms[first + j];
+            if (!t.literal)
+                out << 'b';
+            out << t.value;
+        }
+        list.close(count);
     }
 
     void
@@ -1482,12 +1483,11 @@ namespace Gecode::ModelDetail { namespace {
         write_operands(out, a.boolean ? 'b' : 'i', automata.variables, a.variable_first, a.variable_count);
         out << " transitions=";
         ListWriter list(out);
-        for (std::uint32_t j = 0; j < a.transition_count; j++)
-            if (list.next()) {
-                const DFA::Transition& t = automata.transitions[a.transition_first + j];
-                out << t.i_state << ':' << t.symbol << "->" << t.o_state;
-            }
-        list.close();
+        for (std::uint32_t j = 0; j < a.transition_count && list.next(); j++) {
+            const DFA::Transition& t = automata.transitions[a.transition_first + j];
+            out << t.i_state << ':' << t.symbol << "->" << t.o_state;
+        }
+        list.close(a.transition_count);
         out << " finals=";
         if (a.final_end <= a.final_first)
             out << "{}";
@@ -1672,10 +1672,9 @@ namespace Gecode::ModelDetail { namespace {
             write_values(out, "values", g.values, c.auxiliary_first, c.auxiliary_count);
             out << " bounds=";
             ListWriter list(out);
-            for (std::uint32_t j = 0; j < c.auxiliary_count; j++)
-                if (list.next())
-                    out << g.bounds[c.value + 2U * j] << ".." << g.bounds[c.value + 2U * j + 1U];
-            list.close();
+            for (std::uint32_t j = 0; j < c.auxiliary_count && list.next(); j++)
+                out << g.bounds[c.value + 2U * j] << ".." << g.bounds[c.value + 2U * j + 1U];
+            list.close(c.auxiliary_count);
             break;
         }
         case CountGlobalKind::GccSets: {
@@ -1683,10 +1682,9 @@ namespace Gecode::ModelDetail { namespace {
             write_values(out, "values", g.values, c.value, c.auxiliary_count);
             out << " sets=";
             ListWriter list(out);
-            for (std::uint32_t j = 0; j < c.auxiliary_count; j++)
-                if (list.next())
-                    write_int_set(out, g.sets[c.auxiliary_first + j]);
-            list.close();
+            for (std::uint32_t j = 0; j < c.auxiliary_count && list.next(); j++)
+                write_int_set(out, g.sets[c.auxiliary_first + j]);
+            list.close(c.auxiliary_count);
             break;
         }
         }
@@ -1702,10 +1700,9 @@ namespace Gecode::ModelDetail { namespace {
         std::ostream& out = p.stream();
         out << " arcs=";
         ListWriter list(out);
-        for (std::uint32_t j = 0; j < c.arc_count; j++)
-            if (list.next())
-                out << f.from[c.arc_first + j] << "->" << f.to[c.arc_first + j] << ":i" << f.variables[c.arc_first + j];
-        list.close();
+        for (std::uint32_t j = 0; j < c.arc_count && list.next(); j++)
+            out << f.from[c.arc_first + j] << "->" << f.to[c.arc_first + j] << ":i" << f.variables[c.arc_first + j];
+        list.close(c.arc_count);
         write_values(out, "balances", f.balances, c.balance_first, c.balance_count);
         if (c.flags & FlowFlag::cost) {
             write_values(out, "weights", f.weights, c.weight_first, c.arc_count);
@@ -1730,10 +1727,9 @@ namespace Gecode::ModelDetail { namespace {
     write_edges(std::ostream& out, const Pool<Edge>& edges, std::uint32_t first, std::uint32_t count, bool directed) {
         out << " edges=";
         ListWriter list(out);
-        for (std::uint32_t j = 0; j < count; j++)
-            if (list.next())
-                write_edge(out, edges[first + j], directed);
-        list.close();
+        for (std::uint32_t j = 0; j < count && list.next(); j++)
+            write_edge(out, edges[first + j], directed);
+        list.close(count);
     }
     /// Write a graph cost: the constant \a literal_cost or variable \a cost.
     void
@@ -1866,10 +1862,9 @@ namespace Gecode::ModelDetail { namespace {
         write_span_task(out, s, c, 0);
         out << " tasks=";
         ListWriter list(out);
-        for (std::size_t t = 1; t <= c.count; t++)
-            if (list.next())
-                write_span_task(out, s, c, t);
-        list.close();
+        for (std::size_t t = 1; t <= c.count && list.next(); t++)
+            write_span_task(out, s, c, t);
+        list.close(c.count);
         write_level(out, c.ipl);
     }
 
@@ -1908,9 +1903,7 @@ namespace Gecode::ModelDetail { namespace {
             const std::size_t rows = arity == 0 ? 0 : tuples.size() / arity;
             out << " tuples=";
             ListWriter list(out);
-            for (std::size_t row = 0; row < rows; row++) {
-                if (!list.next())
-                    continue;
+            for (std::size_t row = 0; row < rows && list.next(); row++) {
                 out << '(';
                 for (std::size_t k = 0; k < arity && k <= list_limit; k++) {
                     if (k > 0)
@@ -1922,7 +1915,7 @@ namespace Gecode::ModelDetail { namespace {
                 }
                 out << ')';
             }
-            list.close();
+            list.close(rows);
             if (t.representation.get() != EPK_AUTO)
                 out << " representation=" << name_of(representation_names, t.representation.get());
             break;
@@ -2793,16 +2786,16 @@ namespace Gecode::ModelDetail { namespace {
         const char letter = output_letter(segment.kind);
         out << ' ' << segment.rows << 'x' << segment.columns << ' ';
         ListWriter list(out);
-        for (std::uint32_t row = 0; row < segment.rows; row++)
-            for (std::uint32_t column = 0; column < segment.columns; column++) {
-                if (!list.next())
-                    continue;
-                const std::uint32_t index =
-                    grid ? output.grid_indexes->cells[output.grid_indexes->rows[segment.first + row] + column]
-                         : segment.first + row * segment.stride + column;
-                out << letter << index;
-            }
-        list.close();
+        const auto total = static_cast<std::uint64_t>(segment.rows) * segment.columns;
+        for (std::uint64_t i = 0; i < total && list.next(); i++) {
+            const auto row = i / segment.columns;
+            const auto column = i % segment.columns;
+            const auto index = grid
+                                   ? output.grid_indexes->cells[output.grid_indexes->rows[segment.first + row] + column]
+                                   : segment.first + row * segment.stride + column;
+            out << letter << index;
+        }
+        list.close(total);
     }
 
     void
