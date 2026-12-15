@@ -103,25 +103,26 @@ namespace Gecode::Support {
     template <class A>
     forceinline bool
     BitSetOffset<A>::get(int i) const {
-        return BitSetBase::get(static_cast<unsigned int>(i - _offset));
+        return BitSetBase::get(static_cast<unsigned int>(i) - static_cast<unsigned int>(_offset));
     }
 
     template <class A>
     forceinline void
     BitSetOffset<A>::set(int i) {
-        BitSetBase::set(static_cast<unsigned int>(i - _offset));
+        BitSetBase::set(static_cast<unsigned int>(i) - static_cast<unsigned int>(_offset));
     }
 
     template <class A>
     forceinline void
     BitSetOffset<A>::clear(int i) {
-        BitSetBase::clear(static_cast<unsigned int>(i - _offset));
+        BitSetBase::clear(static_cast<unsigned int>(i) - static_cast<unsigned int>(_offset));
     }
 
     template <class A>
     forceinline int
     BitSetOffset<A>::next(int i) const {
-        return _offset + static_cast<int>(BitSetBase::next(static_cast<unsigned int>(i - _offset)));
+        const unsigned int bit = static_cast<unsigned int>(i) - static_cast<unsigned int>(_offset);
+        return static_cast<int>(static_cast<long long>(_offset) + BitSetBase::next(bit));
     }
 
     template <class A>
@@ -140,20 +141,20 @@ namespace Gecode::Support {
     template <class A>
     forceinline int
     BitSetOffset<A>::max_bit() const {
-        return _offset + static_cast<int>(size()) - 1;
+        return static_cast<int>(static_cast<long long>(_offset) + size() - 1);
     }
 
     template <class A>
     forceinline bool
     BitSetOffset<A>::valid(int i) const {
-        return ((_offset <= i) && (i <= _offset + static_cast<int>(size()) - 1));
+        return i >= _offset && i <= max_bit();
     }
 
     template <class A, class Char, class Traits>
     std::basic_ostream<Char, Traits>&
     operator<<(std::basic_ostream<Char, Traits>& os, const BitSetOffset<A>& bs) {
-        for (int i = bs.offset(); i < bs.offset() + static_cast<int>(bs.size()); i++)
-            if (bs.get(i))
+        for (long long i = bs.offset(); i <= bs.max_bit(); i++)
+            if (bs.get(static_cast<int>(i)))
                 os << i << " ";
         return os;
     }

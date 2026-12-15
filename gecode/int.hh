@@ -6180,7 +6180,7 @@ namespace Gecode {
      * Throws Int::OutOfLimits if the range holds more than INT_MAX values.
      */
     GECODE_INT_EXPORT SymmetryHandle values_reflect(int lower, int upper);
-    /// The values in the domain of \a x can be reflected
+    /// Reflect the bounds of \a x, with the same range limit as values_reflect(int,int)
     GECODE_INT_EXPORT SymmetryHandle values_reflect(IntVar x);
     //@}
 

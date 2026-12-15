@@ -79,12 +79,12 @@ namespace Gecode::Iter::Values {
     template <class BS>
     forceinline
     BitSetOffset<BS>::BitSetOffset(const BS& bs0)
-        : bs(bs0), cur(bs.next(bs0.offset())), limit(bs.offset() + bs.size()) {}
+        : bs(bs0), cur(bs.next(bs0.offset())), limit(bs.max_bit() + 1) {}
 
     template <class BS>
     forceinline
     BitSetOffset<BS>::BitSetOffset(const BS& bs0, int n, int m)
-        : bs(bs0), cur(bs.next(n)), limit(std::min(bs.offset() + bs.size(), m + 1)) {}
+        : bs(bs0), cur(bs.next(n)), limit(std::min(bs.max_bit() + 1, m + 1)) {}
 
     template <class BS>
     forceinline void
