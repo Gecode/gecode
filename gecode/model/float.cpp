@@ -513,7 +513,7 @@ namespace Gecode {
         for (auto weight : weights)
             Float::Limits::check(weight, where);
         const std::size_t nodes = static_cast<std::size_t>(bias.size());
-        ModelDetail::Pool<unsigned char> is_input(nodes, 0), known(nodes, 0), affine_known(nodes, 0);
+        ModelDetail::Pool<unsigned char> is_input(nodes, 0), known(nodes, 0);
         ModelDetail::Pool<FloatVal> node_bounds(nodes), affine_bounds(nodes);
         for (int i = 0; i < inputs.size(); i++) {
             const auto index = static_cast<std::size_t>(input_id[i] - node_offset);
@@ -523,7 +523,6 @@ namespace Gecode {
             is_input[index] = 1;
             intersect_bounds(known, node_bounds, index, FloatVal(d.min, d.max));
             affine_bounds[index] = node_bounds[index];
-            affine_known[index] = 1;
         }
         for (int i = 0; i < outputs.size(); i++) {
             const auto index = static_cast<std::size_t>(output_id[i] - node_offset);
@@ -531,6 +530,7 @@ namespace Gecode {
             if (d.min != Float::Limits::min && d.max != Float::Limits::max)
                 intersect_bounds(known, node_bounds, index, FloatVal(d.min, d.max));
         }
+        // A bounded output still depends on every non-input parent.
         ModelDetail::Pool<std::uint32_t> unresolved(nodes, 0), offsets(nodes + 1, 0);
         for (std::size_t ni = 0; ni < nodes; ni++) {
             if (is_input[ni])
@@ -538,7 +538,7 @@ namespace Gecode {
             const auto [first, last] = edge_range(first_edge, edge_offset, weights.size(), ni, nodes);
             for (int ei = first; ei <= last; ei++) {
                 const auto parent = static_cast<std::size_t>(parents[ei] - node_offset);
-                if (!known[parent]) {
+                if (!is_input[parent]) {
                     unresolved[ni]++;
                     offsets[parent + 1]++;
                 }
@@ -554,7 +554,7 @@ namespace Gecode {
             const auto [first, last] = edge_range(first_edge, edge_offset, weights.size(), ni, nodes);
             for (int ei = first; ei <= last; ei++) {
                 const auto parent = static_cast<std::size_t>(parents[ei] - node_offset);
-                if (!known[parent])
+                if (!is_input[parent])
                     dependents[cursor[parent]++] = static_cast<std::uint32_t>(ni);
             }
         }
@@ -583,16 +583,13 @@ namespace Gecode {
             if (!bounded(activated))
                 throw ModelInvalidArgument(std::string(where) + ": activation bounds exceed the supported float range");
             affine_bounds[ni] = affine;
-            affine_known[ni] = 1;
-            const bool transitioned = !known[ni];
             intersect_bounds(known, node_bounds, ni, activated);
-            if (transitioned)
-                for (std::uint32_t i = offsets[ni]; i < offsets[ni + 1]; i++)
-                    if (--unresolved[dependents[i]] == 0)
-                        ready.push_back(dependents[i]);
+            for (std::uint32_t i = offsets[ni]; i < offsets[ni + 1]; i++)
+                if (--unresolved[dependents[i]] == 0)
+                    ready.push_back(dependents[i]);
         }
         for (std::size_t i = 0; i < nodes; i++)
-            if (!known[i] || (!is_input[i] && !affine_known[i]))
+            if (unresolved[i] != 0)
                 throw ModelInvalidArgument(std::string(where) + ": cyclic or unbounded neuron bounds are unsupported");
         ModelDetail::StoreEdit edit(s, where);
         auto& f = edit.family(s.floats);
