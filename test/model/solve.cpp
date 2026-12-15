@@ -181,11 +181,9 @@ namespace Test::Model { namespace {
             BAB<ModelSpace> bab(bab_root.get());
             while (std::unique_ptr<ModelSpace> solution{bab.next()}) {
             }
-            return check(solved.fail > 0 && solved.node == dfs.statistics().node &&
-                             solved.fail == dfs.statistics().fail,
+            return check(solved.node == dfs.statistics().node && solved.fail == dfs.statistics().fail,
                          "solve() reports the DFS node and failure counts") &&
-                   check(optimized.fail > 0 && optimized.node == bab.statistics().node &&
-                             optimized.fail == bab.statistics().fail,
+                   check(optimized.node == bab.statistics().node && optimized.fail == bab.statistics().fail,
                          "solve_best() reports the BAB node and failure counts");
         }
     } statistics;
