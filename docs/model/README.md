@@ -293,13 +293,14 @@ whether a solution was found and how the engine ended, as a
 | Status | Meaning |
 | --- | --- |
 | `Found`, `NotEnded` | A solution; the search did not run further |
-| `Found`, `Exhausted` | The best solution, proven optimal if the branchings are exhaustive |
+| `Found`, `Exhausted` | The last incumbent of the exhausted search |
 | `Found`, `Limit` | The best solution found before a stop object ended the search |
-| `None`, `Exhausted` | The model has no solution |
+| `None`, `Exhausted` | The posted search found no solution |
 | `None`, `Limit` | A stop object ended the search before it found a solution |
 
-`Exhausted` describes the posted search. It proves a solution optimal only
-when the branchings try every value, as `branch` does and `assign` does not.
+`Exhausted` describes the posted search. Proving infeasibility or optimality
+requires exhaustive branching. For example, `assign` can discard alternatives.
+A positive float step also allows improvements within that step to be skipped.
 The search throws `ModelInvalidState` when a solution leaves the objective
 unassigned; branch on the objective's variables.
 
@@ -402,8 +403,8 @@ the length of a Golomb ruler:
 minimize(model, marks[n - 1]);
 ```
 
-With an objective, `BAB<ModelSpace>` finds better solutions until it proves
-the last one optimal. A nonempty array, as in `minimize(model, {cost, delay})`,
+With an objective, `BAB<ModelSpace>` returns successively better solutions.
+A nonempty array, as in `minimize(model, {cost, delay})`,
 declares a lexicographic objective, and float variables have their own
 `minimize` and `maximize`. A model has at most one objective.
 
@@ -624,8 +625,8 @@ const ModelSolveResult result = solve_best(compiled, options);
 ### Threads
 
 `Search::Options::threads` runs the same engine on several threads. Parallel
-search finds solutions in a nondeterministic order; `solve_best` still
-returns an optimal solution when the status ends `Exhausted`. Parallel `BAB`
+search finds solutions in a nondeterministic order. The same conditions
+for proving optimality apply to `solve_best` on any thread count. Parallel `BAB`
 compares solutions with `ModelSpace::compare`, so the comparison of a
 `custom_objective` may run on several threads at once.
 

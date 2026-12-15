@@ -258,10 +258,11 @@ namespace Gecode {
     /**
      * \brief Return the best solution of \a compiled, or none
      *
-     * With an objective, returns the last BAB incumbent. It is optimal when
-     * the status ends Exhausted and the branchings try every value, which
-     * assign() does not. Without an objective every solution is best, so
-     * this returns the first. Engine, options and errors are as for solve().
+     * With an objective, returns the last BAB incumbent. Exhausted proves
+     * optimality under the declared improvement rule when the branchings
+     * try every value. A positive float step can skip smaller improvements.
+     * Without an objective every solution is best, so this returns the first.
+     * Engine, options and errors are as for solve().
      */
     [[nodiscard]] GECODE_MODEL_EXPORT ModelSolveResult
     solve_best(const CompiledModel& compiled, const Search::Options& options = Search::Options::def);
