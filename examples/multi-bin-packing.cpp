@@ -32,217 +32,149 @@
  *
  */
 
-#include <gecode/driver.hh>
+#include <gecode/model/driver.hh>
 
-#include <gecode/int.hh>
+#include <cstring>
 
 using namespace Gecode;
 
-/// Instance data
 namespace {
-
-    /// Instances
     extern const int* mbpp[];
-    /// Instance names
     extern const char* name[];
 
-    /// A wrapper class for instance data
     class Spec {
     protected:
-        /// Raw instance data
         const int* data;
-        /// Instance name
         const char* n;
-        /// Find instance by name \a s
-        static const int*
-        find(const char* s) {
-            for (int i = 0; name[i] != nullptr; i++)
-                if (!strcmp(s, name[i]))
-                    return mbpp[i];
-            return nullptr;
-        }
 
     public:
-        /// Initialize
-        Spec(const char* s) : data(find(s)), n(s) {}
-        /// Whether a valid specification has been found
+        explicit Spec(const char* s) : data(nullptr), n(s) {
+            for (int i = 0; name[i] != nullptr; i++)
+                if (!std::strcmp(s, name[i])) {
+                    data = mbpp[i];
+                    break;
+                }
+        }
         bool
         valid() const {
             return data != nullptr;
         }
-        /// Return dimension
         int
         dimension() const {
             return data[0];
         }
-        /// Return instance name
         const char*
         iname() const {
             return n;
         }
-        /// Return number of items
         int
         items() const {
             return data[1];
         }
-        /// Return number of bins
         int
         bins() const {
             return data[2];
         }
-        /// Return item size for item \a i in dimension \a k
         int
         size(int i, int k) const {
             return data[3 + i * dimension() + k];
         }
-        /// Return maximal capacity of bin \a j
         int
-        capacity(int j) const {
-            return data[3 + items() * dimension() + j];
+        capacity(int k) const {
+            return data[3 + items() * dimension() + k];
         }
     };
 
-} // namespace
+    enum { MODEL_SINGLE, MODEL_MULTI };
+    enum { BRANCH_DEGREE, BRANCH_AFC };
+    enum { SYMMETRY_NONE, SYMMETRY_MAX_CONFLICT };
 
-/**
- * \brief %Example: Multi-dimensional bin packing
- *
- * \ingroup Example
- *
- */
-class MultiBinPacking : public Script {
-protected:
-    /// Specification
-    const Spec spec;
-    /// Bin for each item
-    IntVarArray bin;
-    /// Load for each bin
-    IntVarArray load;
+    /**
+     * \file
+     * \brief %Example: Multi-dimensional bin packing
+     *
+     * \ingroup Example
+     */
+    Model
+    multi_bin_packing_model(const InstanceOptions& opt) {
+        const Spec spec(opt.instance());
+        if (!spec.valid())
+            throw Exception("MultiBinPacking", "unknown instance");
+        Model model;
+        auto bin = model.int_vars(spec.items(), 0, spec.bins() - 1);
+        auto load = model.int_vars(spec.bins() * spec.dimension(), 0, Int::Limits::max);
 
-public:
-    /// Model variants
-    enum {
-        MODEL_SINGLE, ///< Use single-dimensional bin-packing constraints
-        MODEL_MULTI   ///< Use multi-dimensional bin-packing constraint
-    };
-    /// Branching to use for the model
-    enum {
-        BRANCH_DEGREE, ///< Use degree for branching
-        BRANCH_AFC     ///< Use AFC for branching
-    };
-    /// Symmetry breaking to use for the model
-    enum {
-        SYMMETRY_NONE,        ///< Do not use symmetry breaking
-        SYMMETRY_MAX_CONFLICT ///< Use a maximal conflict set of items
-    };
-    /// Actual model
-    MultiBinPacking(const InstanceOptions& opt)
-        : Script(opt), spec(opt.instance()), bin(*this, spec.items(), 0, spec.bins() - 1),
-          load(*this, spec.bins() * spec.dimension(), 0, Int::Limits::max) {
-
-        switch (opt.model()) {
-        case MODEL_SINGLE: {
-            // Constrain load variables in every dimension
-            for (int k = 0; k < spec.dimension(); k++)
-                for (int j = 0; j < spec.bins(); j++)
-                    rel(*this, load[j * spec.dimension() + k] <= spec.capacity(k));
-
-            // Post bin-packing constraint for each dimension
+        if (opt.model() == MODEL_SINGLE) {
+            // Column k holds the dimension-k load of every bin.
+            auto loads = model.matrix(load, spec.dimension(), spec.bins());
             for (int k = 0; k < spec.dimension(); k++) {
-                IntVarArgs l(spec.bins());
+                IntArgs sizes(spec.items());
                 for (int j = 0; j < spec.bins(); j++)
-                    l[j] = load[j * spec.dimension() + k];
-                IntArgs s(spec.items());
+                    rel(model, loads(k, j) <= spec.capacity(k));
                 for (int i = 0; i < spec.items(); i++)
-                    s[i] = spec.size(i, k);
-
-                bin_packing(*this, l, bin, s);
-            }
-        } break;
-        case MODEL_MULTI: {
-            // Every bin has the same capacity for a given dimension
-            IntArgs c(spec.dimension());
-            for (int k = 0; k < spec.dimension(); k++)
-                c[k] = spec.capacity(k);
-
-            // Item size for each dimension
-            IntArgs s(spec.items() * spec.dimension());
-            for (int i = 0; i < spec.items(); i++)
-                for (int k = 0; k < spec.dimension(); k++)
-                    s[i * spec.dimension() + k] = spec.size(i, k);
-
-            // Post multidimensional bin_packing constraint
-            IntSet mc = bin_packing(*this, spec.dimension(), load, bin, s, c);
-
-            // Symmetry breaking
-            if (opt.symmetry() == SYMMETRY_MAX_CONFLICT) {
-                // Use a maximal conflict set by assigning items to fixed bins
-                IntVarArgs bc(mc.size());
-                int j = 0;
-                for (IntSetValues i(mc); i(); ++i)
-                    bc[j++] = bin[i.val()];
-                assign(*this, bc, INT_ASSIGN_MIN());
-            }
-        } break;
-        }
-
-        // Branching strategy
-        switch (opt.branching()) {
-        case BRANCH_DEGREE:
-            branch(*this, bin, INT_VAR_DEGREE_SIZE_MAX(), INT_VAL_MIN());
-            break;
-        case BRANCH_AFC:
-            branch(*this, bin, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
-            break;
-        }
-    }
-    /// Constructor for cloning \a s
-    MultiBinPacking(MultiBinPacking& s) : Script(s), spec(s.spec) {
-        bin.update(*this, s.bin);
-        load.update(*this, s.load);
-    }
-    /// Perform copying during cloning
-    Space*
-    copy() override {
-        return new MultiBinPacking(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\tInstance: " << spec.iname() << '\n';
-        if (bin.assigned()) {
-            for (int j = 0; j < spec.bins(); j++) {
-                os << "\tbin[" << j << "]: ";
-                for (int i = 0; i < spec.items(); i++)
-                    if (bin[i].val() == j)
-                        os << i << " ";
-                os << "\n\t\tloads: ";
-                for (int k = 0; k < spec.dimension(); k++)
-                    os << load[j * spec.dimension() + k] << " ";
-                os << '\n';
+                    sizes[i] = spec.size(i, k);
+                bin_packing(model, loads.column(k), bin, sizes);
             }
         } else {
-            os << "\tbins: " << bin << '\n' << "\tload: " << load << '\n';
+            IntArgs capacities(spec.dimension());
+            IntArgs sizes(spec.items() * spec.dimension());
+            for (int k = 0; k < spec.dimension(); k++)
+                capacities[k] = spec.capacity(k);
+            for (int i = 0; i < spec.items(); i++)
+                for (int k = 0; k < spec.dimension(); k++)
+                    sizes[i * spec.dimension() + k] = spec.size(i, k);
+            auto conflicts = bin_packing(model, spec.dimension(), load, bin, sizes, capacities);
+            if (opt.symmetry() == SYMMETRY_MAX_CONFLICT)
+                assign(model, conflicts, INT_ASSIGN_MIN());
         }
-    }
-};
 
-/** \brief Main-function
- *  \relates MultiBinPacking
- */
+        if (opt.branching() == BRANCH_DEGREE)
+            branch(model, bin, INT_VAR_DEGREE_SIZE_MAX(), INT_VAL_MIN());
+        else
+            branch(model, bin, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
+
+        const int items = spec.items();
+        const int bins = spec.bins();
+        const int dimensions = spec.dimension();
+        const std::string instance_name = spec.iname();
+        output_callback(model, "multi-bin-packing", {Model::IntExprArgs(bin) << load},
+                        [bin, load, items, bins, dimensions, instance_name](ModelOutputContext& context) {
+                            std::ostream& os = context.stream();
+                            os << "\tInstance: " << instance_name << '\n';
+                            const IntVarArgs bin_vars = context.var(bin);
+                            const IntVarArgs load_vars = context.var(load);
+                            if (!bin_vars.assigned()) {
+                                os << "\tbins: " << bin_vars << '\n' << "\tload: " << load_vars << '\n';
+                                return;
+                            }
+                            for (int j = 0; j < bins; j++) {
+                                os << "\tbin[" << j << "]: ";
+                                for (int i = 0; i < items; i++)
+                                    if (bin_vars[i].val() == j)
+                                        os << i << " ";
+                                os << "\n\t\tloads: ";
+                                for (int k = 0; k < dimensions; k++)
+                                    os << load_vars[j * dimensions + k] << " ";
+                                os << '\n';
+                            }
+                        });
+        return model;
+    }
+} // namespace
+
 int
 main(int argc, char* argv[]) {
-    InstanceOptions opt("MultiBinPacking");
-    opt.model(MultiBinPacking::MODEL_MULTI);
-    opt.model(MultiBinPacking::MODEL_SINGLE, "single", "use single-dimensional bin-packing constraints");
-    opt.model(MultiBinPacking::MODEL_MULTI, "multi", "use single-dimensional bin-packing constraints");
-    opt.branching(MultiBinPacking::BRANCH_AFC);
-    opt.branching(MultiBinPacking::BRANCH_DEGREE, "degree");
-    opt.branching(MultiBinPacking::BRANCH_AFC, "afc");
+    ModelDriverOptions<InstanceOptions> opt("MultiBinPacking");
+    opt.model(MODEL_MULTI);
+    opt.model(MODEL_SINGLE, "single", "use single-dimensional bin-packing constraints");
+    opt.model(MODEL_MULTI, "multi", "use single-dimensional bin-packing constraints");
+    opt.branching(BRANCH_AFC);
+    opt.branching(BRANCH_DEGREE, "degree");
+    opt.branching(BRANCH_AFC, "afc");
     opt.decay(0.99);
-    opt.symmetry(MultiBinPacking::SYMMETRY_MAX_CONFLICT);
-    opt.symmetry(MultiBinPacking::SYMMETRY_NONE, "none");
-    opt.symmetry(MultiBinPacking::SYMMETRY_MAX_CONFLICT, "max-conflict");
+    opt.symmetry(SYMMETRY_MAX_CONFLICT);
+    opt.symmetry(SYMMETRY_NONE, "none");
+    opt.symmetry(SYMMETRY_MAX_CONFLICT, "max-conflict");
     opt.instance("6-18-6-20_1");
     opt.solutions(1);
     opt.parse(argc, argv);
@@ -250,10 +182,11 @@ main(int argc, char* argv[]) {
         std::cerr << "Error: unknown instance" << '\n';
         return 1;
     }
-    Script::run<MultiBinPacking, DFS, InstanceOptions>(opt);
+    Model model = multi_bin_packing_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
-#include "examples/multi-bin-packing-instances.hpp"
+#include "multi-bin-packing-instances.hpp"
 
 // STATISTICS: example-any
