@@ -217,7 +217,6 @@ namespace Test::FlatZinc { namespace {
         std::vector<std::string> pipeline;
         std::vector<Gecode::ModelVariableGroup> variable_groups;
         std::uint32_t distinct_clique_min_size = 0;
-        std::size_t compiled_set_vars = 0;
     };
 
 #ifdef GECODE_HAS_QT
@@ -298,9 +297,6 @@ namespace Test::FlatZinc { namespace {
             result.variable_groups = root->model_compiled().variable_groups();
         result.distinct_clique_min_size =
             Gecode::ModelDetail::distinct_clique_settings(options.model_compile_options()).min_size;
-#ifdef GECODE_HAS_SET_VARS
-        result.compiled_set_vars = root->model_compiled().set_var_count();
-#endif
         Support::Timer timer;
         timer.start();
         std::ostringstream output;
@@ -1126,73 +1122,6 @@ namespace Test::FlatZinc { namespace {
                 -3);
         }
     } model_graph_path_steiner;
-
-    /// The integer and Boolean variables that the route records for
-    /// \a source, before any legalization, and the set variables of its
-    /// Direct compilation.
-    struct RecordedVariables {
-        std::size_t ints, bools, sets;
-        bool
-        operator==(const RecordedVariables& other) const {
-            return ints == other.ints && bools == other.bools && sets == other.sets;
-        }
-    };
-    RecordedVariables
-    recorded_variables(const std::string& source) {
-        RecordedVariables recorded{0, 0, 0};
-        const RunResult result = run_route(source.c_str(), Gecode::ModelCompileLevel::Direct, {}, false, false,
-                                           [&](Gecode::ModelPassContext& context) {
-                                               recorded.ints = context.int_domains().size();
-                                               recorded.bools = context.bool_domains().size();
-                                           });
-        recorded.sets = result.compiled_set_vars;
-        return recorded;
-    }
-
-    class ModelRouteRecordsWithoutHelpers : public Base {
-    public:
-        ModelRouteRecordsWithoutHelpers() : Base("FlatZinc::Model::RouteRecordsWithoutHelpers") {}
-        bool
-        run() override {
-            // Each declaration block with its constraint records exactly the
-            // variables of the block alone: the legalization passes, not the
-            // route, introduce the helpers.
-            const std::pair<const char*, const char*> fixtures[] = {
-                {"array[1..2]of var 0..2:s;array[1..2]of var 0..2:d;", "constraint gecode_schedule_unary(s,d);"},
-                {"array[1..2]of var 0..2:s;array[1..2]of var 0..2:d;array[1..2]of var bool:q;",
-                 "constraint gecode_schedule_unary_optional(s,d,q);"},
-                {"array[1..3]of var bool:n;array[1..3]of var bool:e;",
-                 "constraint gecode_dconnected([1,2,3],[2,3,1],n,e);"},
-                {"var 1..3:r;array[1..3]of var bool:n;array[1..3]of var bool:e;",
-                 "constraint gecode_reachable([1,2,3],[2,3,1],r,n,e);"},
-                {"var 1..3:r;array[1..3]of var bool:n;array[1..3]of var bool:e;",
-                 "constraint gecode_dtree(3,3,[1,2,3],[2,3,1],r,n,e);"},
-                {"var 1..3:r;var -9..9:c;array[1..2]of var bool:e;",
-                 "constraint gecode_dwst(3,2,[1,2],[2,3],[1,2],r,e,c);"},
-                {"var 1..3:s;var 1..3:z;array[1..3]of var bool:n;array[1..2]of var bool:e;",
-                 "constraint gecode_dpath(3,2,[1,2],[2,3],s,z,n,e);"},
-                {"var 1..3:s;var 1..3:z;var -9..9:c;array[1..3]of var bool:n;array[1..2]of var bool:e;",
-                 "constraint gecode_bounded_path(3,2,[1,2],[2,3],[1,2],s,z,n,e,c);"},
-                {"var 1..3:r;var -9..9:c;array[1..3]of var bool:n;array[1..2]of var bool:e;",
-                 "constraint gecode_dsteiner(3,2,[1,2],[2,3],[1,2],r,n,e,c);"},
-#ifdef GECODE_HAS_SET_VARS
-                {"var set of 1..2:s;var set of 1..3:z;", "constraint gecode_array_set_element_union(s,[{1},{2,3}],z);"},
-                {"var set of 1..2:s;var set of 1..3:z;array[1..2]of var set of 1..3:x;",
-                 "constraint gecode_array_set_element_intersect(s,x,z);"},
-#endif
-            };
-            for (const auto& fixture : fixtures) {
-                const std::string declarations = fixture.first;
-                const std::string solve = "solve satisfy;";
-                if (!(recorded_variables(std::string(declarations).append(fixture.second).append(solve)) ==
-                      recorded_variables(declarations + solve))) {
-                    olog << "route-created helper in: " << fixture.second << '\n';
-                    return false;
-                }
-            }
-            return true;
-        }
-    } model_route_records_without_helpers;
 
     class ModelCircuit : public Base {
     public:

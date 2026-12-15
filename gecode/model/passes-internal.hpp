@@ -180,14 +180,10 @@ namespace Gecode::ModelDetail {
         bool inspected = false;
         bool delegated = false;
         std::size_t entry_count = 0;
-        /**
-         * The entry operations grouped by public pass view: those of view v
-         * are at [view_first[v],view_first[v+1]) of view_ordinals, as stream
-         * positions in stream order, and of view_records, as their record
-         * indexes sorted ascending. view_record_ordinals holds the stream
-         * position of each entry of view_records.
-         */
-        Pool<std::uint32_t> view_first, view_ordinals, view_records, view_record_ordinals;
+        /// Stream positions of view v occupy [view_first[v], view_first[v+1]).
+        Pool<std::uint32_t> view_first, view_ordinals;
+        /// Stream positions in record order, built only for views queried by index.
+        Pool<Pool<std::uint32_t>> by_record;
         /**
          * The unconditional integer domain records over each integer: those
          * of variable x are the table record indexes at
