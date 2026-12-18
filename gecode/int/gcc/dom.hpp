@@ -202,8 +202,7 @@ namespace Gecode::Int::GCC {
         GECODE_ES_CHECK(vvg->template narrow<UBC>(home, x, k));
 
         if (!card_fixed) {
-            if (Card::propagate)
-                GECODE_ES_CHECK(vvg->sync(x, k));
+            GECODE_ES_CHECK(vvg->sync(x, k));
 
             vvg->template free_alternating_paths<LBC>();
             vvg->template strongly_connected_components<LBC>();
