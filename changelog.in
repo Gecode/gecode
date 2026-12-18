@@ -91,6 +91,17 @@ bundled Boost interval copy, with optimization-safe directed rounding. See
 docs/gecode-7-migration.md for how to update existing %Gecode 6 code.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   major
+Issue:  349
+[DESCRIPTION]
+Fix domain-level global cardinality propagation with constant cardinality
+ranges losing solutions or wrongly failing when not all cardinalities are
+fixed. This affected count with IntSetArgs cardinalities at IPL_DOM,
+including FlatZinc fzn_global_cardinality_low_up with the domain annotation.
+
+[ENTRY]
 Module: minimodel
 What:   bug
 Rank:   minor

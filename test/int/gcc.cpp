@@ -178,6 +178,28 @@ namespace Test::Int::GCC {
         }
     };
 
+    /// %Test for integer cardinality with exactly one occurrence of a value
+    class IntExactOne : public Test {
+    public:
+        /// Create and register test
+        IntExactOne(Gecode::IntPropLevel ipl) : Test("GCC::Int::ExactOne::" + str(ipl), 3, 0, 1, false, ipl) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            int zeros = 0;
+            for (int i = x.size(); i--;)
+                if (x[i] == 0)
+                    zeros++;
+            return zeros == 1;
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            count(home, x, IntSetArgs({IntSet(1, 1), IntSet(0, 3)}), IntArgs({0, 1}), ipl);
+        }
+    };
+
     /// %Test for variable cardinality for all cardinality values
     class VarAll : public Test {
     protected:
@@ -450,6 +472,7 @@ namespace Test::Int::GCC {
                 (void)new IntAllMax(ipls.ipl());
                 (void)new IntSome<false>(ipls.ipl());
                 (void)new IntSome<true>(ipls.ipl());
+                (void)new IntExactOne(ipls.ipl());
                 (void)new VarAll(ipls.ipl());
                 (void)new VarSome("Small", 2, -1, 3, ipls.ipl());
                 (void)new VarSome("Large", 3, -1, 4, ipls.ipl());
