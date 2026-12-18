@@ -70,6 +70,9 @@
 /* Whether to build INT variables */
 #cmakedefine GECODE_HAS_INT_VARS 1
 
+/* Whether to build the model interface */
+#cmakedefine GECODE_HAS_MODEL 1
+
 /* Whether MPFR is available */
 #cmakedefine GECODE_HAS_MPFR 1
 
