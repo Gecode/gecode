@@ -654,6 +654,14 @@ namespace Test::Fault {
     clone_after_failed_disposal_array() {
         FaultScope scope;
         DisposeSpace s;
+        // The unreferenced local object is omitted from a successful clone.
+        // The table following it must remain disposable in both spaces.
+        s.notice(*new (s) FaultLocalObject(s, 0), AP_DISPOSE);
+        TupleSet t(3);
+        t.add({0, 0, 0});
+        t.add({1, 1, 1});
+        t.finalize();
+        extensional(s, s.x, t);
         if (s.status() == SS_FAILED)
             return false;
         Support::FailPoint::reset();
@@ -669,13 +677,16 @@ namespace Test::Fault {
             Support::FailPoint::reset();
             return false;
         }
-        Space* c = s.clone();
-        delete c;
+        std::unique_ptr<DisposeSpace> c(s.clone());
+        rel(*c, c->x[0], IRT_EQ, 0);
+        if ((c->status() == SS_FAILED) || !c->x.assigned() || (c->x[2].val() != 0))
+            return false;
         DFS<DisposeSpace> e(&s);
-        Space* sol = e.next();
-        bool ok = (sol != nullptr);
-        delete sol;
-        return ok;
+        std::unique_ptr<DisposeSpace> sol(e.next());
+        if (!sol)
+            return false;
+        rel(s, s.x[0], IRT_EQ, 1);
+        return (s.status() != SS_FAILED) && s.x.assigned() && (s.x[2].val() == 1);
     }
 
     static bool

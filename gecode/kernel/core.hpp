@@ -697,6 +697,18 @@ namespace Gecode {
         /// Static member to test against during space cloning
         GECODE_KERNEL_EXPORT static Actor* sentinel;
 
+        // The disposal slot shares a word with the modification event delta.
+        // During cloning the source propagator uses that word for its advisor
+        // list and the copy keeps the slot. Subsumption needs only the size.
+        union {
+            struct {
+                ModEventDelta med;
+                unsigned int slot;
+            } live{0, UINT_MAX};
+            size_t size;
+            ActorLink* advisors;
+        } u;
+
     public:
         /// Create copy
         virtual Actor* copy(Space& home) = 0;
@@ -1137,14 +1149,6 @@ namespace Gecode {
         friend class PropagatorGroup;
 
     private:
-        union {
-            /// A set of modification events (used during propagation)
-            ModEventDelta med;
-            /// The size of the propagator (used during subsumption)
-            size_t size;
-            /// A list of advisors (used during cloning)
-            Gecode::ActorLink* advisors;
-        } u;
         /**
          * \brief Tagged pointer to propagator information
          *
@@ -2188,6 +2192,11 @@ namespace Gecode {
         /// Test whether clone construction has not reached a disposable state
         bool is_partial_clone() const;
 
+        // Restore source links after cloning, including an interrupted copy.
+        void restore_actor_links(bool complete);
+        // Rebuild slots after a failed clone or a compacted disposal array.
+        void restore_disposal_slots();
+
         /// First actor for forced disposal
         Actor** d_fst;
         /// Current actor for forced disposal
@@ -2292,22 +2301,12 @@ namespace Gecode {
         GECODE_KERNEL_EXPORT
         void post(const PostInfo& pi);
 
-        /**
-         * \brief Notice that an actor must be disposed
-         *
-         * Note that \a a might be a marked pointer where the mark
-         * indicates that \a a is a trace recorder.
-         */
+        /// Notice that an actor must be disposed
         GECODE_KERNEL_EXPORT
-        void ap_notice_dispose(Actor* a, bool d);
-        /**
-         * \brief Ignore that an actor must be disposed
-         *
-         * Note that \a a might be a marked pointer where the mark
-         * indicates that \a a is a trace recorder.
-         */
+        void ap_notice_dispose(Actor& a, bool duplicate);
+        /// Cancel disposal of an actor
         GECODE_KERNEL_EXPORT
-        void ap_ignore_dispose(Actor* a, bool d);
+        void ap_ignore_dispose(Actor& a, bool duplicate);
 
     public:
         /**
@@ -4054,8 +4053,6 @@ namespace Gecode {
                                  :
                                  // New propagator information
                                  static_cast<Space&>(home).ssd.data().gpi.allocate(home.propagator_group().gid)) {
-        u.advisors = nullptr;
-        assert((u.med == 0) && (u.size == 0));
         static_cast<Space&>(home).pl.head(this);
     }
 
@@ -4067,15 +4064,15 @@ namespace Gecode {
             *i = p.gpi();
             gpi_disabled = Support::join_pointer(i, p.disabled() ? 0b11 : 0b10);
         }
-        u.advisors = nullptr;
-        assert((u.med == 0) && (u.size == 0));
+        u = p.u;
+        p.u.advisors = nullptr;
         // Set forwarding pointer
         p.prev(this);
     }
 
     forceinline ModEventDelta
     Propagator::modevent_delta() const {
-        return u.med;
+        return u.live.med;
     }
 
     forceinline double
@@ -4123,15 +4120,15 @@ namespace Gecode {
 
     forceinline ExecStatus
     Space::ES_FIX_PARTIAL(Propagator& p, const ModEventDelta& med) {
-        p.u.med = med;
-        assert(p.u.med != 0);
+        p.u.live.med = med;
+        assert(p.u.live.med != 0);
         return ES_PARTIAL_;
     }
 
     forceinline ExecStatus
     Space::ES_NOFIX_PARTIAL(Propagator& p, const ModEventDelta& med) {
-        p.u.med = AllVarConf::med_combine(p.u.med, med);
-        assert(p.u.med != 0);
+        p.u.live.med = AllVarConf::med_combine(p.u.live.med, med);
+        assert(p.u.live.med != 0);
         return ES_PARTIAL_;
     }
 
@@ -4175,6 +4172,7 @@ namespace Gecode {
     forceinline
     Brancher::Brancher(Space&, Brancher& b)
         : bid(b.bid), gid(b.gid) {
+        u = b.u;
         // Set forwarding pointer
         b.prev(this);
     }
@@ -4288,7 +4286,8 @@ namespace Gecode {
     }
 
     forceinline
-    LocalObject::LocalObject(Space&, LocalObject&) {
+    LocalObject::LocalObject(Space&, LocalObject& l) {
+        u = l.u;
         ActorLink::cast(this)->prev(nullptr);
     }
 
@@ -4585,7 +4584,7 @@ namespace Gecode {
     forceinline void
     Space::enqueue(Propagator* p) {
         ActorLink::cast(p)->unlink();
-        ActorLink* c = &pc.p.queue[std::to_underlying(p->cost(*this, p->u.med).ac)];
+        ActorLink* c = &pc.p.queue[std::to_underlying(p->cost(*this, p->u.live.med).ac)];
         c->tail(ActorLink::cast(p));
         pc.p.active = std::max(c, pc.p.active);
     }
@@ -4622,7 +4621,7 @@ namespace Gecode {
     forceinline void
     Space::notice(Actor& a, ActorProperty p, bool d) {
         if (p == AP_DISPOSE) {
-            ap_notice_dispose(&a, d);
+            ap_notice_dispose(a, d);
         }
         if (p == AP_VIEW_TRACE) {
             pc.p.bid_sc |= sc_trace;
@@ -4641,7 +4640,7 @@ namespace Gecode {
         // Check whether array has already been discarded as space
         // deletion is already in progress
         if ((p == AP_DISPOSE) && (d_fst != nullptr))
-            ap_ignore_dispose(&a, d);
+            ap_ignore_dispose(a, d);
         if (p == AP_VIEW_TRACE) {
             // Nothing to do
         }
@@ -4859,7 +4858,7 @@ namespace Gecode {
     template <class VIC>
     forceinline void
     VarImp<VIC>::schedule(Space& home, Propagator& p, ModEvent me, bool force) {
-        if (VIC::med_update(p.u.med, me) || force)
+        if (VIC::med_update(p.u.live.med, me) || force)
             home.enqueue(&p);
     }
 

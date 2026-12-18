@@ -123,6 +123,15 @@ overflow when symmetric values span more than INT_MAX.
 
 [ENTRY]
 Module: kernel
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Remove an actor from the disposal array in constant time. Each actor keeps
+its position in the array. On 64-bit systems this leaves the size of the
+propagator base class unchanged and adds one word to the brancher base class.
+
+[ENTRY]
+Module: kernel
 What:   bug
 Rank:   minor
 [DESCRIPTION]
