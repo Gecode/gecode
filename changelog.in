@@ -106,6 +106,14 @@ Module: set
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix channel() between Boolean variables and a set variable, which could
+ignore elements known when posting and accept wrong solutions.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Fix an uninitialized cardinality sum in the n-ary set union and disjoint
 union propagators when the cardinality bounds of the sets overflow.
 

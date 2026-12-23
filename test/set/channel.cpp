@@ -196,6 +196,8 @@ namespace Test::Set::Channel {
 
     ChannelBool _channelbool1(TestTags::standard(), "Channel::Bool::1", d2, 3);
     ChannelBool _channelbool2(TestTags::sweep(), "Channel::Bool::2", d3, 3);
+    /// The set can never take 2, although the domain has values on both sides
+    ChannelBool _channelbool_hole(TestTags::standard(), "Channel::Bool::Hole", IntSet({0, 1, 3}), 3);
     ChannelBool _channelbool3(TestTags::sweep(), "Channel::Bool::3", d4, 5);
 
     /// %Test Boolean channeling without Boolean variables, where the set is empty
