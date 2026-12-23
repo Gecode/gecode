@@ -547,6 +547,8 @@ namespace Gecode::Set {
 
         /// \name Cardinality update implementation
         //@{
+        /// Set initial cardinality bounds and assign the variable if they fix it
+        void init_card(Space& home, unsigned int card_min, unsigned int card_max);
         /// Restrict cardinality to be at least n
         GECODE_SET_EXPORT ModEvent card_min_full(Space& home);
         /// Restrict cardinality to be at most n

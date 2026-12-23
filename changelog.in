@@ -137,6 +137,14 @@ Fix an uninitialized cardinality sum in the n-ary set union and disjoint
 union propagators when the cardinality bounds of the sets overflow.
 
 [ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Assign a set variable at creation when its cardinality bounds fix it.
+Before, rel() with SRT_EQ could leave such a variable unassigned.
+
+[ENTRY]
 Module: float
 What:   bug
 Rank:   minor
