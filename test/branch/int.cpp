@@ -190,6 +190,29 @@ namespace Test::Branch {
 
     InvalidFunction invalid_function;
 
+    /// Test that splitting a domain at the integer limits halves it
+    class SplitLimits : public Base {
+    public:
+        /// Create and register test
+        SplitLimits() : Base("Int::Branch::SplitLimits") {}
+
+        /// Run test
+        bool
+        run() override {
+            using namespace Gecode;
+            InvalidFunctionSpace s;
+            IntVar y(s, Int::Limits::max - 3, Int::Limits::max);
+            branch(s, y, INT_VAL_SPLIT_MIN());
+            if (s.status() != SS_BRANCH)
+                return false;
+            std::unique_ptr<const Choice> c(s.choice());
+            s.commit(*c, 0);
+            return (s.status() != SS_FAILED) && (y.max() == Int::Limits::max - 2);
+        }
+    };
+
+    SplitLimits split_limits;
+
 #ifdef GECODE_HAS_CBS
     /// Independent permutations leave one CBS cache entry after another expires
     class CBSSpace : public Gecode::Space {

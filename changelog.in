@@ -102,6 +102,14 @@ fixed. This affected count with IntSetArgs cardinalities at IPL_DOM,
 including FlatZinc fzn_global_cardinality_low_up with the domain annotation.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix signed overflow in INT_VAL_SPLIT_MIN() and INT_VAL_SPLIT_MAX() for
+domains with large bounds of the same sign.
+
+[ENTRY]
 Module: minimodel
 What:   bug
 Rank:   minor
