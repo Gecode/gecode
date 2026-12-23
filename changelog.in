@@ -141,6 +141,15 @@ Module: set
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Propagate the lexicographic set orders (SRT_LQ, SRT_LT, SRT_GQ, SRT_GR)
+on ranges instead of single elements. Before, an order on a set with a very
+large upper bound could write out of bounds.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Assign a set variable at creation when its cardinality bounds fix it.
 Before, rel() with SRT_EQ could leave such a variable unassigned.
 

@@ -32,281 +32,6 @@
 
 namespace Gecode::Set::Rel {
 
-    /**
-     * \brief Representation of the characteristic functions of two sets
-     */
-    class CharacteristicSets {
-    protected:
-        /// Size of the combined upper bounds
-        unsigned int xsize;
-        /// Storage for the characteristic functions
-        Support::BitSetBase b;
-        /// Elements in the combined upper bounds
-        int* ub;
-        /// Whether lower bound of x was updated
-        bool xlm;
-        /// Whether upper bound of x was updated
-        bool xum;
-        /// Whether lower bound of y was updated
-        bool ylm;
-        /// Whether upper bound of y was updated
-        bool yum;
-        /// Get bit \a i
-        bool get(unsigned int i) const;
-        /// Set bit \a i to value \a j
-        void set(unsigned int i, bool j);
-
-        /// \brief Value iterator for characteristic function
-        class CSIter {
-        public:
-            /// Pointer to the underlying set
-            CharacteristicSets* cs;
-            /// Current position
-            unsigned int i;
-            /// Offset from start of bitset
-            unsigned int xoff;
-            /// Offset for each element (0=lower bound, 1=upper bound)
-            unsigned int yoff;
-            /// Move iterator to next element
-            void operator++();
-            /// Default constructor
-            CSIter() = default;
-            /// Constructor
-            CSIter(CharacteristicSets& cs0, unsigned int xoff0, unsigned int yoff0);
-            /// Test if iterator is finished
-            bool operator()() const;
-            /// Value of current iterator position
-            int val() const;
-        };
-
-    public:
-        /// Constructor
-        template <class View0, class View1>
-        CharacteristicSets(Region& re, View0 x, View1 y);
-
-        /// Return minimum of element \a i for variable x
-        bool xmin(unsigned int i) const;
-        /// Return maximum of element \a i for variable x
-        bool xmax(unsigned int i) const;
-        /// Return minimum of element \a i for variable y
-        bool ymin(unsigned int i) const;
-        /// Return maximum of element \a i for variable y
-        bool ymax(unsigned int i) const;
-
-        /// Set minimum of element \a i for variable x to \a j
-        void xmin(unsigned int i, bool j);
-        /// Set maximum of element \a i for variable x to \a j
-        void xmax(unsigned int i, bool j);
-        /// Set minimum of element \a i for variable y to \a j
-        void ymin(unsigned int i, bool j);
-        /// Set maximum of element \a i for variable y to \a j
-        void ymax(unsigned int i, bool j);
-
-        /// Update upper bound of \f$x_i\f$ to \a j
-        ModEvent xlq(unsigned int i, bool j);
-        /// Update lower bound of \f$x_i\f$ to \a j
-        ModEvent xgq(unsigned int i, bool j);
-        /// Update upper bound of \f$y_i\f$ to \a j
-        ModEvent ylq(unsigned int i, bool j);
-        /// Update lower bound of \f$y_i\f$ to \a j
-        ModEvent ygq(unsigned int i, bool j);
-
-        /// Return size of combined upper bounds
-        unsigned int size() const;
-
-        /// Prune \a x and \a y using computed bounds
-        template <class View0, class View1>
-        ExecStatus prune(Space& home, View0 x, View1 y);
-    };
-
-    forceinline bool
-    CharacteristicSets::get(unsigned int i) const {
-        return b.get(i);
-    }
-    forceinline void
-    CharacteristicSets::set(unsigned int i, bool j) {
-        if (j)
-            b.set(i);
-        else
-            b.clear(i);
-    }
-    forceinline unsigned int
-    CharacteristicSets::size() const {
-        return xsize;
-    }
-
-    forceinline
-    CharacteristicSets::CSIter::CSIter(CharacteristicSets& cs0, unsigned int xoff0, unsigned int yoff0)
-        : cs(&cs0), i(0), xoff(xoff0), yoff(yoff0) {
-        while ((i < cs->xsize) && !cs->get(xoff + 2 * i + yoff))
-            i++;
-    }
-    forceinline void
-    CharacteristicSets::CSIter::operator++() {
-        i++;
-        while ((i < cs->xsize) && !cs->get(xoff + 2 * i + yoff))
-            i++;
-    }
-    forceinline bool
-    CharacteristicSets::CSIter::operator()() const {
-        return i < cs->xsize;
-    }
-    forceinline int
-    CharacteristicSets::CSIter::val() const {
-        return cs->ub[i];
-    }
-
-    forceinline bool
-    CharacteristicSets::xmin(unsigned int i) const {
-        return get(2 * i);
-    }
-    forceinline bool
-    CharacteristicSets::xmax(unsigned int i) const {
-        return get(2 * i + 1);
-    }
-    forceinline bool
-    CharacteristicSets::ymin(unsigned int i) const {
-        return get(2 * xsize + 2 * i);
-    }
-    forceinline bool
-    CharacteristicSets::ymax(unsigned int i) const {
-        return get(2 * xsize + 2 * i + 1);
-    }
-
-    forceinline void
-    CharacteristicSets::xmin(unsigned int i, bool j) {
-        set(2 * i, j);
-    }
-    forceinline void
-    CharacteristicSets::xmax(unsigned int i, bool j) {
-        set(2 * i + 1, j);
-    }
-    forceinline void
-    CharacteristicSets::ymin(unsigned int i, bool j) {
-        set(2 * xsize + 2 * i, j);
-    }
-    forceinline void
-    CharacteristicSets::ymax(unsigned int i, bool j) {
-        set(2 * xsize + 2 * i + 1, j);
-    }
-
-    forceinline ModEvent
-    CharacteristicSets::xlq(unsigned int i, bool j) {
-        if (!j) {
-            if (xmin(i))
-                return ME_SET_FAILED;
-            if (xmax(i)) {
-                xmax(i, false);
-                xum = true;
-            }
-        }
-        return ME_SET_NONE;
-    }
-    forceinline ModEvent
-    CharacteristicSets::xgq(unsigned int i, bool j) {
-        if (j) {
-            if (!xmax(i))
-                return ME_SET_FAILED;
-            if (!xmin(i)) {
-                xmin(i, true);
-                xlm = true;
-            }
-        }
-        return ME_SET_NONE;
-    }
-    forceinline ModEvent
-    CharacteristicSets::ylq(unsigned int i, bool j) {
-        if (!j) {
-            if (ymin(i))
-                return ME_SET_FAILED;
-            if (ymax(i)) {
-                ymax(i, false);
-                yum = true;
-            }
-        }
-        return ME_SET_NONE;
-    }
-    forceinline ModEvent
-    CharacteristicSets::ygq(unsigned int i, bool j) {
-        if (j) {
-            if (!ymax(i))
-                return ME_SET_FAILED;
-            if (!ymin(i)) {
-                ymin(i, true);
-                ylm = true;
-            }
-        }
-        return ME_SET_NONE;
-    }
-
-    template <class View0, class View1>
-    forceinline ExecStatus
-    CharacteristicSets::prune(Space& home, View0 x, View1 y) {
-        if (xlm) {
-            CSIter i(*this, 0, 0);
-            Iter::Values::ToRanges<CSIter> ir(i);
-            GECODE_ME_CHECK(x.include_i(home, ir));
-        }
-        if (xum) {
-            CSIter i(*this, 0, 1);
-            Iter::Values::ToRanges<CSIter> ir(i);
-            GECODE_ME_CHECK(x.intersect_i(home, ir));
-        }
-        if (ylm) {
-            CSIter i(*this, 2 * xsize, 0);
-            Iter::Values::ToRanges<CSIter> ir(i);
-            GECODE_ME_CHECK(y.include_i(home, ir));
-        }
-        if (yum) {
-            CSIter i(*this, 2 * xsize, 1);
-            Iter::Values::ToRanges<CSIter> ir(i);
-            GECODE_ME_CHECK(y.intersect_i(home, ir));
-        }
-        return ES_OK;
-    }
-
-    template <class View0, class View1>
-    forceinline
-    CharacteristicSets::CharacteristicSets(Region& re, View0 x, View1 y)
-        : xlm(false), xum(false), ylm(false), yum(false) {
-        LubRanges<View0> xlub(x);
-        LubRanges<View1> ylub(y);
-        Iter::Ranges::Union<LubRanges<View0>, LubRanges<View1>> xylub(xlub, ylub);
-        Iter::Ranges::Cache xylubc(re, xylub);
-        xsize = Iter::Ranges::size(xylubc);
-        b.init(re, 4 * xsize);
-        ub = re.alloc<int>(xsize);
-        xylubc.reset();
-        Iter::Ranges::ToValues<Iter::Ranges::Cache> xylubv(xylubc);
-        LubRanges<View0> xur(x);
-        GlbRanges<View0> xlr(x);
-        LubRanges<View1> yur(y);
-        GlbRanges<View1> ylr(y);
-        Iter::Ranges::ToValues<LubRanges<View0>> xuv(xur);
-        Iter::Ranges::ToValues<GlbRanges<View0>> xlv(xlr);
-        Iter::Ranges::ToValues<LubRanges<View1>> yuv(yur);
-        Iter::Ranges::ToValues<GlbRanges<View1>> ylv(ylr);
-        for (unsigned int i = 0; xylubv(); ++xylubv, ++i) {
-            ub[i] = xylubv.val();
-            if (xlv() && xylubv.val() == xlv.val()) {
-                b.set(2 * i);
-                ++xlv;
-            }
-            if (xuv() && xylubv.val() == xuv.val()) {
-                b.set(2 * i + 1);
-                ++xuv;
-            }
-            if (ylv() && xylubv.val() == ylv.val()) {
-                b.set(2 * xsize + 2 * i);
-                ++ylv;
-            }
-            if (yuv() && xylubv.val() == yuv.val()) {
-                b.set(2 * xsize + 2 * i + 1);
-                ++yuv;
-            }
-        }
-    }
-
     template <class View0, class View1, bool strict>
     forceinline
     Lq<View0, View1, strict>::Lq(Home home, View0 x, View1 y)
@@ -350,137 +75,61 @@ namespace Gecode::Set::Rel {
         if (x1.glb_min() < x0.lub_min())
             return home.ES_SUBSUMED(*this);
 
-        bool assigned = x0.assigned() && x1.assigned();
+        // The order is decided by the first value on which the sets differ, and x0
+        // is smaller if x1 contains that value. Hence compare the least choice for
+        // x0 (its greatest lower bound) to the largest choice for x1 (its least
+        // upper bound).
 
-        Region re;
-        CharacteristicSets cs(re, x0, x1);
-
-        /*
-         * State 1
-         *
-         */
-        unsigned int i = 0;
-        unsigned int firsti = 0;
-        unsigned int n = cs.size();
-        while ((i < n) && (cs.xmin(i) == cs.ymax(i))) {
-            // case: =, >=
-            GECODE_ME_CHECK(cs.xlq(i, cs.ymax(i)));
-            GECODE_ME_CHECK(cs.ygq(i, cs.xmin(i)));
-            i++;
-        }
-
-        if (i == n) { // case: $
-            if (strict) {
+        // First value on which the two choices differ
+        int first = Limits::max + 1;
+        // Whether the sets must differ at first, as the values after it violate the order
+        bool must_differ = false;
+        {
+            GlbRanges<View0> x0l(x0);
+            LubRanges<View1> x1u(x1);
+            Iter::Ranges::Diff<GlbRanges<View0>, LubRanges<View1>> only_x0(x0l, x1u);
+            GlbRanges<View0> x0l_(x0);
+            LubRanges<View1> x1u_(x1);
+            Iter::Ranges::Diff<LubRanges<View1>, GlbRanges<View0>> only_x1(x1u_, x0l_);
+            if (only_x0() && (!only_x1() || (only_x0.min() < only_x1.min())))
+                return ES_FAILED;
+            if (only_x1()) {
+                first = only_x1.min();
+                if (only_x1.width() == 1) {
+                    ++only_x1;
+                    must_differ = only_x0() ? (!only_x1() || (only_x0.min() < only_x1.min())) : (strict && !only_x1());
+                }
+            } else if (strict) {
                 return ES_FAILED;
             }
-            GECODE_ES_CHECK(cs.prune(home, x0, x1));
+        }
+
+        // Before first, the sets are equal
+        {
+            Region r;
+            Iter::Ranges::Singleton before(Limits::min, first - 1);
+            LubRanges<View1> x1u(x1);
+            Iter::Ranges::Diff<Iter::Ranges::Singleton, LubRanges<View1>> not_x1(before, x1u);
+            Iter::Ranges::Cache excluded(r, not_x1);
+            GECODE_ME_CHECK(x0.exclude_i(home, excluded));
+        }
+        {
+            Region r;
+            Iter::Ranges::Singleton before(Limits::min, first - 1);
+            GlbRanges<View0> x0l(x0);
+            Iter::Ranges::Inter<Iter::Ranges::Singleton, GlbRanges<View0>> in_x0(before, x0l);
+            Iter::Ranges::Cache included(r, in_x0);
+            GECODE_ME_CHECK(x1.include_i(home, included));
+        }
+        if (first > Limits::max)
             return home.ES_SUBSUMED(*this);
+
+        if (must_differ) {
+            GECODE_ME_CHECK(x0.exclude(home, first));
+            GECODE_ME_CHECK(x1.include(home, first));
         }
 
-        // Possible cases left: <, <=, > (yields failure), ?
-        GECODE_ME_CHECK(cs.xlq(i, cs.ymax(i)));
-        GECODE_ME_CHECK(cs.ygq(i, cs.xmin(i)));
-
-        if (cs.xmax(i) < cs.ymin(i)) { // case: < (after tell)
-            GECODE_ES_CHECK(cs.prune(home, x0, x1));
-            return home.ES_SUBSUMED(*this);
-        }
-
-        firsti = i;
-
-        /*
-         * State 2
-         *   prefix: (?|<=)
-         *
-         */
-        i++;
-
-        while ((i < n) && (cs.xmin(i) == cs.ymax(i)) && (cs.xmax(i) == cs.ymin(i))) { // case: =
-            i++;
-        }
-
-        if (i == n) { // case: $
-            if (strict)
-                goto rewrite_lt;
-            else
-                goto rewrite_lq;
-        }
-
-        if (cs.xmax(i) < cs.ymin(i)) // case: <
-            goto rewrite_lq;
-
-        if (cs.xmin(i) > cs.ymax(i)) // case: >
-            goto rewrite_lt;
-
-        if (cs.xmax(i) <= cs.ymin(i)) {
-            // case: <= (invariant: not =, <)
-            /*
-             * State 3
-             *   prefix: (?|<=),<=
-             *
-             */
-            i++;
-
-            while ((i < n) && (cs.xmax(i) == cs.ymin(i))) { // case: <=, =
-                i++;
-            }
-
-            if (i == n) { // case: $
-                if (strict) {
-                    GECODE_ES_CHECK(cs.prune(home, x0, x1));
-                    return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
-                }
-                goto rewrite_lq;
-            }
-
-            if (cs.xmax(i) < cs.ymin(i)) // case: <
-                goto rewrite_lq;
-
-            GECODE_ES_CHECK(cs.prune(home, x0, x1));
-            return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
-        }
-
-        if (cs.xmin(i) >= cs.ymax(i)) {
-            // case: >= (invariant: not =, >)
-            /*
-             * State 4
-             *   prefix: (?|<=) >=
-             *
-             */
-            i++;
-
-            while ((i < n) && (cs.xmin(i) == cs.ymax(i))) {
-                // case: >=, =
-                i++;
-            }
-
-            if (i == n) { // case: $
-                if (strict) {
-                    goto rewrite_lt;
-                } else {
-                    GECODE_ES_CHECK(cs.prune(home, x0, x1));
-                    return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
-                }
-            }
-
-            if (cs.xmin(i) > cs.ymax(i)) // case: >
-                goto rewrite_lt;
-
-            GECODE_ES_CHECK(cs.prune(home, x0, x1));
-            return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
-        }
-
-        GECODE_ES_CHECK(cs.prune(home, x0, x1));
-        return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
-
-    rewrite_lt:
-        GECODE_ME_CHECK(cs.xlq(firsti, false));
-        GECODE_ME_CHECK(cs.ygq(firsti, true));
-        GECODE_ES_CHECK(cs.prune(home, x0, x1));
-        return home.ES_SUBSUMED(*this);
-    rewrite_lq:
-        GECODE_ES_CHECK(cs.prune(home, x0, x1));
-        return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
+        return (x0.not_contains(first) && x1.contains(first)) ? home.ES_SUBSUMED(*this) : ES_NOFIX;
     }
 
 } // namespace Gecode::Set::Rel
