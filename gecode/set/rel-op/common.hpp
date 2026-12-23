@@ -200,7 +200,7 @@ namespace Gecode {
                     right_sum[i] = right_sum[i + 1] + x[i + 1].card_max();
                     if (right_sum[i] < right_sum[i + 1]) {
                         // overflow, fill the rest of the array.
-                        for (int j = i; j > 0; j--) {
+                        for (int j = i; j >= 0; j--) {
                             right_sum[j] = Limits::card;
                         }
                         break;
@@ -318,7 +318,7 @@ namespace Gecode {
                     right_max_sum[i] = right_max_sum[i + 1] + x[i + 1].card_max();
                     if (right_max_sum[i] < right_max_sum[i + 1]) {
                         // overflow, fill the rest of the array.
-                        for (int j = i; j > 0; j--) {
+                        for (int j = i; j >= 0; j--) {
                             right_max_sum[j] = Limits::card;
                         }
                         break;

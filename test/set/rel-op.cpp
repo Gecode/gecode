@@ -487,6 +487,31 @@ namespace Test::Set::RelOp {
 
     CreateN cn;
 
+    /// %Test disjointness when the sum of the set cardinalities overflows
+    class RelNUnbounded : public SetTest {
+    public:
+        /// Create and register test
+        RelNUnbounded() : SetTest("RelOp::N::DUnion::Unbounded", 1, IntSet(0, 1)) {
+            // The other sets stay unassigned
+            test_subsumption = false;
+        }
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment&) const override {
+            return true;
+        }
+        /// Post constraint on \a x and otherwise unconstrained sets
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            SetVarArgs y(home, 5, IntSet::empty, Gecode::Set::Limits::min, Gecode::Set::Limits::max);
+            y[0] = x[0];
+            // Any of the other sets can hold the one value the union needs
+            SetVar z(home, IntSet::empty, Gecode::Set::Limits::min, Gecode::Set::Limits::max, 1);
+            Gecode::rel(home, SOT_DISJOINT_UNION, y, z);
+        }
+    };
+    RelNUnbounded _reln_unbounded;
+
     /// %Test for n-ary partition constraint
     class RelIntN : public SetTest {
     private:

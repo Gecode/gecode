@@ -102,6 +102,14 @@ fixed. This affected count with IntSetArgs cardinalities at IPL_DOM,
 including FlatZinc fzn_global_cardinality_low_up with the domain annotation.
 
 [ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix an uninitialized cardinality sum in the n-ary set union and disjoint
+union propagators when the cardinality bounds of the sets overflow.
+
+[ENTRY]
 Module: float
 What:   bug
 Rank:   minor
