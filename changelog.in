@@ -106,6 +106,14 @@ Module: set
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix rel(IntVar, SetRelType, SetVar), also when reified, for SRT_LQ, SRT_LT,
+SRT_GQ and SRT_GR, which posted the relation with its sides exchanged.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Fix the element test of constant set views, which could report a contained
 value as missing. A reified dom() with SRT_SUB then missed that its control
 variable is false and accepted wrong solutions.

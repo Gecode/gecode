@@ -161,19 +161,32 @@ namespace Gecode {
         rel_post<SetView, SingletonView>(home, s, r, xv);
     }
 
+    namespace {
+        /// Return the relation \a r with its sides exchanged
+        SetRelType
+        swap(SetRelType r) {
+            switch (r) {
+            case SRT_SUB:
+                return SRT_SUP;
+            case SRT_SUP:
+                return SRT_SUB;
+            case SRT_LQ:
+                return SRT_GQ;
+            case SRT_LT:
+                return SRT_GR;
+            case SRT_GQ:
+                return SRT_LQ;
+            case SRT_GR:
+                return SRT_LT;
+            default:
+                return r;
+            }
+        }
+    } // namespace
+
     void
     rel(Home home, IntVar x, SetRelType r, SetVar s) {
-        using namespace Set;
-        switch (r) {
-        case SRT_SUB:
-            rel(home, s, SRT_SUP, x);
-            break;
-        case SRT_SUP:
-            rel(home, s, SRT_SUB, x);
-            break;
-        default:
-            rel(home, s, r, x);
-        }
+        rel(home, s, swap(r), x);
     }
 
     void
@@ -216,17 +229,7 @@ namespace Gecode {
 
     void
     rel(Home home, IntVar x, SetRelType rt, SetVar s, Reify r) {
-        using namespace Set;
-        switch (rt) {
-        case SRT_SUB:
-            rel(home, s, SRT_SUP, x, r);
-            break;
-        case SRT_SUP:
-            rel(home, s, SRT_SUB, x, r);
-            break;
-        default:
-            rel(home, s, rt, x, r);
-        }
+        rel(home, s, swap(rt), x, r);
     }
 
 } // namespace Gecode
