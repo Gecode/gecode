@@ -521,6 +521,30 @@ namespace Test::Int::Rel {
         }
     };
 
+    /// %Test for relation between Boolean variables where the first is repeated
+    class BoolRepeatedSeq : public Test {
+    protected:
+        /// Integer relation type to propagate
+        Gecode::IntRelType irt;
+
+    public:
+        /// Create and register test
+        BoolRepeatedSeq(Gecode::IntRelType irt0) : Test("Rel::Bool::Seq::Repeated::" + str(irt0), 2, 0, 1), irt(irt0) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            // Disequality only requires that not all variables are equal
+            return ((irt == Gecode::IRT_NQ) || cmp(x[0], irt, x[0])) && cmp(x[0], irt, x[1]);
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            BoolVar b = channel(home, x[0]);
+            rel(home, BoolVarArgs({b, b, channel(home, x[1])}), irt);
+        }
+    };
+
     /// %Test for relation between arrays of Boolean variables
     class BoolArrayVar : public Test {
     protected:
@@ -692,6 +716,7 @@ namespace Test::Int::Rel {
                 (void)new BoolSharedSeq(3, irts.irt());
                 (void)new BoolSharedSeq(4, irts.irt());
                 (void)new BoolSharedSeq(8, irts.irt());
+                (void)new BoolRepeatedSeq(irts.irt());
                 for (int c = -4; c <= 4; c++) {
                     (void)new IntInt(irts.irt(), 1, c);
                     (void)new IntInt(irts.irt(), 2, c);

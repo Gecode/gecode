@@ -131,9 +131,9 @@ namespace Gecode::Int::Bool {
         int i = 0;
         while (i < x.size())
             if (x[i].zero()) {
-                // All x[j] left of i must be zero as well
+                // All x[j] left of i must be zero as well (they might be shared)
                 for (int j = 0; j < i; j++)
-                    GECODE_ME_CHECK(x[j].zero_none(home));
+                    GECODE_ME_CHECK(x[j].zero(home));
                 x.drop_fst(i + 1);
                 i = 0;
             } else if (x[i].one()) {

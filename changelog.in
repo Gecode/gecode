@@ -106,6 +106,14 @@ Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix rel() on Boolean arrays with IRT_LQ, IRT_LT, IRT_GQ and IRT_GR when a
+variable occurs more than once, which could modify an assigned variable.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Fix order() when both start times are the same variable, which could accept
 an order that the durations forbid.
 
