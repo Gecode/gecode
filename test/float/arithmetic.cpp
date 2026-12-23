@@ -184,9 +184,10 @@ namespace Test::Float::Arithmetic {
         public:
             /// Dividend, divisor, and quotient
             Gecode::FloatVar x0, x1, x2;
-            /// Post the division with dividend in [l,u], divisor in [-2,2], quotient in [0,1]
-            DivSpace(Gecode::FloatNum l, Gecode::FloatNum u)
-                : x0(*this, l, u), x1(*this, -2.0, 2.0), x2(*this, 0.0, 1.0) {
+            /// Post the division with dividend in [l,u], divisor in [-d,d], quotient in [ql,qu]
+            DivSpace(Gecode::FloatNum l, Gecode::FloatNum u, Gecode::FloatNum d, Gecode::FloatNum ql,
+                     Gecode::FloatNum qu)
+                : x0(*this, l, u), x1(*this, -d, d), x2(*this, ql, qu) {
                 Gecode::div(*this, x0, x1, x2);
             }
             /// Clone constructor
@@ -204,7 +205,7 @@ namespace Test::Float::Arithmetic {
         /// Test that the divisor keeps its bounds for a dividend in [l,u]
         static bool
         keeps_divisor(Gecode::FloatNum l, Gecode::FloatNum u) {
-            DivSpace s(l, u);
+            DivSpace s(l, u, 2.0, 0.0, 1.0);
             if (s.status() == Gecode::SS_FAILED) {
                 olog << "Div with x0 in [" << l << ", " << u << "] failed\n";
                 return false;
@@ -222,6 +223,12 @@ namespace Test::Float::Arithmetic {
         run() override {
             bool result = keeps_divisor(0.0, 1.0);
             result &= keeps_divisor(-1.0, 0.0);
+            // Propagation assigns the divisor to 1, which must then assign the quotient to 2
+            DivSpace s(2.0, 2.0, 1.0, 1.0, 2.0);
+            if ((s.status() == Gecode::SS_FAILED) || (s.x2.min() != 2.0)) {
+                olog << "Div with x0 = 2 and x1 = " << s.x1 << " left x2 = " << s.x2 << '\n';
+                result = false;
+            }
             return result;
         }
     } div_zero_quotient;

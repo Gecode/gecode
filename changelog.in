@@ -102,6 +102,14 @@ fixed. This affected count with IntSetArgs cardinalities at IPL_DOM,
 including FlatZinc fzn_global_cardinality_low_up with the domain annotation.
 
 [ENTRY]
+Module: float
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix float division reporting subsumption when its propagation assigned the
+dividend and divisor, which left the bounds of the quotient too wide.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   minor

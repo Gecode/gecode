@@ -68,12 +68,14 @@ namespace Gecode::Float::Arithmetic {
     Div<A, B, C>::propagate(Space& home, const ModEventDelta&) {
         if (x1.assigned() && (x1.val() == 0))
             return ES_FAILED;
+        const bool assigned = x0.assigned() && x1.assigned();
         GECODE_ME_CHECK(x2.eq(home, x0.domain() / x1.domain()));
         GECODE_ME_CHECK(x0.eq(home, x2.domain() * x1.domain()));
         // When x0 and x2 can both be zero, 0/x1=0 supports every nonzero x1
         if (!x0.zero_in() || !x2.zero_in())
             GECODE_ME_CHECK(x1.eq(home, x0.domain() / x2.domain()));
-        return (x0.assigned() && x1.assigned()) ? home.ES_SUBSUMED(*this) : ES_NOFIX;
+        // Bounds of x2 computed before x0 and x1 were assigned can be too wide
+        return assigned ? home.ES_SUBSUMED(*this) : ES_NOFIX;
     }
 
 } // namespace Gecode::Float::Arithmetic
