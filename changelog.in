@@ -106,6 +106,14 @@ Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix sequence() over Boolean variables for value sets that contain neither or
+both of 0 and 1, where satisfiable constraints failed or were not checked.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Fix signed overflow in INT_VAL_SPLIT_MIN() and INT_VAL_SPLIT_MAX() for
 domains with large bounds of the same sign.
 

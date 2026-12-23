@@ -138,9 +138,9 @@ namespace Gecode {
         if ((0 == l) && (q == u))
             return;
 
-        // Check whether the set is {0,1}, then the number of values taken is q
-        if ((s.min() == 0) && (s.max() == 1)) {
-            if ((l > 0) || (u < q))
+        // With the empty set or {0,1}, the number of values taken is 0 or q
+        if (s.size() != 1) {
+            if ((s.size() == 0) ? (l > 0) : (u < q))
                 home.fail();
             return;
         }

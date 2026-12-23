@@ -129,6 +129,9 @@ namespace Test::Int::Sequence {
             (void)new SequenceBoolTest("C", b, 6, 2, 2, 6);
             (void)new SequenceBoolTest("D", b, 6, 0, 0, 6);
             (void)new SequenceBoolTest("E", b, 6, 6, 6, 6);
+            (void)new SequenceBoolTest("F", d, 3, 1, 3, 6);
+            (void)new SequenceBoolTest("G", d, 3, 0, 2, 6);
+            (void)new SequenceBoolTest("H", IntSet::empty, 3, 0, 2, 6);
 
             (void)new SequenceIntTest("A", c, 3, 2, 2, 6, 2, 3);
             (void)new SequenceIntTest("B", c, 3, 2, 2, 6, 2, 4);
