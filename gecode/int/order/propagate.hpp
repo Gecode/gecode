@@ -44,7 +44,13 @@ namespace Gecode::Int::Order {
 
     forceinline ExecStatus
     OrderProp::post(Home home, IntView s0, int p0, IntView s1, int p1, BoolView b) {
-        if (s0.max() + p0 <= s1.min()) {
+        if (s0 == s1) {
+            // The order of a start with itself is decided by the durations
+            if (p0 > 0)
+                GECODE_ME_CHECK(b.one(home));
+            if (p1 > 0)
+                GECODE_ME_CHECK(b.zero(home));
+        } else if (s0.max() + p0 <= s1.min()) {
             GECODE_ME_CHECK(b.zero(home));
         } else if (s1.max() + p1 <= s0.min()) {
             GECODE_ME_CHECK(b.one(home));

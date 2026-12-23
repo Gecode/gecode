@@ -65,6 +65,28 @@ namespace Test::Int::Order {
             order(home, x[0], p0, x[1], p1, channel(home, x[2]));
         }
     };
+    /// %Test order where both tasks have the same start time
+    class SameStart : public Test {
+    protected:
+        /// Processing times
+        int p0, p1;
+
+    public:
+        /// Create and register test
+        SameStart(int _p0, int _p1)
+            : Test("Order::SameStart::" + str(_p0) + "::" + str(_p1), 2, 0, 2), p0(_p0), p1(_p1) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            return ((x[1] == 0) && (p0 <= 0)) || ((x[1] == 1) && (p1 <= 0));
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            order(home, x[0], p0, x[0], p1, channel(home, x[1]));
+        }
+    };
     /// Help class to create and register tests
     class Create {
     public:
@@ -73,6 +95,9 @@ namespace Test::Int::Order {
             for (int i = 1; i <= 4; i++)
                 for (int j = 1; j <= 4; j++)
                     (void)new Int(i, j);
+            for (int i = 0; i <= 1; i++)
+                for (int j = 0; j <= 1; j++)
+                    (void)new SameStart(i, j);
         }
     };
 
