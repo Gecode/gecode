@@ -354,6 +354,34 @@ namespace Test::Set::Element {
     };
     ElementDisjoint _elementdisjoint("Element::Disjoint");
 
+    /// %Test for %ElementDisjoint constraint over constant sets that overlap in part
+    class ElementDisjointConst : public SetTest {
+    private:
+        const IntSetArgs xs{IntSet::empty, IntSet(0, 1), IntSet(1, 2)};
+
+    public:
+        /// Create and register test
+        ElementDisjointConst(const char* t) : SetTest(t, 2, ds_02, false) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            Gecode::IntArgs selected_values;
+            for (CountableSetValues selector(x.lub, x[0]); selector(); ++selector)
+                for (IntSetValues v(xs[selector.val()]); v(); ++v)
+                    selected_values << v.val();
+            Gecode::IntSet u(selected_values);
+            IntSetRanges ur(u);
+            CountableSetRanges sr(x.lub, x[1]);
+            return (u.size() == static_cast<unsigned int>(selected_values.size())) && Iter::Ranges::equal(ur, sr);
+        }
+        /// Post constraint on \a x
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            Gecode::element(home, SOT_DISJOINT_UNION, xs, x[0], x[1]);
+        }
+    };
+    ElementDisjointConst _elementdisjoint_const("Element::DisjointConst");
+
     /// %Test for %ElementSet constraint
     class ElementSet : public SetTest {
     public:

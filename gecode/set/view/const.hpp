@@ -135,7 +135,7 @@ namespace Gecode::Set {
         for (int j = size; j--;) {
             if (ranges[2 * j + 1] < i)
                 return false;
-            if (ranges[2 * j] >= i)
+            if (ranges[2 * j] <= i)
                 return true;
         }
         return false;
@@ -217,14 +217,14 @@ namespace Gecode::Set {
     ConstSetView::exclude(Space&, int i, int j) {
         Iter::Ranges::Singleton single(i, j);
         ArrayRanges ar(ranges, size);
-        return (single() && Iter::Ranges::subset(single, ar)) ? ME_SET_FAILED : ME_SET_NONE;
+        return Iter::Ranges::disjoint(single, ar) ? ME_SET_NONE : ME_SET_FAILED;
     }
 
     template <class I>
     ModEvent
     ConstSetView::exclude_i(Space&, I& i) {
         ArrayRanges ar(ranges, size);
-        return (i() && Iter::Ranges::subset(i, ar)) ? ME_SET_FAILED : ME_SET_NONE;
+        return Iter::Ranges::disjoint(i, ar) ? ME_SET_NONE : ME_SET_FAILED;
     }
 
     template <class I>

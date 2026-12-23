@@ -106,6 +106,17 @@ Module: set
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix the element test of constant set views, which could report a contained
+value as missing. A reified dom() with SRT_SUB then missed that its control
+variable is false and accepted wrong solutions.
+Excluding values that overlap a constant set in part now also fails. Before,
+element() with SOT_DISJOINT_UNION over IntSetArgs accepted overlapping sets.
+
+[ENTRY]
+Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Fix channel() between Boolean variables and a set variable, which could
 ignore elements known when posting and accept wrong solutions.
 
