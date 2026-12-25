@@ -1,0 +1,1195 @@
+/*
+ *  Main author:
+ *     Mikael Zayenz Lagerkvist <lagerkvist@gecode.dev>
+ *
+ *  Copyright:
+ *     Mikael Zayenz Lagerkvist, 2026
+ *
+ *  This file is part of Gecode, the generic constraint
+ *  development environment.
+ *
+ *  Permission is hereby granted, free of charge, to any person obtaining
+ *  a copy of this software and associated documentation files (the
+ *  "Software"), to deal in the Software without restriction, including
+ *  without limitation the rights to use, copy, modify, merge, publish,
+ *  distribute, sublicense, and/or sell copies of the Software, and to
+ *  permit persons to whom the Software is furnished to do so, subject to
+ *  the following conditions:
+ *
+ *  The above copyright notice and this permission notice shall be
+ *  included in all copies or substantial portions of the Software.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ *  EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ *  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ *  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+/*
+ * Legalization tests: each legalizer rewrites its records into ones the
+ * lowering accepts, and the compiled model keeps the solutions.
+ */
+
+#include <algorithm>
+#include <gecode/model.hh>
+#include <gecode/minimodel.hh>
+
+#include "test/test.hh"
+#include "test/model/support.hh"
+
+#include <climits>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Test::Model { namespace {
+
+    using namespace Gecode;
+    using ModelSupport::check;
+    using ModelSupport::Compiled;
+    using ModelSupport::Inspector;
+    using ModelSupport::rejects;
+    using ModelSupport::solution_count;
+
+    /*
+     * Literal controls, which the semantic registrations do not post, and
+     * constraints that a false implication discards.
+     */
+    class ReifiedRelations : public Test::Base {
+    public:
+        ReifiedRelations() : Test::Base("Model::Compile::Legalize::ReifiedRelations") {}
+        bool
+        run() override {
+            struct LiteralCase {
+                ReifyMode mode;
+                bool value;
+                unsigned int expected;
+            };
+            for (const LiteralCase test :
+                 {LiteralCase{RM_EQV, true, 1}, LiteralCase{RM_EQV, false, 2}, LiteralCase{RM_IMP, true, 1},
+                  LiteralCase{RM_IMP, false, 3}, LiteralCase{RM_RIMP, true, 3}, LiteralCase{RM_RIMP, false, 2}}) {
+                Gecode::Model model;
+                IntRef x = model.int_var(0, 2);
+                const Gecode::Model::Reify r =
+                    test.mode == RM_EQV ? eqv(test.value) : (test.mode == RM_IMP ? imp(test.value) : rimp(test.value));
+                rel(model, x == 1, r);
+                branch(model, {x}, INT_VAR_NONE(), INT_VAL_MIN());
+                if (solution_count(model.compile(ModelCompileLevel::Full)) != test.expected)
+                    return false;
+            }
+
+            Gecode::Model discarded;
+            IntRef discarded_x = discarded.int_var(0, 1);
+            linear(discarded, IntArgs({1, -1, 0, 2}), {discarded_x, discarded_x, discarded_x, discarded_x}, IRT_EQ, 0,
+                   imp(false));
+            CompiledModel compact = discarded.compile(ModelCompileLevel::Direct);
+            if (compact.operation_count() != 0 || compact.report().lowered_int_vars != 1)
+                return false;
+
+            // Repeated and zero-coefficient terms keep the reified solutions.
+            Gecode::Model normalized;
+            auto nx = normalized.int_vars(2, 0, 2);
+            auto nb = normalized.bool_vars(2);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_EQ, 2, eqv(nb[0]), IPL_DOM);
+            linear(normalized, IntArgs({0, 2, 2, -1}), {nx[0], nx[1], nx[0], nx[0]}, IRT_EQ, 2, eqv(nb[0]), IPL_DOM);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_EQ, 2, imp(nb[0]), IPL_DOM);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_EQ, 2, eqv(nb[1]), IPL_DOM);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_LQ, 2, eqv(nb[0]), IPL_DOM);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_EQ, 2, eqv(nb[0]), IPL_BND);
+            linear(normalized, IntArgs({1, 2}), {nx[0], nx[1]}, IRT_EQ, 2, eqv(true), IPL_DOM);
+            branch(normalized, nx, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(normalized, nb, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            return solution_count(normalized.compile(ModelCompileLevel::Full)) ==
+                   solution_count(normalized.compile(ModelCompileLevel::Direct));
+        }
+    } reified_relations;
+
+    /// Boolean relations with literal controls
+    class BoolRelations : public Test::Base {
+    public:
+        BoolRelations() : Test::Base("Model::Compile::Legalize::BoolRelations") {}
+        bool
+        run() override {
+            struct LiteralCase {
+                ReifyMode mode;
+                bool value;
+                unsigned int count;
+            };
+            for (const LiteralCase& test :
+                 {LiteralCase{RM_EQV, true, 1}, LiteralCase{RM_EQV, false, 1}, LiteralCase{RM_IMP, true, 1},
+                  LiteralCase{RM_IMP, false, 2}, LiteralCase{RM_RIMP, true, 2}, LiteralCase{RM_RIMP, false, 1}}) {
+                Gecode::Model model;
+                BoolRef value = model.bool_var();
+                const Gecode::Model::Reify reification =
+                    test.mode == RM_EQV ? eqv(test.value) : (test.mode == RM_IMP ? imp(test.value) : rimp(test.value));
+                rel(model, value, IRT_EQ, 1, reification);
+                branch(model, {value}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+                for (unsigned int level = 0; level < 4; level++)
+                    if (solution_count(model.compile(static_cast<ModelCompileLevel>(level))) != test.count)
+                        return false;
+            }
+            return true;
+        }
+    } bool_relations;
+
+    /// Empty and singleton clauses
+    class BoolConnectives : public Test::Base {
+    public:
+        BoolConnectives() : Test::Base("Model::Compile::Legalize::BoolConnectives") {}
+        bool
+        run() override {
+            Gecode::Model empty_true;
+            clause(empty_true, BOT_OR, {}, {}, 1);
+            if (solution_count(empty_true.compile(ModelCompileLevel::Direct)) != 0)
+                return false;
+            Gecode::Model empty_false;
+            clause(empty_false, BOT_OR, {}, {}, 0);
+            if (solution_count(empty_false.compile(ModelCompileLevel::Direct)) != 1)
+                return false;
+            Gecode::Model singleton;
+            BoolRef value = singleton.bool_var();
+            clause(singleton, BOT_OR, {value}, {}, 1);
+            branch(singleton, {value}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            return solution_count(singleton.compile(ModelCompileLevel::Direct)) == 1;
+        }
+    } bool_connectives;
+
+    /// Channels over repeated variables and at the integer limits
+    class ArrayChannelConstraints : public Test::Base {
+    public:
+        ArrayChannelConstraints() : Test::Base("Model::Compile::Legalize::ArrayChannel") {}
+        bool
+        run() override {
+            Gecode::Model aliases;
+            IntRef repeated = aliases.int_var(0, 1);
+            auto ay = aliases.int_vars(2, 0, 1);
+            channel(aliases, {repeated, repeated}, {ay[0], ay[1]});
+            branch(aliases, {repeated, ay[0], ay[1]}, INT_VAR_NONE(), INT_VAL_MIN());
+            if (solution_count(aliases.compile(ModelCompileLevel::Direct)) != 0)
+                return false;
+            Gecode::Model bool_alias;
+            BoolRef bit = bool_alias.bool_var();
+            IntRef selected = bool_alias.int_var(0, 1);
+            channel(bool_alias, {bit, bit}, selected);
+            branch(bool_alias, {selected}, INT_VAR_NONE(), INT_VAL_MIN());
+            if (solution_count(bool_alias.compile(ModelCompileLevel::Basic)) != 0)
+                return false;
+            Gecode::Model bounded;
+            IntRef high = bounded.int_var(Int::Limits::max, Int::Limits::max), zero = bounded.int_var(0, 0);
+            channel(bounded, {high}, Int::Limits::max, {zero}, 0);
+            if (bounded.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED)
+                return false;
+            return rejects<Int::OutOfLimits>(bounded,
+                                             [&] { channel(bounded, {high}, Int::Limits::max + 1, {zero}, 0); }) &&
+                   rejects<Int::OutOfLimits>(bounded,
+                                             [&] { channel(bounded, {high}, 0, {zero}, Int::Limits::min - 1); });
+        }
+    } array_channel_constraints;
+
+    class CompactCumulativeLegalization : public Test::Base {
+    public:
+        CompactCumulativeLegalization() : Test::Base("Model::Compile::Legalize::CompactCumulative") {}
+        bool
+        run() override {
+            // A modest payload with repeated identities still exceeds the native
+            // Boolean-array limit after quadratic expansion. Reject before allocation.
+            Gecode::Model too_many;
+            const auto start = too_many.int_var(0, 1), duration = too_many.int_var(1, 1);
+            const auto demand = too_many.int_var(1, 2), capacity = too_many.int_var(1, 4);
+            cumulative(too_many, capacity, std::vector<IntRef>(26756, start), std::vector<IntRef>(26756, duration),
+                       std::vector<IntRef>(26756, demand));
+            try {
+                (void)too_many.compile(ModelCompileLevel::Direct);
+                return false;
+            } catch (const ModelLimitExceeded&) {
+                // Expected
+            }
+            Gecode::Model invalid;
+            const auto edge = invalid.int_var(Int::Limits::max, Int::Limits::max);
+            const auto positive = invalid.int_var(1, 1), usage = invalid.int_var(1, 2);
+            const auto cap = invalid.int_var(1, 4);
+            return rejects<Int::OutOfLimits>(
+                invalid, [&] { cumulative(invalid, cap, {edge, edge}, {positive, positive}, {usage, usage}); });
+        }
+    } compact_cumulative_legalization;
+
+    class RegularToDfaPass : public Test::Base {
+    public:
+        RegularToDfaPass() : Test::Base("Model::Compile::Legalize::RegularToDfa") {}
+        bool
+        run() override {
+            Gecode::Model malformed;
+            auto mx = malformed.int_vars(1, 1, 2);
+            auto mc = malformed.int_var(-10, 10);
+            return rejects<ModelInvalidArgument>(malformed, [&] {
+                cost_regular(malformed, std::vector<IntRef>(mx.begin(), mx.end()), 1, 2, IntArgs({1, 2}), 1,
+                             IntSet({1}), IntArgs({0, 1}), mc);
+            });
+        }
+    } regular_to_dfa_pass;
+
+    /// Whether \a a and \a b hold the same costs.
+    bool
+    same_costs(std::span<const int> a, std::span<const int> b) {
+        return std::ranges::equal(a, b);
+    }
+
+    /*
+     * A compile through a const reference shares the automata of the model
+     * with the compile store, so regular-to-dfa must copy them before it
+     * edits them. Whether the stores share them is a memory property; the
+     * source automata show that the compiles leave them unchanged.
+     */
+    class RegularToDfaSharedAutomata : public Test::Base {
+        /// The regular and cost-regular source data of \a model.
+        static std::vector<int>
+        regular_sources(const Gecode::Model& model) {
+            std::vector<int> data;
+            const auto& automata = Inspector::model_store(model).automata;
+            if (!automata)
+                return data;
+            data.push_back(static_cast<int>(automata->regular_records.size()));
+            data.push_back(static_cast<int>(automata->cost_regular_records.size()));
+            data.insert(data.end(), automata->regular_transitions.begin(), automata->regular_transitions.end());
+            data.insert(data.end(), automata->regular_costs.begin(), automata->regular_costs.end());
+            data.insert(data.end(), automata->regular_finals.begin(), automata->regular_finals.end());
+            return data;
+        }
+
+    public:
+        RegularToDfaSharedAutomata() : Test::Base("Model::Compile::Legalize::RegularToDfaSharedAutomata") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            auto x = model.int_vars(3, 1, 2);
+            auto c1 = model.int_var(0, 20), c2 = model.int_var(0, 20);
+            cost_regular(model, {x[0], x[1]}, 2, 2, IntArgs({1, 2, 2, 1}), 1, IntSet({2}), IntArgs({1, 3, 2, 4}), c1);
+            cost_regular(model, {x[1], x[2]}, 2, 2, IntArgs({2, 1, 1, 2}), 1, IntSet({1, 2}), IntArgs({0, 1, 1, 0}),
+                         c2);
+            branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+            const std::vector<int> before = regular_sources(model);
+            CompiledModel first = model.compile(ModelCompileLevel::Direct);
+            CompiledModel second = model.compile(ModelCompileLevel::Direct);
+            Gecode::Model copy(model);
+            CompiledModel moved = std::move(copy).compile(ModelCompileLevel::Direct);
+            if (!check(regular_sources(model) == before, "source automata unchanged"))
+                return false;
+            for (const CompiledModel* artifact : {&first, &second, &moved})
+                if (!check(
+                        Compiled::Automaton::records(*artifact).empty() &&
+                            Compiled::Automaton::cost_records(*artifact).size() == 2 &&
+                            same_costs(Compiled::Automaton::costs(*artifact, 1), Compiled::Automaton::costs(first, 1)),
+                        "compiled automata"))
+                    return false;
+            return check(solution_count(first) == solution_count(moved), "solution count");
+        }
+    } regular_to_dfa_shared_automata;
+
+    /// Count with literal controls, which the semantic registrations do not post
+    class CountGlobalConstraints : public Test::Base {
+        class Native : public Space {
+        public:
+            Native(int result_value, int control_value, ReifyMode mode) {
+                IntVar x(*this, 0, 0), value(*this, 0, 0);
+                IntVar actual(*this, 0, 1), result(*this, result_value, result_value);
+                BoolVar predicate(*this, 0, 1), control(*this, control_value, control_value);
+                count(*this, IntVarArgs({x}), value, IRT_EQ, actual);
+                rel(*this, actual, IRT_EQ, result, Reify(predicate, RM_EQV));
+                if (mode == RM_EQV)
+                    rel(*this, predicate, BOT_EQV, control, 1);
+                else if (mode == RM_IMP)
+                    rel(*this, control, BOT_IMP, predicate, 1);
+                else
+                    rel(*this, predicate, BOT_IMP, control, 1);
+            }
+            /// Constructor for cloning \a source
+            // NOLINTNEXTLINE(modernize-use-equals-default)
+            Native(Native& source) : Space(source) {}
+            Space*
+            copy() override {
+                return new Native(*this);
+            }
+        };
+
+        static bool
+        reification_truth_table() {
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full})
+                for (auto mode : {RM_EQV, RM_IMP, RM_RIMP})
+                    for (int result = 0; result <= 1; result++)
+                        for (bool control : {false, true}) {
+                            Native native(result, control ? 1 : 0, mode);
+                            Gecode::Model model;
+                            IntRef x = model.int_var(0, 0), value = model.int_var(0, 0);
+                            IntRef n = model.int_var(result, result);
+                            count(model, {x}, value, IRT_EQ, n,
+                                  mode == RM_EQV   ? eqv(control)
+                                  : mode == RM_IMP ? imp(control)
+                                                   : rimp(control),
+                                  IPL_DOM);
+                            if ((model.compile(level).root()->status() != SS_FAILED) != (native.status() != SS_FAILED))
+                                return false;
+                        }
+            // A control that is not the first Boolean keeps its index.
+            Gecode::Model shifted;
+            IntRef x = shifted.int_var(0, 0), value = shifted.int_var(0, 0);
+            IntRef result = shifted.int_var(1, 1);
+            (void)shifted.bool_var(0, 0);
+            BoolRef control = shifted.bool_var(1, 1);
+            count(shifted, {x}, value, IRT_EQ, result, eqv(control));
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full})
+                if (shifted.compile(level).root()->status() == SS_FAILED)
+                    return false;
+            return true;
+        }
+
+    public:
+        CountGlobalConstraints() : Test::Base("Model::Compile::Legalize::CountGlobal") {}
+        bool
+        run() override {
+            if (!reification_truth_table())
+                return false;
+            // A closed empty cover admits no value.
+            Gecode::Model empty_closed;
+            IntRef uncovered = empty_closed.int_var(0, 1);
+            count(empty_closed, {uncovered}, std::vector<IntRef>{}, IntArgs(), IPL_DOM);
+            if (empty_closed.compile(ModelCompileLevel::Direct).root()->status() != SS_FAILED)
+                return false;
+            Gecode::Model limits;
+            IntRef lv = limits.int_var(0, 1), lc = limits.int_var(0, 1);
+            return rejects<Int::OutOfLimits>(limits, [&] { count(limits, {lv}, INT_MAX, IRT_EQ, 0); }) &&
+                   rejects<Int::OutOfLimits>(limits, [&] { count(limits, {lv}, 0, IRT_EQ, INT_MAX); }) &&
+                   rejects<Int::OutOfLimits>(limits, [&] { count(limits, {lv}, IntSet(0, 0), IRT_EQ, INT_MAX); }) &&
+                   rejects<Int::OutOfLimits>(limits,
+                                             [&] { count(limits, {lv}, IntSet(INT_MAX, INT_MAX), IRT_EQ, 0); }) &&
+                   rejects<Int::OutOfLimits>(limits, [&] { count(limits, {lv}, {lc}, IntArgs({INT_MAX})); });
+        }
+    } count_global_constraints;
+
+    /*
+     * Size guards: legalizers that size their output from a record reject a
+     * size that does not fit before they allocate. The width helpers are
+     * internal, so these tests reach them through the test support header.
+     */
+    class CountGlobalWidth : public Test::Base {
+    public:
+        CountGlobalWidth() : Test::Base("Model::Compile::Legalize::SizeGuards::CountGlobalWidth") {}
+        bool
+        run() override {
+            if (!check(ModelDetail::count_global_width(static_cast<std::uint32_t>(INT_MAX)) == INT_MAX,
+                       "the largest native width is accepted"))
+                return false;
+            try {
+                (void)ModelDetail::count_global_width(static_cast<std::uint32_t>(INT_MAX) + 1U);
+                return check(false, "a width beyond the native limit is rejected");
+            } catch (const ModelLimitExceeded&) {
+                return true;
+            }
+        }
+    } count_global_width;
+
+    /// Global constraints at the integer limits and with repeated variables
+    class RoutedGlobalConstraints : public Test::Base {
+        static constexpr ModelCompileLevel levels[] = {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
+                                                       ModelCompileLevel::Advanced, ModelCompileLevel::Full};
+        /// Count matches whose offsets the native propagator cannot hold
+        static bool
+        count_matches_legalized() {
+            for (auto level : levels) {
+                Gecode::Model model;
+                const IntRef x = model.int_var(-10, Int::Limits::max);
+                const IntRef n = model.int_var(0, 2);
+                count(model, {x, x}, IntArgs({Int::Limits::min, -9}), IRT_EQ, n);
+                rel(model, x <= -8);
+                branch(model, {x, n}, INT_VAR_NONE(), INT_VAL_MIN());
+                if (!check(solution_count(model.compile(level)) == 3, "legalized count matches solutions"))
+                    return false;
+            }
+            Gecode::Model impossible;
+            const IntRef z = impossible.int_var(0, Int::Limits::max);
+            const IntRef n = impossible.int_var(0, 2);
+            count(impossible, {z, z}, IntArgs({Int::Limits::min, Int::Limits::min}), IRT_EQ, n);
+            rel(impossible, z <= 1);
+            branch(impossible, {z, n}, INT_VAR_NONE(), INT_VAL_MIN());
+            return check(solution_count(impossible.compile(ModelCompileLevel::Direct)) == 2,
+                         "impossible matches count zero");
+        }
+        static bool
+        optional_distinct() {
+            for (auto level : levels) {
+                // Different variables fixed to one value collide when both are
+                // certainly present, before the spare-value check could throw.
+                Gecode::Model fixed;
+                const IntRef x = fixed.int_var(0, 0), y = fixed.int_var(0, 0);
+                const IntRef z = fixed.int_var(Int::Limits::min, Int::Limits::max);
+                const BoolRef yes = fixed.bool_var(1, 1), b = fixed.bool_var(0, 1);
+                distinct(fixed, {{x, yes}, {y, yes}, {z, b}});
+                try {
+                    if (!check(fixed.compile(level).root()->status() == SS_FAILED,
+                               "equal present values fail directly"))
+                        return false;
+                } catch (const Int::OutOfLimits&) {
+                    return check(false, "equal present values fail before the limits check");
+                }
+            }
+            Gecode::Model mandatory;
+            const IntRef a = mandatory.int_var(0, 2);
+            const BoolRef yes = mandatory.bool_var(1, 1);
+            distinct(mandatory, {{a, yes}, {a, yes}});
+            return check(mandatory.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED,
+                         "a repeated mandatory variable fails");
+        }
+
+    public:
+        RoutedGlobalConstraints() : Test::Base("Model::Compile::Legalize::RoutedGlobals") {}
+        bool
+        run() override {
+            return count_matches_legalized() && optional_distinct();
+        }
+    } routed_global_constraints;
+
+    /// Sequence bounds outside the window, repeated variables and remapped optional entries
+    class SequencePrecedeConstraints : public Test::Base {
+        static bool
+        satisfiable(Gecode::Model& model) {
+            return model.compile(ModelCompileLevel::Direct).root()->status() != SS_FAILED;
+        }
+
+    public:
+        SequencePrecedeConstraints() : Test::Base("Model::Compile::Legalize::SequencePrecede") {}
+        bool
+        run() override {
+            Gecode::Model normalized_low;
+            auto nl = normalized_low.int_vars(2, 0, 1);
+            rel(normalized_low, nl[0] == 0);
+            rel(normalized_low, nl[1] == 0);
+            sequence(normalized_low, {nl[0], nl[1]}, IntSet(1, 1), 2, -1, 1);
+            if (!satisfiable(normalized_low))
+                return false;
+            Gecode::Model normalized_up;
+            auto nu = normalized_up.int_vars(2, 0, 1);
+            rel(normalized_up, nu[0] == 1);
+            rel(normalized_up, nu[1] == 1);
+            sequence(normalized_up, {nu[0], nu[1]}, IntSet(1, 1), 2, 1, 3);
+            if (!satisfiable(normalized_up))
+                return false;
+            Gecode::Model contradiction;
+            auto nc = contradiction.int_vars(2, 0, 1);
+            sequence(contradiction, {nc[0], nc[1]}, IntSet(1, 1), 2, 2, 1);
+            if (satisfiable(contradiction))
+                return false;
+            Gecode::Model optional_sliding;
+            IntRef omitted = optional_sliding.int_var(1, 1), kept = optional_sliding.int_var(0, 0);
+            BoolRef missing = optional_sliding.bool_var(0, 0), available = optional_sliding.bool_var(1, 1);
+            const std::vector<Gecode::Model::OptionalIntExpr> entries{{omitted, missing}, {kept, available}};
+            if (!rejects<ModelInvalidArgument>(optional_sliding,
+                                               [&] { sequence(optional_sliding, entries, IntSet(1, 1), 3, 0, 0); }))
+                return false;
+            for (ModelCompileLevel level : {ModelCompileLevel::Basic, ModelCompileLevel::Advanced}) {
+                Gecode::Model remapped_sequence;
+                auto rv = remapped_sequence.int_vars(5, 0, 1);
+                auto rp = remapped_sequence.bool_vars(5);
+                const int values[5] = {1, 1, 0, 0, 0}, presence[5] = {0, 1, 1, 1, 1};
+                std::vector<Gecode::Model::OptionalIntExpr> optional_values;
+                for (int i = 0; i < 5; i++) {
+                    rel(remapped_sequence, rv[i] == values[i]);
+                    rel(remapped_sequence, rp[i], IRT_EQ, presence[i]);
+                    optional_values.push_back({rv[i], rp[i]});
+                }
+                sequence(remapped_sequence, optional_values, IntSet(1, 1), 5, 1, 1);
+                CompiledModel sequence_artifact = remapped_sequence.compile(level);
+                if (sequence_artifact.root()->status() == SS_FAILED)
+                    return false;
+
+                Gecode::Model remapped_chain;
+                auto cv = remapped_chain.int_vars(5, 1, 4);
+                auto cp = remapped_chain.bool_vars(5);
+                const int chain_values[5] = {4, 1, 2, 3, 4}, chain_presence[5] = {0, 1, 1, 1, 1};
+                std::vector<Gecode::Model::OptionalIntExpr> chain_entries;
+                for (int i = 0; i < 5; i++) {
+                    rel(remapped_chain, cv[i] == chain_values[i]);
+                    rel(remapped_chain, cp[i], IRT_EQ, chain_presence[i]);
+                    chain_entries.push_back({cv[i], cp[i]});
+                }
+                precede(remapped_chain, chain_entries, IntArgs({1, 2, 3, 4}));
+                CompiledModel chain_artifact = remapped_chain.compile(level);
+                if (chain_artifact.root()->status() == SS_FAILED)
+                    return false;
+            }
+            Gecode::Model aliases;
+            IntRef repeated = aliases.int_var(1, 1);
+            sequence(aliases, {repeated, repeated}, IntSet(1, 1), 2, 2, 2);
+            return satisfiable(aliases);
+        }
+    } sequence_precede_constraints;
+
+    class TableMemberBoundaries : public Test::Base {
+    public:
+        TableMemberBoundaries() : Test::Base("Model::Compile::Legalize::TableMember::Boundaries") {}
+        bool
+        run() override {
+            // Empty and singleton shapes retain native semantics.
+            Gecode::Model empty_member;
+            IntRef y = empty_member.int_var(0, 0);
+            member(empty_member, {}, y);
+            if (solution_count(empty_member.compile(ModelCompileLevel::Direct)) != 0)
+                return false;
+            Gecode::Model reified_empty;
+            IntRef ry = reified_empty.int_var(0, 0);
+            BoolRef false_result = reified_empty.bool_var(0, 0);
+            member(reified_empty, {}, ry, eqv(false_result));
+            if (solution_count(reified_empty.compile(ModelCompileLevel::Direct)) != 1)
+                return false;
+            Gecode::Model singleton;
+            IntRef one = singleton.int_var(1, 1);
+            member(singleton, {one}, one);
+            if (solution_count(singleton.compile(ModelCompileLevel::Direct)) != 1)
+                return false;
+            Gecode::Model absent_member;
+            IntRef absent = absent_member.int_var(1, 1);
+            IntRef present = absent_member.int_var(2, 2);
+            IntRef sought = absent_member.int_var(1, 1);
+            BoolRef no = absent_member.bool_var(0, 0), yes = absent_member.bool_var(1, 1);
+            member(absent_member, std::vector<Gecode::Model::OptionalIntExpr>{{absent, no}, {present, yes}}, sought,
+                   yes);
+            if (solution_count(absent_member.compile(ModelCompileLevel::Direct)) != 0)
+                return false;
+            Gecode::Model absent_table;
+            IntRef free = absent_table.int_var(0, 1);
+            BoolRef missing = absent_table.bool_var(0, 0), enabled = absent_table.bool_var(1, 1);
+            TupleSet only_zero(1);
+            only_zero.add(IntArgs({0}));
+            only_zero.finalize();
+            extensional(absent_table, std::vector<Gecode::Model::OptionalIntExpr>{{free, missing}}, only_zero, enabled);
+            branch(absent_table, {free}, INT_VAR_NONE(), INT_VAL_MIN());
+            if (solution_count(absent_table.compile(ModelCompileLevel::Direct)) != 2)
+                return false;
+            // A zero-arity table holds exactly when it has the empty tuple.
+            TupleSet none(0), empty_tuple(0);
+            none.finalize();
+            empty_tuple.add(IntArgs()).finalize();
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full})
+                for (bool reverse : {false, true}) {
+                    Gecode::Model both;
+                    extensional(both, Gecode::Model::IntExprArgs(), reverse ? none : empty_tuple);
+                    extensional(both, Gecode::Model::IntExprArgs(), reverse ? empty_tuple : none);
+                    if (both.compile(level).root()->status() != SS_FAILED)
+                        return false;
+                }
+            Gecode::Model reified_none;
+            BoolRef holds = reified_none.bool_var();
+            extensional(reified_none, Gecode::Model::IntExprArgs(), none, eqv(holds));
+            const std::unique_ptr<ModelSpace> root = reified_none.compile(ModelCompileLevel::Direct).root();
+            return root->status() != SS_FAILED && root->var(holds).assigned() && root->var(holds).val() == 0;
+        }
+    } table_member_boundaries;
+
+    /// Domain constraints with literal controls and empty or full sets
+    class IntegerDomainMembership : public Test::Base {
+        static unsigned int
+        controlled(unsigned int form) {
+            Gecode::Model m;
+            IntRef x = m.int_var(0, 4);
+            BoolRef b = m.bool_var();
+            const IntSet sparse({0, 2, 4});
+            switch (form) {
+            case 0:
+                dom(m, x, sparse);
+                break;
+            case 1:
+                dom(m, x, sparse, eqv(b));
+                break;
+            case 2:
+                dom(m, x, sparse, imp(b));
+                break;
+            case 3:
+                dom(m, x, sparse, eqv(true));
+                break;
+            case 4:
+                dom(m, x, sparse, eqv(false));
+                break;
+            case 5:
+                dom(m, x, sparse, imp(true));
+                break;
+            case 6:
+                dom(m, x, sparse, imp(false));
+                break;
+            case 7:
+                dom(m, x, sparse, rimp(true));
+                break;
+            default:
+                dom(m, x, sparse, rimp(false));
+                break;
+            }
+            branch(m, {x}, INT_VAR_NONE(), INT_VAL_MIN());
+            if (form == 1 || form == 2)
+                branch(m, {b}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            return solution_count(m.compile(ModelCompileLevel::Direct));
+        }
+
+    public:
+        IntegerDomainMembership() : Test::Base("Model::Compile::Legalize::DomainMembership") {}
+        bool
+        run() override {
+            const unsigned int expected_solutions[] = {3, 5, 8, 3, 2, 3, 5, 5, 2};
+            for (unsigned int i = 0; i < 9; i++)
+                if (controlled(i) != expected_solutions[i])
+                    return false;
+            Gecode::Model empty_case;
+            IntRef ex = empty_case.int_var(-1, 1);
+            dom(empty_case, ex, IntSet());
+            if (solution_count(empty_case.compile(ModelCompileLevel::Direct)) != 0)
+                return false;
+            Gecode::Model wide_case;
+            IntRef wx = wide_case.int_var(-1, 1);
+            dom(wide_case, wx, IntSet(Int::Limits::min, Int::Limits::max));
+            branch(wide_case, {wx}, INT_VAR_NONE(), INT_VAL_MIN());
+            if (solution_count(wide_case.compile(ModelCompileLevel::Direct)) != 3)
+                return false;
+
+            // An optional member may seek the value of its own entry.
+            Gecode::Model own;
+            IntRef x = own.int_var(0, 1);
+            BoolRef present = own.bool_var(1, 1);
+            member(own, std::vector<Gecode::Model::OptionalIntExpr>{{x, present}}, x, present);
+            branch(own, {x}, INT_VAR_NONE(), INT_VAL_MIN());
+            return solution_count(own.compile(ModelCompileLevel::Basic)) == 2;
+        }
+    } integer_domain_membership;
+
+    /**
+     * Legalizers keep the variables they create out of the retained set. Each
+     * shape declares only Refs and posts one constraint that a legalizer
+     * rewrites with new variables. Aliasing can merge user variables, so the
+     * expectation is stated on the root: every retained slot holds the
+     * variable of a user Ref.
+     */
+    class LegalizerAuxiliaryRetention : public Test::Base {
+        /// A model whose variables are all Refs, needing one legalizer
+        struct RefOnlyShape {
+            const char* legalizer;
+            Gecode::Model model;
+            std::vector<IntRef> ints;
+            std::vector<BoolRef> bools;
+            explicit RefOnlyShape(const char* legalizer0) : legalizer(legalizer0) {}
+            IntRef
+            int_var(int min, int max) {
+                ints.push_back(model.int_var(min, max));
+                return ints.back();
+            }
+            BoolRef
+            bool_var() {
+                bools.push_back(model.bool_var());
+                return bools.back();
+            }
+        };
+
+        static RefOnlyShape
+        sort_by_shape() {
+            RefOnlyShape shape("sort-by");
+            const IntRef x0 = shape.int_var(0, 2), x1 = shape.int_var(0, 2);
+            const IntRef k0 = shape.int_var(0, 1), k1 = shape.int_var(0, 1);
+            const IntRef y0 = shape.int_var(0, 2), y1 = shape.int_var(0, 2);
+            sort_by(shape.model, {x0, x1}, {k0, k1}, {y0, y1});
+            return shape;
+        }
+        static RefOnlyShape
+        array_update_shape() {
+            RefOnlyShape shape("array-update");
+            const IntRef input = shape.int_var(0, 2), position = shape.int_var(0, 1);
+            const IntRef value = shape.int_var(0, 2), result = shape.int_var(0, 2);
+            write(shape.model, {input}, position, value, {result});
+            return shape;
+        }
+        static RefOnlyShape
+        span_shape() {
+            RefOnlyShape shape("alternative-span");
+            const IntRef start = shape.int_var(0, 2), duration = shape.int_var(1, 2);
+            const IntRef child = shape.int_var(0, 2), child_duration = shape.int_var(1, 2);
+            const BoolRef present = shape.bool_var(), child_present = shape.bool_var();
+            span(shape.model, {start, present}, duration, {{child, child_present}}, {child_duration});
+            return shape;
+        }
+        static RefOnlyShape
+        count_global_shape() {
+            RefOnlyShape shape("count-global");
+            const IntRef x0 = shape.int_var(0, 2), x1 = shape.int_var(0, 2);
+            const IntRef value = shape.int_var(0, 2), n = shape.int_var(0, 2);
+            const BoolRef control = shape.bool_var();
+            count(shape.model, {x0, x1}, value, IRT_EQ, n, eqv(control));
+            return shape;
+        }
+        static RefOnlyShape
+        count_matches_shape() {
+            RefOnlyShape shape("count-matches");
+            const IntRef x = shape.int_var(-10, Int::Limits::max);
+            const IntRef n = shape.int_var(0, 2);
+            count(shape.model, {x, x}, IntArgs({Int::Limits::min, -9}), IRT_EQ, n);
+            return shape;
+        }
+        static RefOnlyShape
+        optional_cumulatives_shape() {
+            RefOnlyShape shape("optional-cumulatives");
+            const IntRef start = shape.int_var(0, 2), duration = shape.int_var(1, 2);
+            const IntRef demand = shape.int_var(1, 1), machine = shape.int_var(0, 0);
+            const BoolRef present = shape.bool_var();
+            cumulatives(shape.model, {machine}, {start}, {duration}, {demand}, IntArgs({1}), true, {present});
+            return shape;
+        }
+        static RefOnlyShape
+        compact_cumulative_shape() {
+            RefOnlyShape shape("compact-cumulative");
+            const IntRef s0 = shape.int_var(0, 4), s1 = shape.int_var(0, 4);
+            const IntRef d0 = shape.int_var(1, 1), d1 = shape.int_var(1, 1);
+            const IntRef u0 = shape.int_var(1, 2), u1 = shape.int_var(1, 2);
+            const IntRef capacity = shape.int_var(1, 4);
+            cumulative(shape.model, capacity, {s0, s1}, {d0, d1}, {u0, u1});
+            return shape;
+        }
+        static RefOnlyShape
+        packing_shape() {
+            RefOnlyShape shape("packing");
+            const IntRef load = shape.int_var(0, 2), bin = shape.int_var(0, 1);
+            const BoolRef present = shape.bool_var();
+            bin_packing(shape.model, {load}, {bin}, IntArgs({1}), {present});
+            return shape;
+        }
+        static RefOnlyShape
+        graph_tree_shape() {
+            RefOnlyShape shape("graph-tree");
+            const BoolRef n0 = shape.bool_var(), n1 = shape.bool_var();
+            const BoolRef edge = shape.bool_var();
+            tree(shape.model, IntArgs({0}), IntArgs({1}), 0, {n0, n1}, {edge});
+            return shape;
+        }
+        static RefOnlyShape
+        graph_reachable_shape() {
+            RefOnlyShape shape("graph-reachable");
+            const BoolRef n0 = shape.bool_var(), n1 = shape.bool_var();
+            const BoolRef edge = shape.bool_var();
+            reachable(shape.model, IntArgs({0}), IntArgs({1}), 0, {n0, n1}, {edge});
+            return shape;
+        }
+
+        /// Whether every slot of \a slots in \a root holds the variable of a
+        /// Ref in \a refs. The slots come from the Inspector, since no public
+        /// view shows which variables the root keeps.
+        template <class VarArray, class Ref>
+        static bool
+        holds_only(const ModelSpace& root, const VarArray& slots, const std::vector<Ref>& refs) {
+            for (int i = 0; i < slots.size(); i++) {
+                const bool user = std::any_of(refs.begin(), refs.end(), [&](const Ref& ref) {
+                    return root.var(ref).varimp() == slots[i].varimp();
+                });
+                if (!user)
+                    return false;
+            }
+            return true;
+        }
+        /// Return the number of variables compiled into \a compiled
+        static std::size_t
+        compiled_variables(const CompiledModel& compiled) {
+            std::size_t n = compiled.int_var_count() + compiled.bool_var_count();
+            return n;
+        }
+        /// Return the number of variables that \a root keeps
+        static std::size_t
+        retained_variables(const ModelSpace& root) {
+            std::size_t n = static_cast<std::size_t>(Inspector::retained_ints(root).size()) +
+                            static_cast<std::size_t>(Inspector::retained_bools(root).size());
+            return n;
+        }
+        /// Whether the root of \a shape compiled at \a level retains only its
+        /// Refs, while its legalizer leaves more variables compiled than kept
+        bool
+        retains_only_refs(const RefOnlyShape& shape, ModelCompileLevel level) {
+            const CompiledModel compiled = shape.model.compile(level);
+            const std::unique_ptr<ModelSpace> root = compiled.root();
+            const std::string where = std::string(shape.legalizer) + " at O" + std::to_string(static_cast<int>(level));
+            bool user_slots = holds_only(*root, Inspector::retained_ints(*root), shape.ints) &&
+                              holds_only(*root, Inspector::retained_bools(*root), shape.bools);
+            return check(user_slots, (where + ": every retained slot holds a user Ref").c_str()) &&
+                   check(compiled_variables(compiled) > retained_variables(*root),
+                         (where + ": the legalizer creates variables").c_str());
+        }
+
+    public:
+        LegalizerAuxiliaryRetention() : Test::Base("Model::Compile::Legalize::AuxiliaryRetention") {}
+        bool
+        run() override {
+            using Shape = RefOnlyShape (*)();
+            const Shape shapes[] = {sort_by_shape,
+                                    array_update_shape,
+                                    span_shape,
+                                    count_global_shape,
+                                    count_matches_shape,
+                                    optional_cumulatives_shape,
+                                    compact_cumulative_shape,
+                                    packing_shape,
+                                    graph_tree_shape,
+                                    graph_reachable_shape};
+            bool retained_only = true;
+            for (Shape shape : shapes)
+                for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic})
+                    if (!retains_only_refs(shape(), level))
+                        retained_only = false;
+            return retained_only;
+        }
+    } legalizer_auxiliary_retention;
+
+    /// Extrema over absent entries and at the boundaries
+    class ExtremaSelection : public Test::Base {
+    public:
+        ExtremaSelection() : Test::Base("Model::Compile::Legalize::Extrema::Selection") {}
+        bool
+        run() override {
+            Gecode::Model absent_model;
+            IntRef absent_value = absent_model.int_var(0, 1);
+            BoolRef missing = absent_model.bool_var(0, 0);
+            IntRef absent_result = absent_model.int_var(0, 1);
+            min(absent_model, std::vector<Gecode::Model::OptionalIntExpr>{{absent_value, missing}}, absent_result);
+            if (absent_model.compile(ModelCompileLevel::Direct).root()->status() != SS_FAILED)
+                return false;
+
+            Gecode::Model boundaries;
+            IntRef boundary_result = boundaries.int_var(0, 1);
+            auto boundary_values = boundaries.int_vars(2, 0, 1);
+            IntRef boundary_index = boundaries.int_var(0, 1);
+            return rejects<Int::TooFewArguments>(boundaries,
+                                                 [&] { min(boundaries, std::vector<IntRef>{}, boundary_result); }) &&
+                   rejects<Int::OutOfLimits>(boundaries, [&] {
+                       argval(boundaries, std::vector<IntRef>(boundary_values.begin(), boundary_values.end()),
+                              Int::Limits::min, boundary_index, boundary_result);
+                   });
+        }
+    } extrema_selection;
+
+    /// Integer argmin and argmax whose selector becomes an array element.
+    class ExtremaSharedVariables : public Test::Base {
+        static constexpr int offset = 1;
+        using Tuples = std::vector<std::vector<int>>;
+
+        /// Post \a opcode over \a values with selector \a index.
+        static void
+        post(Gecode::Model& m, ModelExtremaOpcode opcode, const std::vector<IntRef>& values, IntRef index) {
+            if (opcode == ModelExtremaOpcode::ArgMinimum)
+                argmin(m, values, offset, index);
+            else
+                argmax(m, values, offset, index);
+        }
+
+        /// Return the tuples (a0,a1,a2,y) with y-offset the first extremum
+        /// position of a over 0..3 and y equal to a1.
+        static Tuples
+        expected(ModelExtremaOpcode opcode) {
+            Tuples tuples;
+            for (int a0 = 0; a0 < 4; a0++)
+                for (int a1 = 0; a1 < 4; a1++)
+                    for (int a2 = 0; a2 < 4; a2++) {
+                        const int a[3] = {a0, a1, a2};
+                        int best = 0;
+                        for (int i = 1; i < 3; i++)
+                            if (opcode == ModelExtremaOpcode::ArgMinimum ? a[i] < a[best] : a[i] > a[best])
+                                best = i;
+                        if (best + offset == a1)
+                            tuples.push_back({a0, a1, a2, a1});
+                    }
+            return tuples;
+        }
+
+        static Tuples
+        solutions(const CompiledModel& compiled, const std::vector<IntRef>& a, IntRef y) {
+            auto root = compiled.root();
+            DFS<ModelSpace> search(root.get());
+            Tuples tuples;
+            while (std::unique_ptr<ModelSpace> s{search.next()})
+                tuples.push_back({s->var(a[0]).val(), s->var(a[1]).val(), s->var(a[2]).val(), s->var(y).val()});
+            std::ranges::sort(tuples);
+            return tuples;
+        }
+
+        /// Check that \a m has the expected solutions at every level under
+        /// \a options with each level filled in.
+        static bool
+        solves_at_every_level(const Gecode::Model& m, ModelCompileOptions options, ModelExtremaOpcode opcode,
+                              const std::vector<IntRef>& a, IntRef y) {
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full}) {
+                options.level = level;
+                if (solutions(m.compile(options), a, y) != expected(opcode)) {
+                    olog << "shared extrema: wrong solutions at level " << static_cast<int>(level) << '\n';
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// Check that the selector equal to an array element solves alike.
+        static bool
+        equal_selector(ModelExtremaOpcode opcode) {
+            Gecode::Model m;
+            auto x = m.int_vars(3, 0, 3);
+            const std::vector<IntRef> a(x.begin(), x.end());
+            IntRef y = m.int_var(0, 3);
+            post(m, opcode, a, y);
+            rel(m, y == a[1]);
+            branch(m, {a[0], a[1], a[2], y}, INT_VAR_NONE(), INT_VAL_MIN());
+            return solves_at_every_level(m, ModelCompileOptions(), opcode, a, y);
+        }
+
+        /// Check that the selector inside the array is rejected at posting.
+        static bool
+        rejects_selector_in_array(ModelExtremaOpcode opcode) {
+            Gecode::Model m;
+            auto x = m.int_vars(2, 0, 3);
+            IntRef y = m.int_var(0, 3);
+            return rejects<Int::ArgumentSame>(m, [&] { post(m, opcode, {x[0], y, x[1]}, y); });
+        }
+
+        /// Check that the optional form still accepts its selector inside
+        /// the array.
+        static bool
+        accepts_optional_selector_in_array() {
+            Gecode::Model m;
+            IntRef x = m.int_var(0, 3), y = m.int_var(0, 3);
+            BoolRef yes = m.bool_var(1, 1);
+            const std::vector<Gecode::Model::OptionalIntExpr> values = {{x, yes}, {y, yes}};
+            argmin(m, values, offset, y);
+            argmax(m, values, offset, y);
+            return m.operation_count() == 2 && m.compile(ModelCompileLevel::Direct).root()->status() != SS_FAILED;
+        }
+
+    public:
+        ExtremaSharedVariables() : Test::Base("Model::Compile::Legalize::Extrema::SharedVariables") {}
+        bool
+        run() override {
+            try {
+                for (auto opcode : {ModelExtremaOpcode::ArgMinimum, ModelExtremaOpcode::ArgMaximum})
+                    if (!equal_selector(opcode) || !rejects_selector_in_array(opcode))
+                        return false;
+                return accepts_optional_selector_in_array();
+            } catch (const std::exception& error) {
+                olog << error.what() << '\n';
+                return false;
+            }
+        }
+    } extrema_shared_variables;
+
+    /// Distinct lowerings whose variables repeat after aliasing.
+    class DistinctSharedVariables : public Test::Base {
+        using Tuple = std::vector<int>;
+        using Tuples = std::vector<Tuple>;
+        using Predicate = std::function<bool(const Tuple&)>;
+        static constexpr int max_value = 2;
+
+        /// Return the tuples of \a n values in 0..max_value satisfying
+        /// \a holds, in lexicographic order.
+        static Tuples
+        expected(int n, const Predicate& holds) {
+            Tuples tuples;
+            Tuple t(n, 0);
+            while (true) {
+                if (holds(t))
+                    tuples.push_back(t);
+                int i = n - 1;
+                while (i >= 0 && t[i] == max_value)
+                    t[i--] = 0;
+                if (i < 0)
+                    return tuples;
+                t[i]++;
+            }
+        }
+
+        static Tuples
+        solutions(const CompiledModel& compiled, const std::vector<IntRef>& x) {
+            auto root = compiled.root();
+            DFS<ModelSpace> search(root.get());
+            Tuples tuples;
+            while (std::unique_ptr<ModelSpace> s{search.next()}) {
+                Tuple t;
+                for (IntRef v : x)
+                    t.push_back(s->var(v).val());
+                tuples.push_back(t);
+            }
+            std::ranges::sort(tuples);
+            return tuples;
+        }
+
+        /// Check that \a m has the solutions \a expected over \a x at every
+        /// level under \a options with each level filled in.
+        static bool
+        solves_at_every_level(const Gecode::Model& m, ModelCompileOptions options, const std::vector<IntRef>& x,
+                              const Tuples& expected, const char* shape) {
+            for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                               ModelCompileLevel::Full}) {
+                options.level = level;
+                if (solutions(m.compile(options), x) != expected) {
+                    olog << shape << ": wrong solutions at level " << static_cast<int>(level) << '\n';
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// Return \a n integer variables over 0..max_value.
+        static std::vector<IntRef>
+        variables(Gecode::Model& m, int n) {
+            auto x = m.int_vars(n, 0, max_value);
+            return std::vector<IntRef>(x.begin(), x.end());
+        }
+
+        /// Check all_different_except over 0 whose first two variables are
+        /// equal by Basic aliasing.
+        static bool
+        aliased_distinct_except() {
+            Gecode::Model m;
+            const auto x = variables(m, 3);
+            distinct(m, x, IntSet({0}));
+            rel(m, x[0] == x[1]);
+            branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+            const Tuples tuples = expected(3, [](const Tuple& t) {
+                if (t[0] != t[1])
+                    return false;
+                for (int i = 0; i < 3; i++)
+                    for (int j = i + 1; j < 3; j++)
+                        if (t[i] != 0 && t[i] == t[j])
+                            return false;
+                return true;
+            });
+            return solves_at_every_level(m, ModelCompileOptions(), x, tuples, "aliased all_different_except");
+        }
+
+        /// Check all_different_except over 0 that repeats a variable spanning
+        /// the whole integer range, so the repeat must take the exception.
+        static bool
+        full_range_distinct_except() {
+            Gecode::Model m;
+            const IntRef x = m.int_var(Int::Limits::min, Int::Limits::max);
+            distinct(m, std::vector<IntRef>{x, x}, IntSet({0}));
+            branch(m, std::vector<IntRef>{x}, INT_VAR_NONE(), INT_VAL_MIN());
+            return solves_at_every_level(m, ModelCompileOptions(), {x}, {{0}}, "full-range all_different_except");
+        }
+
+        /// Whether \a q is the stable sorting permutation of \a a.
+        static bool
+        sorts_stably(const Tuple& a, const Tuple& q) {
+            const int n = static_cast<int>(a.size());
+            Tuple used(n, 0);
+            for (int i = 0; i < n; i++) {
+                if (q[i] < 0 || q[i] >= n || used[q[i]]++)
+                    return false;
+                if (i > 0 && (a[q[i - 1]] > a[q[i]] || (a[q[i - 1]] == a[q[i]] && q[i - 1] > q[i])))
+                    return false;
+            }
+            return true;
+        }
+
+        /// Check integer arg_sort whose first two permutation entries are
+        /// equal by Basic aliasing.
+        static bool
+        aliased_arg_sort() {
+            Gecode::Model m;
+            const auto a = variables(m, 3), q = variables(m, 3);
+            arg_sort(m, a, q);
+            rel(m, q[0] == q[1]);
+            std::vector<IntRef> x(a);
+            x.insert(x.end(), q.begin(), q.end());
+            branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+            const Tuples tuples = expected(6, [](const Tuple& t) {
+                return t[3] == t[4] && sorts_stably(Tuple(t.begin(), t.begin() + 3), Tuple(t.begin() + 3, t.end()));
+            });
+            return solves_at_every_level(m, ModelCompileOptions(), x, tuples, "aliased arg_sort");
+        }
+
+    public:
+        DistinctSharedVariables() : Test::Base("Model::Compile::Legalize::DistinctSharedVariables") {}
+        bool
+        run() override {
+            try {
+                return full_range_distinct_except() && aliased_distinct_except() && aliased_arg_sort();
+            } catch (const std::exception& error) {
+                olog << error.what() << '\n';
+                return false;
+            }
+        }
+    } distinct_shared_variables;
+
+    class NoOverlapLowering : public Test::Base {
+        /// A rectangle packing record as lowering preparation receives it,
+        /// with the number of end equalities x + w - e = 0 beside it
+        struct RectangleRow {
+            std::size_t variables, values;
+            bool explicit_ends;
+        };
+        struct Rectangles {
+            std::vector<RectangleRow> rows;
+            std::size_t end_equalities = 0;
+        };
+        static Rectangles
+        rectangles(const Gecode::Model& model) {
+            Rectangles found;
+            const CompiledModel compiled = model.compile(ModelCompileLevel::Direct);
+            const auto& store = Inspector::store(compiled);
+            const auto& packing = store.scheduling->packing;
+            for (std::uint32_t i : ModelSupport::operation_records(store, ModelDetail::OperationKind::Packing)) {
+                const auto& r = packing.records[i];
+                if (r.kind != ModelPackingKind::RectangleStrict && r.kind != ModelPackingKind::RectangleNonstrict)
+                    continue;
+                // Rectangles keep two sizes as values, or sizes, and ends if
+                // explicit, as variables.
+                const bool fixed = (r.flags & ModelDetail::PackingFlag::fixed_sizes) != 0;
+                const bool ends = (r.flags & ModelDetail::PackingFlag::explicit_ends) != 0;
+                found.rows.push_back({std::size_t{r.first_count} * (fixed  ? 2U
+                                                                    : ends ? 6U
+                                                                           : 4U),
+                                      fixed ? 2 * std::size_t{r.first_count} : 0, ends});
+            }
+            for (const auto& linear : ModelSupport::int_linears(compiled)) {
+                if (linear.relation != IRT_EQ || linear.right != 0 || linear.terms.size() != 3)
+                    continue;
+                std::vector<int> coefficients;
+                for (const auto& term : linear.terms)
+                    coefficients.push_back(term.coefficient);
+                found.end_equalities += coefficients == std::vector<int>({1, 1, -1});
+            }
+            return found;
+        }
+        /// Return whether \a model keeps one rectangle record over its eight
+        /// variables, with no constants and no end equalities
+        static bool
+        plain_rectangles(const Gecode::Model& model) {
+            const Rectangles found = rectangles(model);
+            return found.rows.size() == 1 && found.rows[0].variables == 8U && found.rows[0].values == 0 &&
+                   !found.rows[0].explicit_ends && found.end_equalities == 0;
+        }
+
+    public:
+        NoOverlapLowering() : Test::Base("Model::Compile::Legalize::NoOverlap") {}
+        bool
+        run() override {
+            Gecode::Model fixed;
+            auto fx = fixed.int_vars(2, 0, 3), fy = fixed.int_vars(2, 0, 2);
+            auto fw = fixed.int_vars(2, 2, 2), fh = fixed.int_vars(2, 1, 1);
+            no_overlap(fixed, std::vector<IntRef>{fx[0], fx[1]}, std::vector<IntRef>{fw[0], fw[1]},
+                       std::vector<IntRef>{fy[0], fy[1]}, std::vector<IntRef>{fh[0], fh[1]});
+            Gecode::Model variable;
+            auto vx = variable.int_vars(2, 0, 3), vy = variable.int_vars(2, 0, 2), vw = variable.int_vars(2, 1, 2),
+                 vh = variable.int_vars(2, 1, 2);
+            no_overlap(variable, std::vector<IntRef>{vx[0], vx[1]}, std::vector<IntRef>{vw[0], vw[1]},
+                       std::vector<IntRef>{vy[0], vy[1]}, std::vector<IntRef>{vh[0], vh[1]});
+            return check(plain_rectangles(fixed), "fixed sizes keep one plain rectangle record") &&
+                   check(plain_rectangles(variable), "variable sizes keep one plain rectangle record");
+        }
+    } no_overlap_lowering;
+
+}} // namespace Test::Model
+
+// STATISTICS: test-model-compile
