@@ -6,8 +6,7 @@
  *     Guido Tack, 2004
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,136 +26,90 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
+#include <gecode/model/driver.hh>
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/set.hh>
+#include <vector>
 
 using namespace Gecode;
 
+namespace {
+    enum { MODEL_NONE, MODEL_MATCHING, MODEL_SEQ };
+}
+
 /**
+ * \file
  * \brief %Example: %Steiner triples
  *
  * See also problem 044 at http://www.csplib.org/.
  *
  * \ingroup Example
- *
  */
-class Steiner : public Script {
-public:
-    /// Model variants
-    enum {
-        MODEL_NONE,     ///< Use simple relation constraint
-        MODEL_MATCHING, ///< Use matching constraints
-        MODEL_SEQ       ///< Use sequence constraints
-    };
-    /// Order of the Steiner problem
-    int n;
-    /// Number of Steiner triples
-    int no_of_triples;
-
-    /// The steiner triples
-    SetVarArray triples;
-
-    /// Actual model
-    Steiner(const SizeOptions& opt)
-        : Script(opt), n(opt.size()), no_of_triples((n * (n - 1)) / 6),
-          triples(*this, no_of_triples, IntSet::empty, 1, n, 3U, 3U) {
-
-        for (int i = 0; i < no_of_triples; i++) {
-            for (int j = i + 1; j < no_of_triples; j++) {
-                SetVar x = triples[i];
-                SetVar y = triples[j];
-
-                SetVar atmost_one(*this, IntSet::empty, 1, n, 0U, 1U);
-                rel(*this, (x & y) == atmost_one);
-
-                IntVar x1(*this, 1, n);
-                IntVar x2(*this, 1, n);
-                IntVar x3(*this, 1, n);
-                IntVar y1(*this, 1, n);
-                IntVar y2(*this, 1, n);
-                IntVar y3(*this, 1, n);
-
-                if (opt.model() == MODEL_NONE) {
-                    /* Naive alternative:
-                     * just including the ints in the set
-                     */
-                    rel(*this, singleton(x1) <= x);
-                    rel(*this, singleton(x2) <= x);
-                    rel(*this, singleton(x3) <= x);
-                    rel(*this, singleton(y1) <= y);
-                    rel(*this, singleton(y2) <= y);
-                    rel(*this, singleton(y3) <= y);
-
-                } else if (opt.model() == MODEL_MATCHING) {
-                    /* Smart alternative:
-                     * Using matching constraints
-                     */
-
-                    channel_sorted(*this, {x1, x2, x3}, x);
-                    channel_sorted(*this, {y1, y2, y3}, y);
-                } else if (opt.model() == MODEL_SEQ) {
-                    SetVar sx1 = expr(*this, singleton(x1));
-                    SetVar sx2 = expr(*this, singleton(x2));
-                    SetVar sx3 = expr(*this, singleton(x3));
-                    SetVar sy1 = expr(*this, singleton(y1));
-                    SetVar sy2 = expr(*this, singleton(y2));
-                    SetVar sy3 = expr(*this, singleton(y3));
-                    sequence(*this, {sx1, sx2, sx3}, x);
-                    sequence(*this, {sy1, sy2, sy3}, y);
-                }
-
-                /* Breaking symmetries */
-                rel(*this, x1 < x2);
-                rel(*this, x2 < x3);
-                rel(*this, x1 < x3);
-
-                rel(*this, y1 < y2);
-                rel(*this, y2 < y3);
-                rel(*this, y1 < y3);
-
-                linear(*this, {(n + 1) * (n + 1), n + 1, 1, -(n + 1) * (n + 1), -(n + 1), -1}, {x1, x2, x3, y1, y2, y3},
-                       IRT_LT, 0);
+static Model
+steiner(const ModelSizeOptions& opt) {
+    const int n = opt.size(), count = (n * (n - 1)) / 6;
+    Model model;
+    auto triple_array = model.set_vars(count, IntSet::empty, IntSet(1, n), 3, 3);
+    std::vector<SetRef> triples;
+    triples.reserve(triple_array.size());
+    for (auto triple : triple_array)
+        triples.push_back(triple);
+    for (int i = 0; i < count; i++)
+        for (int j = i + 1; j < count; j++) {
+            SetRef x = triples[i];
+            SetRef y = triples[j];
+            auto atmost_one = model.set_aux(IntSet::empty, IntSet(1, n), 0, 1);
+            rel(model, (x & y) == atmost_one);
+            auto xi = model.int_auxs(3, 1, n);
+            auto yi = model.int_auxs(3, 1, n);
+            if (opt.model() == MODEL_NONE) {
+                for (IntAux value : xi)
+                    rel(model, singleton(value) <= x);
+                for (IntAux value : yi)
+                    rel(model, singleton(value) <= y);
+            } else if (opt.model() == MODEL_MATCHING) {
+                channel_sorted(model, xi, x);
+                channel_sorted(model, yi, y);
+            } else {
+                Model::SetExprArgs xs, ys;
+                for (IntAux value : xi)
+                    xs << expr(model, singleton(value));
+                for (IntAux value : yi)
+                    ys << expr(model, singleton(value));
+                sequence(model, xs, x);
+                sequence(model, ys, y);
             }
+            rel(model, xi[0] < xi[1]);
+            rel(model, xi[1] < xi[2]);
+            rel(model, xi[0] < xi[2]);
+            rel(model, yi[0] < yi[1]);
+            rel(model, yi[1] < yi[2]);
+            rel(model, yi[0] < yi[2]);
+            linear(model, IntArgs({(n + 1) * (n + 1), n + 1, 1, -(n + 1) * (n + 1), -(n + 1), -1}),
+                   {xi[0], xi[1], xi[2], yi[0], yi[1], yi[2]}, IRT_LT, 0);
         }
+    branch(model, triples, SET_VAR_NONE(), SET_VAL_MIN_INC());
+    for (std::size_t i = 0; i < triples.size(); i++) {
+        output_text(model, "\t[" + std::to_string(i) + "] = ");
+        output(model, triples[i]);
+        output_text(model, "\n");
+    }
+    return model;
+}
 
-        branch(*this, triples, SET_VAR_NONE(), SET_VAL_MIN_INC());
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int i = 0; i < no_of_triples; i++) {
-            os << "\t[" << i << "] = " << triples[i] << '\n';
-        }
-    }
-    /// Constructor for copying \a s
-    Steiner(Steiner& s) : Script(s), n(s.n), no_of_triples(s.no_of_triples) {
-        triples.update(*this, s.triples);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Steiner(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates Steiner
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Steiner");
-    opt.model(Steiner::MODEL_NONE);
-    opt.model(Steiner::MODEL_NONE, "rel", "Use simple relation constraints");
-    opt.model(Steiner::MODEL_MATCHING, "matching", "Use matching constraints");
-    opt.model(Steiner::MODEL_SEQ, "sequence", "Use sequence constraints");
+    ModelSizeOptions opt("Steiner");
+    opt.model(MODEL_NONE);
+    opt.model(MODEL_NONE, "rel", "Use simple relation constraints");
+    opt.model(MODEL_MATCHING, "matching", "Use matching constraints");
+    opt.model(MODEL_SEQ, "sequence", "Use sequence constraints");
     opt.size(9);
     opt.iterations(20);
     opt.parse(argc, argv);
-    Script::run<Steiner, DFS, SizeOptions>(opt);
+
+    Model model = steiner(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
