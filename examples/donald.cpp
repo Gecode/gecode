@@ -6,8 +6,7 @@
  *     Christian Schulte, 2001
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,99 +26,72 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
+enum { MODEL_SINGLE, MODEL_CARRY };
+
 /**
+ * \file
  * \brief %Example: DONALD+GERALD=ROBERT puzzle
  *
  * Well-known cryptoarithmetic puzzle of unknown origin.
  *
  * \ingroup Example
- *
  */
-class Donald : public Script {
-private:
-    /// Number of letters
-    static const int nl = 10;
-    /// Array of letters
-    IntVarArray le;
+static Model
+donald_model(const ModelOptions& opt) {
+    Model model;
+    auto letters = model.int_vars(10, 0, 9);
+    rel(model, letters[0] != 0);
+    rel(model, letters[5] != 0);
+    rel(model, letters[7] != 0);
+    distinct(model, letters, opt.ipl());
 
-public:
-    /// Model variants
-    enum {
-        MODEL_SINGLE, ///< Use single linear equation
-        MODEL_CARRY   ///< Use carries
-    };
-    /// Actual model
-    Donald(const Options& opt) : Script(opt), le(*this, nl, 0, 9) {
-        IntVar d(le[0]), o(le[1]), n(le[2]), a(le[3]), l(le[4]), g(le[5]), e(le[6]), r(le[7]), b(le[8]), t(le[9]);
-        rel(*this, d, IRT_NQ, 0);
-        rel(*this, g, IRT_NQ, 0);
-        rel(*this, r, IRT_NQ, 0);
-
-        distinct(*this, le, opt.ipl());
-
-        switch (opt.model()) {
-        case MODEL_SINGLE:
-            rel(*this,
-                100000 * d + 10000 * o + 1000 * n + 100 * a + 10 * l + d + 100000 * g + 10000 * e + 1000 * r + 100 * a +
-                        10 * l + d ==
-                    100000 * r + 10000 * o + 1000 * b + 100 * e + 10 * r + t,
-                opt.ipl());
-            break;
-        case MODEL_CARRY: {
-            IntVar c0(*this, 0, 1), c1(*this, 0, 1), c2(*this, 0, 1), c3(*this, 0, 1), c4(*this, 0, 1);
-            rel(*this, d + d == t + 10 * c0, opt.ipl());
-            rel(*this, c0 + l + l == r + 10 * c1, opt.ipl());
-            rel(*this, c1 + a + a == e + 10 * c2, opt.ipl());
-            rel(*this, c2 + n + r == b + 10 * c3, opt.ipl());
-            rel(*this, c3 + o + e == o + 10 * c4, opt.ipl());
-            rel(*this, c4 + d + g == r, opt.ipl());
-        } break;
-        default:
-            GECODE_NEVER;
-        }
-
-        branch(*this, le, INT_VAR_SIZE_MIN(), INT_VAL_MAX());
+    switch (opt.model()) {
+    case MODEL_SINGLE:
+        linear(model, IntArgs({100002, 0, 1000, 200, 20, 100000, 9900, -99010, -1000, -1}), letters, IRT_EQ, 0,
+               opt.ipl());
+        break;
+    case MODEL_CARRY: {
+        auto carry = model.int_vars(5, 0, 1);
+        linear(model, IntArgs({2, -1, -10}), {letters[0], letters[9], carry[0]}, IRT_EQ, 0, opt.ipl());
+        linear(model, IntArgs({1, 2, -1, -10}), {carry[0], letters[4], letters[7], carry[1]}, IRT_EQ, 0, opt.ipl());
+        linear(model, IntArgs({1, 2, -1, -10}), {carry[1], letters[3], letters[6], carry[2]}, IRT_EQ, 0, opt.ipl());
+        linear(model, IntArgs({1, 1, 1, -1, -10}), {carry[2], letters[2], letters[7], letters[8], carry[3]}, IRT_EQ, 0,
+               opt.ipl());
+        linear(model, IntArgs({1, 1, -10}), {carry[3], letters[6], carry[4]}, IRT_EQ, 0, opt.ipl());
+        linear(model, IntArgs({1, 1, 1, -1}), {carry[4], letters[0], letters[5], letters[7]}, IRT_EQ, 0, opt.ipl());
+        break;
     }
-    /// Constructor for cloning \a s
-    Donald(Donald& s) : Script(s) {
-        le.update(*this, s.le);
+    default:
+        GECODE_NEVER;
     }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Donald(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t" << le << '\n';
-        ;
-    }
-};
 
-/** \brief Main-function
- *  \relates Donald
- */
+    branch(model, letters, INT_VAR_SIZE_MIN(), INT_VAL_MAX());
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output_text(model, "\t{");
+    output(model, letters, format);
+    output_text(model, "}\n");
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    Options opt("Donald+Gerald=Robert");
-    opt.model(Donald::MODEL_SINGLE);
-    opt.model(Donald::MODEL_SINGLE, "single", "use single linear equation");
-    opt.model(Donald::MODEL_CARRY, "carry", "use carry");
+    ModelOptions opt("Donald+Gerald=Robert");
+    opt.model(MODEL_SINGLE);
+    opt.model(MODEL_SINGLE, "single", "use single linear equation");
+    opt.model(MODEL_CARRY, "carry", "use carry");
     opt.solutions(0);
     opt.iterations(1500);
     opt.parse_strict(argc, argv);
-    Script::run<Donald, DFS, Options>(opt);
-    return 0;
+
+    Model model = donald_model(opt);
+    run_model(opt, std::move(model));
 }
 
 // STATISTICS: example-any

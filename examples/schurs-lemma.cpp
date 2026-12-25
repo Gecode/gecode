@@ -6,8 +6,7 @@
  *     Christian Schulte, 2011
  *
  *  This file is part of Gecode, the generic constraint
- *  development environment:
- *     http://www.gecode.dev
+ *  development environment.
  *
  *  Permission is hereby granted, free of charge, to any person obtaining
  *  a copy of this software and associated documentation files (the
@@ -27,37 +26,27 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
-/**
- * \brief %Options for Schur's Lemma
- *
- */
-class SchurOptions : public Options {
+class SchurOptions : public ModelOptions {
 public:
-    int c, n; ///< Parameters to be given on command line
-    /// Initialize options for example with name \a s
-    SchurOptions(const char* s, int c0, int n0) : Options(s), c(c0), n(n0) {}
-    /// Parse options from arguments \a argv (number is \a argc)
+    int c, n;
+    SchurOptions(const char* s, int c0, int n0) : ModelOptions(s), c(c0), n(n0) {}
     void
     parse(int& argc, char* argv[]) {
-        Options::parse(argc, argv);
+        ModelOptions::parse(argc, argv);
         if (argc < 3)
             return;
         c = atoi(argv[1]);
         n = atoi(argv[2]);
     }
-    /// Print help message
     void
     help() override {
-        Options::help();
+        ModelOptions::help();
         std::cerr << "\t(unsigned int) default: " << c << '\n'
                   << "\t\tparameter c (number of boxes)" << '\n'
                   << "\t(unsigned int) default: " << n << '\n'
@@ -66,6 +55,7 @@ public:
 };
 
 /**
+ * \file
  * \brief %Example: Schur's lemma
  *
  * Put \f$n\f$ balls labeled \f${1,\ldots,n}\f$ into \f$c\f$ boxes such
@@ -77,53 +67,33 @@ public:
  * See also problem 15 at http://www.csplib.org/.
  *
  * \ingroup Example
- *
  */
-class Schur : public Script {
-protected:
-    /// Array of box per ball
-    IntVarArray box;
+static Model
+schurs_lemma_model(const SchurOptions& opt) {
+    Model model;
+    auto box = model.int_vars(opt.n, 1, opt.c);
 
-public:
-    /// Actual model
-    Schur(const SchurOptions& opt) : Script(opt), box(*this, opt.n, 1, opt.c) {
-        int n = opt.n;
+    for (int i = 1; i <= opt.n; i++)
+        for (int j = 1; i + j <= opt.n; j++)
+            rel(model, {box[i - 1], box[j - 1], box[i + j - 1]}, IRT_NQ);
+    precede(model, box, IntArgs::create(opt.c, 1));
+    branch(model, box, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
 
-        // Iterate over balls and find triples
-        for (int i = 1; i <= n; i++)
-            for (int j = 1; i + j <= n; j++)
-                rel(*this, {box[i - 1], box[j - 1], box[i + j - 1]}, IRT_NQ);
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output_text(model, "\t{");
+    output(model, box, format);
+    output_text(model, "}\n");
+    return model;
+}
 
-        // Break value symmetries
-        precede(*this, box, IntArgs::create(opt.c, 1));
-
-        branch(*this, box, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_MIN());
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t" << box << '\n';
-    }
-
-    /// Constructor for cloning \a s
-    Schur(Schur& s) : Script(s) {
-        box.update(*this, s.box);
-    }
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Schur(*this);
-    }
-};
-
-/** \brief Main-function
- *  \relates Schur
- */
 int
 main(int argc, char* argv[]) {
     SchurOptions opt("Schur's Lemma", 3, 13);
     opt.parse(argc, argv);
-    Script::run<Schur, DFS, SchurOptions>(opt);
+
+    Model model = schurs_lemma_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 

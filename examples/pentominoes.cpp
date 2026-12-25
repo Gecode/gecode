@@ -34,9 +34,10 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
+
+#include <utility>
+#include <vector>
 
 using namespace Gecode;
 
@@ -93,7 +94,7 @@ namespace {
     /// Type for tile symmetry functions
     using tsymmfunc = void (*)(const char*, int, int, char*, int&, int&);
     /// Type for board symmetry functions
-    using bsymmfunc = void (*)(const IntVarArgs, int, int, IntVarArgs&, int&, int&);
+    using bsymmfunc = void (*)(const std::vector<IntRef>&, int, int, std::vector<IntRef>&, int&, int&);
     /// Identity symmetry
     template <class CArray, class Array>
     void id(CArray t1, int w1, int h1, Array t2, int& w2, int& h2);
@@ -122,6 +123,7 @@ namespace {
 } // namespace
 
 /**
+ * \file
  * \brief %Example: %Pentominoes
  *
  * \section ScriptPentominoesProblem The Problem
@@ -257,7 +259,7 @@ namespace {
  * \ingroup Example
  *
  */
-class Pentominoes : public Script {
+class Pentominoes {
 public:
     /// Choice of propagators
     enum {
@@ -283,7 +285,7 @@ private:
     int ntiles;
 
     /// The variables for the board.
-    IntVarArray board;
+    Model::IntRefArray board;
 
     /// Compute number of tiles
     int
@@ -335,17 +337,17 @@ private:
 
 public:
     /// Construction of the model.
-    Pentominoes(const SizeOptions& opt)
-        : Script(opt), spec(examples[opt.size()]), width(spec[0].width + 1), // Add one for extra row at end.
+    Pentominoes(Model& model, const ModelSizeOptions& opt)
+        : spec(examples[opt.size()]), width(spec[0].width + 1), // Add one for extra row at end.
           height(spec[0].height), filled(spec[0].amount), nspecs(examples_size[opt.size()] - 1),
-          ntiles(compute_number_of_tiles(spec + 1, nspecs)), board(*this, width * height, filled, ntiles + 1) {
+          ntiles(compute_number_of_tiles(spec + 1, nspecs)), board(model.int_vars(width * height, filled, ntiles + 1)) {
         spec += 1; // No need for the specification-part any longer
 
         // Set end-of-line markers
         for (int h = 0; h < height; ++h) {
             for (int w = 0; w < width - 1; ++w)
-                rel(*this, board[h * width + w], IRT_NQ, ntiles + 1);
-            rel(*this, board[h * width + width - 1], IRT_EQ, ntiles + 1);
+                rel(model, board[h * width + w] != ntiles + 1);
+            rel(model, board[h * width + width - 1] == ntiles + 1);
         }
 
         // Post constraints
@@ -372,21 +374,21 @@ public:
                     }
                     // End of line marker
                     REG eol(ntiles + 1);
-                    extensional(*this, board, get_constraint(i, mark, other, eol));
+                    extensional(model, board, get_constraint(i, mark, other, eol));
                     ++tile;
                 }
             }
         } else { // opt.propagation() == PROPAGATION_BOOLEAN
             int ncolors = ntiles + 2;
             // Boolean variables for channeling
-            BoolVarArgs p(*this, ncolors * board.size(), 0, 1);
+            auto p = model.bool_auxs(ncolors * board.size());
 
             // Post channel constraints
             for (int i = board.size(); i--;) {
-                BoolVarArgs c(ncolors);
+                std::vector<Model::BoolExpr> c(static_cast<std::size_t>(ncolors));
                 for (int j = ncolors; j--;)
                     c[j] = p[i * ncolors + j];
-                channel(*this, c, board[i]);
+                channel(model, c, board[i]);
             }
 
             // For placing tile i, we construct the expression over
@@ -398,27 +400,25 @@ public:
                 for (int j = 0; j < spec[i].amount; ++j) {
                     int col = tile + 1;
                     // Projection for color col
-                    BoolVarArgs c(board.size());
+                    std::vector<Model::BoolExpr> c(static_cast<std::size_t>(board.size()));
 
                     for (int k = board.size(); k--;) {
                         c[k] = p[k * ncolors + col];
                     }
 
-                    extensional(*this, c, get_constraint(i, mark, other, other));
+                    extensional(model, c, DFA(get_constraint(i, mark, other, other)));
                     ++tile;
                 }
             }
         }
 
         if (opt.symmetry() == SYMMETRY_FULL) {
-            // Remove symmetrical boards
-            IntVarArgs orig(board.size() - height), symm(board.size() - height);
-            int pos = 0;
-            for (int i = 0; i < board.size(); ++i) {
-                if ((i + 1) % width == 0)
-                    continue;
-                orig[pos++] = board[i];
-            }
+            // Remove symmetrical boards; compare them without the separator column.
+            std::vector<IntRef> orig;
+            for (int i = 0; std::cmp_less(i, board.size()); ++i)
+                if ((i + 1) % width != 0)
+                    orig.push_back(board[i]);
+            std::vector<IntRef> symm(orig.size());
 
             int w2, h2;
             bsymmfunc syms[] = {flipx, flipy, flipd1, flipd2, rot90, rot180, rot270};
@@ -426,48 +426,56 @@ public:
             for (int i = 0; i < symscnt; ++i) {
                 syms[i](orig, width - 1, height, symm, w2, h2);
                 if (width - 1 == w2 && height == h2)
-                    rel(*this, orig, IRT_LQ, symm);
+                    rel(model, orig, IRT_LQ, symm);
             }
         }
 
         // Install branching
-        branch(*this, board, INT_VAR_NONE(), INT_VAL_MIN());
+        branch(model, board, INT_VAR_NONE(), INT_VAL_MIN());
     }
 
-    /// Constructor for cloning \a s
-    Pentominoes(Pentominoes& s)
-        : Script(s), spec(s.spec), width(s.width), height(s.height), filled(s.filled), nspecs(s.nspecs) {
-        board.update(*this, s.board);
+    Model::IntRefArray
+    variables() const {
+        return board;
     }
-
-    /// Copy space during cloning
-    Space*
-    copy() override {
-        return new Pentominoes(*this);
+    int
+    board_width() const {
+        return width;
     }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        for (int h = 0; h < height; ++h) {
-            os << "\t";
-            for (int w = 0; w < width - 1; ++w) {
-                int val = board[h * width + w].val();
-                char c = val < 10 ? '0' + val : 'A' + (val - 10);
-                os << c;
-            }
-            os << '\n';
-        }
-        os << '\n';
+    int
+    board_height() const {
+        return height;
     }
 };
 
 /** \brief Main-function
  *  \relates Pentominoes
  */
+static Model
+pentominoes_model(const ModelSizeOptions& opt) {
+
+    Model model;
+    Pentominoes pentominoes(model, opt);
+    auto board = pentominoes.variables();
+    int width = pentominoes.board_width();
+    int height = pentominoes.board_height();
+    output_callback(model, "pentominoes", {board}, [board, width, height](ModelOutputContext& context) {
+        for (int h = 0; h < height; h++) {
+            context.stream() << "\t";
+            for (int w = 0; w < width - 1; w++) {
+                int value = context.value(board[h * width + w]);
+                context.stream() << static_cast<char>(value < 10 ? '0' + value : 'A' + (value - 10));
+            }
+            context.stream() << '\n';
+        }
+        context.stream() << '\n';
+    });
+    return model;
+}
+
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("Pentominoes");
+    ModelSizeOptions opt("Pentominoes");
     opt.size(1);
     opt.symmetry(Pentominoes::SYMMETRY_FULL);
     opt.symmetry(Pentominoes::SYMMETRY_NONE, "none", "do not remove symmetric solutions");
@@ -482,11 +490,12 @@ main(int argc, char* argv[]) {
         std::cerr << "Error: size must be between 0 and " << n_examples - 1 << '\n';
         return 1;
     }
-    Script::run<Pentominoes, DFS, SizeOptions>(opt);
+    Model model = pentominoes_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
-#include "examples/pentominoes-instances.hpp"
+#include "pentominoes-instances.hpp"
 
 // Symmetry functions
 namespace {

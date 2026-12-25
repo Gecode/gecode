@@ -4,7 +4,7 @@
  *
  *  Contributing authors:
  *     Samuel Gagnon <samuel.gagnon92@gmail.com>
-
+ *
  *  Copyright:
  *     Christian Schulte, 2001
  *     Samuel Gagnon, 2018
@@ -31,23 +31,21 @@
  *  LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
 namespace {
-    /// List of specifications
     extern const int* specs[];
-    /// Number of specifications
     extern const unsigned int n_examples;
+
+    enum { BRANCH_SIZE, BRANCH_AFC_SIZE, BRANCH_CBS_MAX_SD };
 } // namespace
 
 /**
+ * \file
  * \brief %Example: Magic squares
  *
  * Compute magic squares of arbitrary size
@@ -55,127 +53,88 @@ namespace {
  * See problem 19 at http://www.csplib.org/.
  *
  * \ingroup Example
- *
  */
-class MagicSquare : public Script {
-private:
-    /// Specification to be used
-    const int* spec;
-    /// Number of filled squares
-    const int n_filled;
-    /// Size of magic square
-    const int n;
-    /// Fields of square
-    IntVarArray x;
+static Model
+magic_square_partial_model(const ModelSizeOptions& opt) {
+    const int* spec = specs[opt.size()];
+    const int n_filled = spec[1];
+    const int n = spec[0];
+    const int nn = n * n;
+    const int sum = nn * (nn + 1) / (2 * n);
 
-public:
-    /// Branching to use for model
-    enum {
-        BRANCH_SIZE,      ///< Branch by size
-        BRANCH_AFC_SIZE,  ///< Branch by size over AFC
-        BRANCH_CBS_MAX_SD ///< Use maximum solution density
-    };
-    /// Post constraints
-    MagicSquare(const SizeOptions& opt)
-        : Script(opt), spec(specs[opt.size()]), n_filled(spec[1]), n(spec[0]), x(*this, n * n, 1, n * n) {
-        // Number of fields on square
-        const int nn = n * n;
+    Model model;
+    auto x = model.int_vars(nn, 1, nn);
+    auto m = model.matrix(x, n, n);
 
-        // Sum of all a row, column, or diagonal
-        const int s = nn * (nn + 1) / (2 * n);
+    for (int i = 0; i < n_filled; i++) {
+        const int index = 3 * i + 2;
+        rel(model, m(spec[index + 1] - 1, spec[index] - 1) == spec[index + 2]);
+    }
 
-        // Matrix-wrapper for the square
-        Matrix<IntVarArray> m(x, n, n);
+    IntArgs coefficients(n);
+    for (int i = 0; i < n; i++)
+        coefficients[i] = 1;
+    for (int i = 0; i < n; i++) {
+        linear(model, coefficients, m.row(i), IRT_EQ, sum, opt.ipl());
+        linear(model, coefficients, m.column(i), IRT_EQ, sum, opt.ipl());
+    }
 
-        for (int i = 0; i < n_filled; i++) {
-            int row, col, num;
-            {
-                int idx = 3 * i + 2;
-                row = spec[idx] - 1;
-                col = spec[idx + 1] - 1;
-                num = spec[idx + 2];
-            }
-            rel(*this, m(col, row), IRT_EQ, num);
-        }
+    Model::IntExprArgs diagonal1, diagonal2;
+    for (int i = 0; i < n; i++) {
+        diagonal1 << m(i, i);
+        diagonal2 << m(n - i - 1, i);
+    }
+    linear(model, coefficients, diagonal1, IRT_EQ, sum, opt.ipl());
+    linear(model, coefficients, diagonal2, IRT_EQ, sum, opt.ipl());
+    distinct(model, x, opt.ipl());
 
-        for (int i = n; i--;) {
-            linear(*this, m.row(i), IRT_EQ, s, opt.ipl());
-            linear(*this, m.col(i), IRT_EQ, s, opt.ipl());
-        }
-        // Both diagonals must have sum s
-        {
-            IntVarArgs d1y(n);
-            IntVarArgs d2y(n);
-            for (int i = n; i--;) {
-                d1y[i] = m(i, i);
-                d2y[i] = m(n - i - 1, i);
-            }
-            linear(*this, d1y, IRT_EQ, s, opt.ipl());
-            linear(*this, d2y, IRT_EQ, s, opt.ipl());
-        }
-
-        // All fields must be distinct
-        distinct(*this, x, opt.ipl());
-
-        switch (opt.branching()) {
-        case BRANCH_CBS_MAX_SD:
+    switch (opt.branching()) {
+    case BRANCH_CBS_MAX_SD:
 #ifdef GECODE_HAS_CBS
-            cbs_branch(*this, x);
+    {
+        branch(model, "magic-square-partial CBS branch", {x}, ModelBrancherCallback([x](ModelBrancherContext& context) {
+                   cbs_branch(context.home(), context.var(x));
+               }));
+    }
 #endif
-        case BRANCH_SIZE:
-            branch(*this, x, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
-            break;
-        case BRANCH_AFC_SIZE:
-            branch(*this, x, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_SPLIT_MIN());
-            break;
-        }
+        [[fallthrough]];
+    case BRANCH_SIZE:
+        branch(model, x, INT_VAR_SIZE_MIN(), INT_VAL_SPLIT_MIN());
+        break;
+    case BRANCH_AFC_SIZE:
+        branch(model, x, INT_VAR_AFC_SIZE_MAX(opt.decay()), INT_VAL_SPLIT_MIN());
+        break;
     }
 
-    /// Constructor for cloning \a s
-    MagicSquare(MagicSquare& s) : Script(s), spec(s.spec), n_filled(s.n_filled), n(s.n) {
-        x.update(*this, s.x);
+    ModelOutputFormat format;
+    format.row_separator = "  ";
+    format.width = 2;
+    for (int i = 0; i < n; i++) {
+        output_text(model, "\t");
+        output(model, m.column(i), format);
+        output_text(model, "  \n");
     }
+    return model;
+}
 
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new MagicSquare(*this);
-    }
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        // Matrix-wrapper for the square
-        Matrix<IntVarArray> m(x, n, n);
-        for (int i = 0; i < n; i++) {
-            os << "\t";
-            for (int j = 0; j < n; j++) {
-                os.width(2);
-                os << m(i, j) << "  ";
-            }
-            os << '\n';
-        }
-    }
-};
-
-/** \brief Main-function
- *  \relates MagicSquare
- */
 int
 main(int argc, char* argv[]) {
-    SizeOptions opt("MagicSquare");
+    ModelSizeOptions opt("MagicSquare");
     opt.iterations(1);
     opt.size(0);
-    opt.branching(MagicSquare::BRANCH_SIZE);
-    opt.branching(MagicSquare::BRANCH_SIZE, "size");
-    opt.branching(MagicSquare::BRANCH_AFC_SIZE, "afc-size");
+    opt.branching(BRANCH_SIZE);
+    opt.branching(BRANCH_SIZE, "size");
+    opt.branching(BRANCH_AFC_SIZE, "afc-size");
 #ifdef GECODE_HAS_CBS
-    opt.branching(MagicSquare::BRANCH_CBS_MAX_SD, "maxSD");
+    opt.branching(BRANCH_CBS_MAX_SD, "maxSD");
 #endif
     opt.parse(argc, argv);
-    Script::run<MagicSquare, DFS, SizeOptions>(opt);
+
+    Model model = magic_square_partial_model(opt);
+    run_model(opt, std::move(model));
     return 0;
 }
 
-#include "examples/magic-square-partial-instances.hpp"
+#include "magic-square-partial-instances.hpp"
 
 // STATISTICS: example-any

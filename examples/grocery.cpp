@@ -30,13 +30,12 @@
  *
  */
 
-#include <gecode/driver.hh>
-#include <gecode/int.hh>
-#include <gecode/minimodel.hh>
+#include <gecode/model/driver.hh>
 
 using namespace Gecode;
 
 /**
+ * \file
  * \brief %Example: %Grocery puzzle
  *
  * A kid goes into a grocery store and buys four items. The cashier
@@ -50,62 +49,35 @@ using namespace Gecode;
  * Available from: http://www.mozart-oz.org/documentation/fdt/
  *
  * \ingroup Example
- *
  */
-class Grocery : public Script {
-protected:
-    /// The price of each item
-    IntVarArray abcd;
-    /// Sum and product of prices
-    static const int s = 711;
-    /// Decimal product of prices
-    static const int p = 711 * 100 * 100 * 100;
+static Model
+grocery_model(const ModelOptions& opt) {
+    const int sum = 711;
+    const int product = 711 * 100 * 100 * 100;
+    Model model;
+    auto abcd = model.int_vars(4, 0, sum);
+    rel(model, abcd[0] + abcd[1] + abcd[2] + abcd[3] == sum, opt.ipl());
+    rel(model, (abcd[0] * abcd[1]) * (abcd[2] * abcd[3]) == product, opt.ipl());
 
-public:
-    /// The actual model
-    Grocery(const Options& opt) : Script(opt), abcd(*this, 4, 0, s) {
-        IntVar a(abcd[0]), b(abcd[1]), c(abcd[2]), d(abcd[3]);
+    rel(model, abcd, IRT_LQ, opt.ipl());
+    branch(model, abcd, INT_VAR_NONE(), INT_VAL_SPLIT_MAX());
 
-        // The sum of all variables is s
-        rel(*this, a + b + c + d == s, opt.ipl());
+    ModelOutputFormat format;
+    format.separator = ", ";
+    output_text(model, "\t{");
+    output(model, abcd, format);
+    output_text(model, "}\n");
+    return model;
+}
 
-        // The product of all variables is s (corrected by scale factor)
-        rel(*this, (a * b) * (c * d) == p, opt.ipl());
-
-        // Break symmetries: order the variables
-        rel(*this, abcd, IRT_LQ);
-
-        branch(*this, abcd, INT_VAR_NONE(), INT_VAL_SPLIT_MAX());
-    }
-
-    /// Constructor for cloning \a s
-    Grocery(Grocery& s) : Script(s) {
-        abcd.update(*this, s.abcd);
-    }
-
-    /// Copy during cloning
-    Space*
-    copy() override {
-        return new Grocery(*this);
-    }
-
-    /// Print solution
-    void
-    print(std::ostream& os) const override {
-        os << "\t" << abcd << '\n';
-    }
-};
-
-/** \brief Main-function
- *  \relates Grocery
- */
 int
 main(int argc, char* argv[]) {
-    Options opt("Grocery");
+    ModelOptions opt("Grocery");
     opt.iterations(20);
     opt.parse_strict(argc, argv);
-    Script::run<Grocery, DFS, Options>(opt);
-    return 0;
+
+    Model model = grocery_model(opt);
+    run_model(opt, std::move(model));
 }
 
 // STATISTICS: example-any
