@@ -29,6 +29,8 @@
  */
 #include <gecode/model.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/passes.hh>
+#include <gecode/model/print.hh>
 #include <gecode/support/failpoint.hpp>
 
 #include "test/test.hh"
@@ -39,6 +41,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1325,6 +1328,31 @@ namespace Test::ModelFault {
         return artifact.root()->status() != SS_FAILED;
     }
 
+    /// The printed form of \a model.
+    static std::string
+    printed(const Gecode::Model& model) {
+        std::ostringstream out;
+        print(out, model);
+        return out.str();
+    }
+
+    /// The printed form of \a compiled.
+    static std::string
+    printed(const CompiledModel& compiled) {
+        std::ostringstream out;
+        print(out, compiled);
+        return out.str();
+    }
+
+    /// Basic compilation that dumps the model around the aliasing pass.
+    static ModelCompileOptions
+    aliasing_dump() {
+        static std::ostringstream dump;
+        ModelCompileOptions options(ModelCompileLevel::Basic);
+        model_dump_pass(options, "aliasing", dump);
+        return options;
+    }
+
     /**
      * One compilation exercised by CompilationRollback: \a prepare builds a
      * model and returns the check of its compilation with \a options.
@@ -1339,9 +1367,9 @@ namespace Test::ModelFault {
      * Whether a compilation fails without effect at every injected
      * failure, first at compilation fault points, then at the construction
      * fault points of legalizers that post into a generated model, and then
-     * at heap allocations: the model keeps its footprint and still compiles
-     * to an artifact that passes the check, and the compilation finally
-     * passes its check.
+     * at heap allocations: the model keeps its footprint and printed form
+     * and still compiles to an artifact that passes the check, and the
+     * compilation finally passes its check.
      */
     class CompilationRollback : public Test::Base {
         const Compilation& compilation;
@@ -1353,6 +1381,7 @@ namespace Test::ModelFault {
                 Gecode::Model model;
                 const Check expected = compilation.prepare(model);
                 const Footprint before(model);
+                const std::string source = printed(model);
                 Support::FailPoint::fail_after(phase, failure);
                 try {
                     CompiledModel artifact = model.compile(compilation.options);
@@ -1363,7 +1392,7 @@ namespace Test::ModelFault {
                     Support::FailPoint::reset();
                     ++failures;
                     CompiledModel recompiled = model.compile(compilation.options);
-                    if (Footprint(model) != before || !expected(recompiled))
+                    if (Footprint(model) != before || printed(model) != source || !expected(recompiled))
                         return false;
                 }
             }
@@ -1596,6 +1625,16 @@ namespace Test::ModelFault {
              };
          },
          ModelCompileLevel::Advanced},
+        // Settling at the dump point adds a Basic run that allocates.
+        {"PassDump",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.int_vars(3, 0, 3);
+             rel(m, x[0] == x[1]);
+             rel(m, x[0] * x[2] <= 4);
+             branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
+             return solvable;
+         },
+         aliasing_dump()},
     };
 
 #ifdef GECODE_HAS_FLOAT_VARS

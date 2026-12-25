@@ -88,8 +88,11 @@ the headers by responsibility:
 | `gecode/model/runtime.hh` | Compilation, roots, branch plans, output and objectives |
 | `gecode/model/solve.hh` | `solve`, `solve_best`, `solutions` and `ModelSolution` |
 | `gecode/model/driver.hh` | The `Script` driver adapter |
+| `gecode/model/print.hh` | Printing models for people to read |
+| `gecode/model/passes.hh` | Settings of the built-in compilation passes |
 
-`driver.hh` is opt-in: the umbrella header does not include it.
+`driver.hh`, `print.hh` and `passes.hh` are opt-in: the umbrella header does
+not include them.
 
 <a id="complete-native-lifecycle"></a>
 
@@ -260,7 +263,8 @@ roots, from any number of threads. The reference group is *Compilation*.
 The default level `O1` suits most models and the rest of the guide uses it;
 [Compiling in detail](#compiling-in-detail) describes the four levels (`O0`
 to `O3`) and enabling and disabling passes by name; and
-[Debugging](#debugging) shows how to narrow down a model that misbehaves.
+[Debugging](#debugging) shows how to print a compiled model and dump the
+model around one pass.
 
 ## Solving without the driver
 
@@ -531,6 +535,8 @@ main(int argc, char* argv[]) {
 | `-model-optimization O0..O3` | Compilation level; `O1` by default |
 | `-model-enable-passes a,b` | Enable passes by name |
 | `-model-disable-passes a,b` | Disable passes by name |
+| `-model-print` | Print the compiled model instead of searching |
+| `-model-dump-pass key` | Print the model around one pass instead of searching |
 
 [Choosing a level](#choosing-a-level) explains the level and pass options.
 `run_model` uses BAB when the model has an objective and DFS otherwise, and
@@ -717,9 +723,78 @@ the spoke fixes variables.
 ## Debugging
 
 When a model has no solutions, the wrong solutions or unexpected search
-behavior, three checks narrow down the cause: compare against compilation at
-`O0`, check whether the root already fails before search, and trace
-propagation. Each subsection below covers one of these.
+behavior, four checks narrow down the cause: inspect what was recorded and
+what compilation made of it with model printing and pass dumps, compare
+against compilation at `O0`, check whether the root already fails before
+search, and trace propagation. Each subsection below covers one of these.
+
+### Printing models
+
+`<gecode/model/print.hh>` writes a model or a compiled model as text for
+people to read, with `print(out, model)` or `out << model`. These functions
+are stable, but the text they write is not, so programs should not parse it.
+`model_dump_pass(options, key, out)` from `<gecode/model/passes.hh>` asks a
+compilation to print the model just before and after one pass. A dump around
+`aliasing` shows an equality disappear:
+
+<!-- snippet: test/model/guide.cpp -->
+```cpp
+Model model;
+IntRefArray x = model.int_vars(2, 0, 2);
+rel(model, x[0] == x[1]);
+branch(model, x, INT_VAR_NONE(), INT_VAL_MIN());
+ModelCompileOptions options;
+model_dump_pass(options, "aliasing", out);
+CompiledModel compiled = model.compile(options);
+```
+
+<!-- snippet: test/model/guide.cpp -->
+```text
+model before pass aliasing: 2 int, 0 bool, 0 float, 0 set, 2 operations
+variables:
+  i0..i1 in 0..2
+operations:
+  #0 linear [1*i0 -1*i1] == 0
+  #1 branch-int [i0 i1] var=none val=min
+objective: none
+output: none
+relax: none
+model after pass aliasing: 1 int, 0 bool, 0 float, 0 set, 1 operations
+variables:
+  i0 in 0..2
+operations:
+  #0 branch-int [i0] var=none val=min
+objective: none
+output: none
+relax: none
+```
+
+Printing the model before compiling and the compiled model after shows what
+compilation changed. `print(out, model)` lists the recorded variables and
+operations; `out << compiled` (or `print(out, compiled)`) starts with a
+header naming the level, such as `compiled model O1`, then lists the passes
+that ran, the compiled variables and operations, the objective, the output
+and the relaxation. Variables are numbered per family (`i0`, `i1`, ... for
+integers) in the compiled store, which need not match the order of the
+program's handles after `aliasing` or `liveness`.
+
+With the driver, `-model-print` prints the compiled model and
+`-model-dump-pass <pass>` prints the model around one pass; both write to the
+solution output and neither searches. A dump key must name a pass in the
+selected pipeline: an unknown, disabled or unselected pass (such as `cse` at
+the default `O1`) is rejected with `ModelInvalidArgument`, which the driver
+reports as invalid model compilation options.
+
+<!-- snippet: test/model/guide.cpp -->
+```cpp
+print(out, model);
+out << compiled;
+```
+
+```sh
+model-quickstart-queens -model-print 8
+model-quickstart-queens -model-dump-pass aliasing 8
+```
 
 ### Comparing with O0
 
@@ -856,13 +931,15 @@ command line:
 
 ```sh
 model-quickstart-queens -model-optimization O2 -model-disable-passes cse 8
+model-quickstart-queens -model-optimization O3 -model-print 8
 fzn-gecode -model-optimization O3 -model-pipeline model.fzn
 ```
 
 `-model-optimization` selects the level, and `-model-enable-passes` and
 `-model-disable-passes` take comma-separated pass names, as `enable_passes`
-and `disable_passes` do. To see which passes a choice selects, call
-`model_compile_pipeline(options)`, or use `-model-pipeline` with `fzn-gecode`.
+and `disable_passes` do. To see which passes a choice selects, use
+`-model-print` with the driver, whose output lists the passes, or
+`-model-pipeline` with `fzn-gecode`.
 [Running with the driver](#running-with-the-driver) and
 [fzn-gecode](fzn-gecode.md) list all options.
 

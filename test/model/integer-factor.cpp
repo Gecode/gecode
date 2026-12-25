@@ -29,6 +29,7 @@
  */
 #include <algorithm>
 #include <gecode/model.hh>
+#include <gecode/model/passes.hh>
 
 #include "test/test.hh"
 #include "test/model/support.hh"

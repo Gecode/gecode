@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <gecode/model.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/passes.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"

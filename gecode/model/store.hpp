@@ -32,6 +32,7 @@
 
 #include <gecode/model.hh>
 #include <gecode/model/access.hpp>
+#include <gecode/model/passes.hh>
 #include <gecode/model/record-kinds.hh>
 #include <gecode/model/pool.hpp>
 
