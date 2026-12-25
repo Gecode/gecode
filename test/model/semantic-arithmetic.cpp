@@ -34,6 +34,8 @@
 
 #include "test/model/semantic.hh"
 
+#include <gecode/model/flatzinc.hh>
+
 namespace Test::Model::Semantic { namespace {
 
     using namespace Gecode;
@@ -527,6 +529,105 @@ namespace Test::Model::Semantic { namespace {
             });
     }
 
+    /// A FlatZinc arithmetic opcode with its name, shape and native posting
+    struct FlatZincArithmetic {
+        ModelIntArithmeticOpcode opcode;
+        const char* name;
+        Shape shape;
+        NativePost native;
+    };
+
+    /// Post \a coefficients times x0, x1, ... equal to zero natively
+    void
+    native_zero_sum(Space& home, const NativeVariables& v, const IntArgs& coefficients, IntPropLevel ipl) {
+        linear(home, coefficients, v.int_args(0, coefficients.size()), IRT_EQ, 0, ipl);
+    }
+
+    /// The FlatZinc arithmetic forms; IntPow and IntNRoot take the constant 2
+    std::vector<FlatZincArithmetic>
+    flatzinc_arithmetic() {
+        using enum ModelIntArithmeticOpcode;
+        return {
+            {IntAbs,
+             "Abs",
+             {2, -2, 2, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) { abs(home, v.ints[0], v.ints[1], p.ipl); }},
+            {IntPlus,
+             "Plus",
+             {3, -2, 2, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 native_zero_sum(home, v, {1, 1, -1}, p.ipl);
+             }},
+            {IntMinus,
+             "Minus",
+             {3, -2, 2, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 native_zero_sum(home, v, {1, -1, -1}, p.ipl);
+             }},
+            {IntTimes,
+             "Times",
+             {3, -2, 2, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 mult(home, v.ints[0], v.ints[1], v.ints[2], p.ipl);
+             }},
+            {IntDiv,
+             "Div",
+             {3, -3, 3, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 div(home, v.ints[0], v.ints[1], v.ints[2], p.ipl);
+             }},
+            {IntMod,
+             "Mod",
+             {3, -3, 3, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 mod(home, v.ints[0], v.ints[1], v.ints[2], p.ipl);
+             }},
+            {IntNegate,
+             "Negate",
+             {2, -2, 3, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) { native_zero_sum(home, v, {1, 1}, p.ipl); }},
+            {IntPow,
+             "Pow",
+             {2, -3, 5, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 pow(home, v.ints[0], 2, v.ints[1], p.ipl);
+             }},
+            {IntNRoot,
+             "NRoot",
+             {2, -1, 9, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) {
+                 nroot(home, v.ints[0], 2, v.ints[1], p.ipl);
+             }},
+            {IntSqr,
+             "Sqr",
+             {2, -3, 5, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) { sqr(home, v.ints[0], v.ints[1], p.ipl); }},
+            {IntSqrt,
+             "Sqrt",
+             {2, -2, 9, 0},
+             [](Space& home, const NativeVariables& v, const Posting& p) { sqrt(home, v.ints[0], v.ints[1], p.ipl); }},
+        };
+    }
+
+    void
+    create_flatzinc_arithmetic() {
+        for (const FlatZincArithmetic& a : flatzinc_arithmetic()) {
+            const ModelIntArithmeticOpcode opcode = a.opcode;
+            (void)new NativeTest(
+                std::string("Int::Arith::FlatZinc::") + a.name, a.shape,
+                [opcode](Gecode::Model& m, const ModelVariables& v, const Posting& p) {
+                    using enum ModelIntArithmeticOpcode;
+                    if (opcode == IntPow || opcode == IntNRoot)
+                        flatzinc_int_arithmetic(m, opcode, v.ints[0], 2, v.ints[1], p.ipl);
+                    else if (model_int_arithmetic_arity(opcode) == 2)
+                        flatzinc_int_arithmetic(m, opcode, v.ints[0], v.ints[1], 0, p.ipl);
+                    else
+                        flatzinc_int_arithmetic(m, opcode, v.ints[0], v.ints[1], v.ints[2], p.ipl);
+                },
+                a.native);
+        }
+    }
+
     /// Register the integer arithmetic and extremum semantic tests
     class Create {
     public:
@@ -542,6 +643,7 @@ namespace Test::Model::Semantic { namespace {
             for (int offset : {1, -1})
                 create_values(offset);
             create_ites();
+            create_flatzinc_arithmetic();
         }
     };
 

@@ -104,7 +104,7 @@ parameter, pointers to member to it no longer work.
 ## Meta-search hooks: `hub()` and `spoke()`
 
 `master()`, `slave()`, and `MetaInfo` are replaced with no compatibility
-aliases (including `FlatZincSpace::slave()`):
+aliases:
 
 ```cpp
 // Gecode 6
@@ -247,3 +247,13 @@ Gecode::PBS<Model> engine(model, sebs, portfolio_options);
   etc.), and `FloatVal::FloatValImpType` is now `Float::Interval`.
 - **FlatZinc**: `FlatZinc::Error` and `FlatZinc::AST::TypeError` derive from
   `std::exception`; `AST::TypeError::what()` returns `const char*`.
+  `FlatZincSpace` is created by `FlatZinc::parse` and searched by `run`; its
+  variable arrays (`iv`, `bv`, `sv`, `fv`), `to_*` converters, `constrain`,
+  `compare`, `slave`, `print` and `shrink_arrays`, the array printing of
+  `Printer`, and `BranchInformation` are removed. The constraint registry
+  `gecode/flatzinc/registry.hh` is removed too: post constraints through
+  [Model](model/README.md) instead.
+- **FlatZinc branch plugins**: `BranchPlugin` uses interface version 2.0, and
+  1.0 plugins are rejected. `branch` takes a `BranchContext&` instead of the
+  `FlatZincSpace&`, and variable indexes in the call address its `ints`,
+  `bools`, `sets` and `floats` arrays. Update the interface id and rebuild.

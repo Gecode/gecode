@@ -201,8 +201,9 @@ predicate gecode_cumulative_flex(
   start, duration, and end variables. Usage may be negative. If upper is true,
   capacity bounds usage from above, otherwise from below. The bound applies
   at times when at least one task executes on the machine.
-  Task arrays must have equal lengths. The caller must constrain
-  start[i] + duration[i] = end[i], nonnegative durations, and machine domains.
+  Task arrays must have equal lengths, durations are nonnegative, and every
+  task runs on a numbered machine. The caller must constrain
+  start[i] + duration[i] = end[i].
   Reification is not supported. Only value propagation is available.
 */
 predicate gecode_cumulatives_flex(

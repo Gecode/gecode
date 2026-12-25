@@ -488,7 +488,7 @@ namespace Gecode::ModelDetail {
         for (int i = 0; i < variables.size(); i++)
             variables[i] = lowering.floats[f.branch_variables[record.first + i]];
         const BranchFunctions<FloatVar>& functions = lowered_branch_functions<FloatVar>(lowering.store, index);
-        BranchStateCursor states(lowering.store.branch_states.get(), record.state_index);
+        BranchStateCursor states(lowering.store.branch_states.get(), record.state_index, lowering.random);
         // The variable selectors come before the value selector.
         const TieBreak<FloatVarBranch> vars =
             decode_var_branch<FloatVarBranch>(record.variable_selections, record.variable_count, states, functions);

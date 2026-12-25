@@ -61,7 +61,9 @@ namespace Gecode::ModelDetail {
         /**
          * Return a new auxiliary integer variable over \a min to \a max in
          * \a generated. Graph decompositions read their auxiliaries only through
-         * the constraints they post, so none is retained.
+         * the constraints they post and through the dependencies of FlatZinc
+         * auxiliary completion, which lowering resolves before compaction, so
+         * none is retained.
          */
         IntRef
         graph_int_var(Model& generated, int min, int max) {

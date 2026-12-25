@@ -28,6 +28,7 @@
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/support/failpoint.hpp>
 
 #include "test/test.hh"
@@ -360,6 +361,14 @@ namespace Test::ModelFault {
              return [b](Gecode::Model& m) { rel(m, BOT_OR, b, b[0]); };
          },
          false},
+        {"BoolClause",
+         [](Gecode::Model& m) -> Post {
+             const auto b = m.bool_vars(3);
+             return [b](Gecode::Model& m) {
+                 flatzinc_bool_clause(m, {b[0], FlatZincBool::constant(false)}, {b[1]}, eqv(b[2]));
+             };
+         },
+         false},
         {"Clause",
          [](Gecode::Model& m) -> Post {
              const auto b = m.bool_vars(3);
@@ -415,6 +424,13 @@ namespace Test::ModelFault {
              return [x, y, z](Gecode::Model& m) { sorted(m, {x[0], x[1]}, {y[0], y[1]}, {z[0], z[1]}); };
          },
          false},
+        {"GlobalCardinality",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.int_vars(3, 0, 2);
+             const IntRef n = m.int_var(0, 3);
+             return [x, n](Gecode::Model& m) { gecode_global_cardinality(m, {x[0], x[1], x[2]}, IntArgs({1}), {n}); };
+         },
+         false},
         {"IntSequence",
          [](Gecode::Model& m) -> Post {
              const auto x = m.int_vars(4, 0, 3);
@@ -456,6 +472,12 @@ namespace Test::ModelFault {
                  sort_by(m, {values[0], values[1], values[2]}, {keys[0], keys[1], keys[2]},
                          {result[0], result[1], result[2]});
              };
+         },
+         false},
+        {"Symmetry",
+         [](Gecode::Model& m) -> Post {
+             const auto x = m.int_vars(2, 0, 1);
+             return [x](Gecode::Model& m) { var_perm_sym(m, {x[0], x[1]}, {0, 1, 1, 0}, 2); };
          },
          false},
         {"ArrayChannel",
@@ -1243,7 +1265,7 @@ namespace Test::ModelFault {
          [](Gecode::Model& m) -> Post {
              const IntRef x = m.int_var(1, 2);
              const auto y = m.set_vars(2, IntSet::empty, IntSet(0, 0));
-             return [x, y](Gecode::Model& m) { channel(m, {x}, {y[0], y[1]}); };
+             return [x, y](Gecode::Model& m) { gecode_int_set_channel(m, {x}, 0, {y[0], y[1]}, 1); };
          },
          false},
         {"SetBranch",
@@ -1387,6 +1409,15 @@ namespace Test::ModelFault {
              return solvable;
          },
          ModelCompileLevel::Direct},
+        {"FlexibleUnary",
+         [](Gecode::Model& m) -> Check {
+             const auto s = m.int_vars(2, 0, 2), d = m.int_vars(2, 0, 2);
+             const auto q = m.bool_vars(2);
+             gecode_schedule_unary(m, {s[0], s[1]}, {d[0], d[1]});
+             gecode_schedule_unary(m, {s[0], s[1]}, {d[0], d[1]}, {q[0], q[1]});
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
         {"CompactCumulative",
          [](Gecode::Model& m) -> Check {
              const auto s = m.int_vars(2, 0, 3), d = m.int_vars(2, 0, 2), u = m.int_vars(2, 1, 2);
@@ -1470,11 +1501,32 @@ namespace Test::ModelFault {
              return solvable;
          },
          ModelCompileLevel::Direct},
+        {"IntegerArithmetic",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.int_vars(3, -4, 4);
+             flatzinc_int_arithmetic(m, ModelIntArithmeticOpcode::IntPlus, x[0], 2, x[2]);
+             flatzinc_int_arithmetic(m, ModelIntArithmeticOpcode::IntNegate, x[1], -2);
+             mult(m, x[0], x[1], x[2]);
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
+        {"GlobalCardinality",
+         [](Gecode::Model& m) -> Check {
+             const auto x = m.int_vars(3, 0, 2), y = m.int_vars(3, 0, 2), z = m.int_vars(3, -1000, 1000);
+             gecode_global_cardinality(m, {x[0], x[1], x[2]}, IntArgs({1}), {m.int_var(0, 3)});
+             gecode_global_cardinality(m, {y[0], y[1], y[2]}, IntArgs({1}), IntArgs({0}), IntArgs({3}));
+             gecode_global_cardinality(m, {z[0], z[1], z[2]}, IntArgs({1}), IntArgs({0}), IntArgs({3}));
+             return solvable;
+         },
+         ModelCompileLevel::Direct},
         // The const compile shares the automata, so regular-to-dfa copies them.
         {"RegularToDfa",
          [](Gecode::Model& m) -> Check {
              const auto x = m.int_vars(2, 1, 2);
              const IntRef cost = m.int_var(0, 20);
+             regular(m, {x[0], x[1]}, 2, 2, IntArgs({1, 2, 2, 1}), 1, IntSet({1, 2}));
+             regular_nfa(m, {x[0], x[1]}, 2, 2, {IntSet({1, 2}), IntSet({1}), IntSet({2}), IntSet({1})}, 1,
+                         IntSet({1, 2}));
              cost_regular(m, {x[0], x[1]}, 2, 2, IntArgs({1, 2, 2, 1}), 1, IntSet({1, 2}), IntArgs({1, 3, 2, 4}), cost);
              branch(m, x, INT_VAR_NONE(), INT_VAL_MIN());
              return solvable;

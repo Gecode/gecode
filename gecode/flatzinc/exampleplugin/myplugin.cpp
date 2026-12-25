@@ -34,9 +34,37 @@
 
 #include "myplugin.hh"
 
+namespace {
+    // This callback executes during search, after plugin posting has returned.
+    int
+    maximum(const Gecode::Space&, Gecode::IntVar variable, int) {
+        return variable.max();
+    }
+
+    void
+    validate(Gecode::FlatZinc::AST::Node* node) {
+        using namespace Gecode::FlatZinc;
+        if (!node)
+            throw AST::TypeError("myplugin expects an array of variables");
+        if (auto* array = dynamic_cast<AST::Array*>(node)) {
+            for (AST::Node* child : array->a)
+                validate(child);
+        } else if (!node->is_int_var() && !node->is_bool_var() && !node->is_set_var() && !node->is_float_var()) {
+            throw AST::TypeError("myplugin expects an array of variables");
+        }
+    }
+} // namespace
+
 void
-MyPlugin::branch(Gecode::FlatZinc::FlatZincSpace&, Gecode::FlatZinc::AST::Call* call) {
-    std::cerr << "MyPlugin::branch ";
-    call->print(std::cerr);
-    std::cerr << '\n' << std::flush;
+MyPlugin::branch(Gecode::FlatZinc::BranchContext& context, Gecode::FlatZinc::AST::Call* call) {
+    using namespace Gecode;
+    validate(call->args->get_array());
+    Gecode::branch(context.home, context.ints, INT_VAR_NONE(), INT_VAL(maximum));
+    Gecode::branch(context.home, context.bools, BOOL_VAR_NONE(), BOOL_VAL_MAX());
+#ifdef GECODE_HAS_SET_VARS
+    Gecode::branch(context.home, context.sets, SET_VAR_NONE(), SET_VAL_MAX_INC());
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    Gecode::branch(context.home, context.floats, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MAX());
+#endif
 }

@@ -27,6 +27,7 @@
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <utility>
 
@@ -122,6 +123,104 @@ namespace Gecode {
                     throw ModelInvalidArgument(std::string(where) + ": invalid transition state");
         }
     } // namespace
+
+    void
+    regular(Model& model, const Model::IntExprArgs& x, int states, int symbols, const IntArgs& transitions, int initial,
+            const IntSet& finals, IntPropLevel ipl) {
+        const char* where = "regular(Model)";
+        const auto variables = ModelDetail::IntIdentity::extract(x, where);
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), where);
+        validate_propagation_level(ipl, where);
+        check_automaton_header(states, symbols, transitions.size(), initial, finals, where);
+        check_dfa_transitions(transitions, states, where);
+        if (variables.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw ModelLimitExceeded(std::string(where) + ": too many arguments");
+        for (IntRef variable : variables)
+            ModelDetail::construction_validate<ModelDetail::IntFamily>(s, variable.id(), where);
+
+        ModelDetail::StoreEdit edit(s, where);
+        auto& automata = edit.family(s.automata);
+        const std::uint32_t variable_first = edit.reserve(automata.variables, variables.size());
+        append_indexes(automata.variables, variables);
+        const std::uint32_t transition_first = edit.reserve(automata.regular_transitions, transitions.size());
+        for (int transition : transitions)
+            automata.regular_transitions.push_back(transition);
+        const std::uint32_t final_first = edit.reserve(automata.regular_finals, finals.size());
+        for (IntSetValues final(finals); final(); ++final)
+            automata.regular_finals.push_back(final.val());
+        const std::uint32_t record = edit.reserve(automata.regular_records, 1);
+        automata.regular_records.push_back({variable_first,
+                                            static_cast<std::uint32_t>(variables.size()),
+                                            transition_first,
+                                            static_cast<std::uint32_t>(transitions.size()),
+                                            final_first,
+                                            finals.size(),
+                                            states,
+                                            symbols,
+                                            1,
+                                            initial,
+                                            static_cast<unsigned char>(ipl),
+                                            {0, 0, 0}});
+        (void)edit.append_operation(ModelDetail::OperationKind::Regular, record);
+        edit.commit();
+    }
+
+    void
+    regular_nfa(Model& model, const Model::IntExprArgs& x, int states, int symbols, const IntSetArgs& transitions,
+                int initial, const IntSet& finals, IntPropLevel ipl) {
+        regular_nfa(model, x, states, 1, symbols, transitions, initial, finals, ipl);
+    }
+
+    void
+    regular_nfa(Model& model, const Model::IntExprArgs& x, int states, int symbol_min, int symbol_max,
+                const IntSetArgs& transitions, int initial, const IntSet& finals, IntPropLevel ipl) {
+        const char* where = "regular_nfa(Model)";
+        const auto variables = ModelDetail::IntIdentity::extract(x, where);
+        ModelDetail::Store& s = ModelDetail::construction_store(Access::store(model), where);
+        validate_propagation_level(ipl, where);
+        const std::int64_t symbol_count = static_cast<std::int64_t>(symbol_max) - symbol_min + 1;
+        check_automaton_header(states, symbol_count, transitions.size(), initial, finals, where);
+        const int symbols = static_cast<int>(symbol_count);
+        std::size_t targets = 0;
+        for (const IntSet& cell : transitions) {
+            targets += cell.size();
+            for (IntSetValues state(cell); state(); ++state)
+                if (state.val() < 1 || state.val() > states)
+                    throw ModelInvalidArgument(std::string(where) + ": invalid transition state");
+        }
+        for (IntRef variable : variables)
+            ModelDetail::construction_validate<ModelDetail::IntFamily>(s, variable.id(), where);
+        // Each cell is encoded as its target count followed by its targets.
+        const std::size_t encoded = static_cast<std::size_t>(transitions.size()) + targets;
+        ModelDetail::StoreEdit edit(s, where);
+        auto& automata = edit.family(s.automata);
+        const std::uint32_t variable_first = edit.reserve(automata.variables, variables.size());
+        append_indexes(automata.variables, variables);
+        const std::uint32_t transition_first = edit.reserve(automata.regular_transitions, encoded);
+        for (const IntSet& cell : transitions) {
+            automata.regular_transitions.push_back(cell.size());
+            for (IntSetValues state(cell); state(); ++state)
+                automata.regular_transitions.push_back(state.val());
+        }
+        const std::uint32_t final_first = edit.reserve(automata.regular_finals, finals.size());
+        for (IntSetValues state(finals); state(); ++state)
+            automata.regular_finals.push_back(state.val());
+        const std::uint32_t record = edit.reserve(automata.regular_records, 1);
+        automata.regular_records.push_back({variable_first,
+                                            static_cast<std::uint32_t>(variables.size()),
+                                            transition_first,
+                                            static_cast<std::uint32_t>(encoded),
+                                            final_first,
+                                            finals.size(),
+                                            states,
+                                            symbols,
+                                            symbol_min,
+                                            initial,
+                                            static_cast<unsigned char>(ipl),
+                                            {0, 0, 0}});
+        (void)edit.append_operation(ModelDetail::OperationKind::RegularNfa, record);
+        edit.commit();
+    }
 
     void
     cost_regular(Model& model, const Model::IntExprArgs& x, int states, int symbols, const IntArgs& transitions,

@@ -518,9 +518,9 @@ namespace Gecode {
         return *_home;
     }
 
-    ModelBrancherContext::ModelBrancherContext(ModelSpace& home,
-                                               const ModelDetail::DependencySpans& dependencies) noexcept
-        : ModelDependencyView(home, dependencies, "ModelBrancherContext"), _home(&home) {}
+    ModelBrancherContext::ModelBrancherContext(ModelSpace& home, const ModelDetail::DependencySpans& dependencies,
+                                               const Rnd* random) noexcept
+        : ModelDependencyView(home, dependencies, "ModelBrancherContext"), _home(&home), _random(random) {}
 
     Space&
     ModelBrancherContext::home() const noexcept {
@@ -902,6 +902,96 @@ namespace Gecode {
             compact(*this, family_variables<F>(*this), _runtime->retention[ModelDetail::family_index<F>()]);
         });
         _retained_only = true;
+    }
+
+    namespace {
+        /// Return the compiled integer that each restart relaxation selection
+        /// of \a runtime names, in selection order.
+        ModelDetail::Pool<std::uint32_t>
+        relaxation_variables(const ModelDetail::RuntimeDescriptor& runtime) {
+            const ModelDetail::RetentionMap& ints =
+                runtime.retention[ModelDetail::family_index<ModelDetail::IntFamily>()];
+            if (ints.positions.empty())
+                return runtime.relaxation;
+            ModelDetail::Pool<std::uint32_t> compiled_at(ints.count, ModelDetail::RetentionMap::unretained);
+            for (std::size_t i = 0; i < ints.positions.size(); i++)
+                if (ints.positions[i] != ModelDetail::RetentionMap::unretained)
+                    compiled_at[ints.positions[i]] = static_cast<std::uint32_t>(i);
+            ModelDetail::Pool<std::uint32_t> variables(runtime.relaxation.size(), 0);
+            for (std::size_t i = 0; i < runtime.relaxation.size(); i++)
+                variables[i] = compiled_at[runtime.relaxation[i]];
+            return variables;
+        }
+
+        /**
+         * Return, for each family of \a compiled variables, those that a
+         * space of \a runtime reads after its root: the variables of declared
+         * output, of a custom objective and of restart relaxation, which
+         * selects the compiled integers \a relaxed.
+         */
+        ModelDetail::FamilyArray<ModelDetail::BitPool>
+        post_root_reads(const ModelDetail::RuntimeDescriptor& runtime,
+                        const ModelDetail::FamilyArray<std::size_t>& compiled,
+                        const ModelDetail::Pool<std::uint32_t>& relaxed) {
+            ModelDetail::FamilyArray<ModelDetail::BitPool> read;
+            for (std::size_t family = 0; family < ModelDetail::family_count; family++)
+                read[family] = ModelDetail::BitPool(compiled[family], false);
+            if (runtime.output)
+                ModelDetail::mark_output_reads(*runtime.output, runtime.handles.get(), read);
+            if (runtime.custom_objective && runtime.handles)
+                ModelDetail::mark_dependency_reads(*runtime.handles, objective_dependencies(*runtime.custom_objective),
+                                                   read);
+            ModelDetail::BitPool& ints = read[ModelDetail::family_index<ModelDetail::IntFamily>()];
+            for (std::uint32_t variable : relaxed)
+                ints.set(variable, true);
+            return read;
+        }
+
+        /// Return \a map keeping only the variables that \a read flags.
+        ModelDetail::RetentionMap
+        narrowed_map(const ModelDetail::RetentionMap& map, const ModelDetail::BitPool& read) {
+            const std::size_t compiled = read.size();
+            ModelDetail::RetentionMap narrowed;
+            narrowed.positions = ModelDetail::Pool<std::uint32_t>(compiled, ModelDetail::RetentionMap::unretained);
+            for (std::size_t i = 0; i < compiled; i++)
+                if (read[i] && (map.positions.empty() || map.positions[i] != ModelDetail::RetentionMap::unretained))
+                    narrowed.positions[i] = narrowed.count++;
+            if (narrowed.count == compiled)
+                return {};
+            return narrowed;
+        }
+
+        /// Return the positions of the compiled \a variables in a space that
+        /// \a map retains, which keeps each of them.
+        ModelDetail::Pool<std::uint32_t>
+        space_positions(const ModelDetail::RetentionMap& map, const ModelDetail::Pool<std::uint32_t>& variables) {
+            const ModelDetail::Pool<std::uint32_t>* positions = map.positions.empty() ? nullptr : &map.positions;
+            ModelDetail::Pool<std::uint32_t> retained(variables.size(), 0);
+            for (std::size_t i = 0; i < variables.size(); i++) {
+                retained[i] = retained_index(positions, variables[i]);
+                assert(retained[i] != ModelDetail::RetentionMap::unretained);
+            }
+            return retained;
+        }
+    } // namespace
+
+    void
+    ModelSpace::finish_output_retention() {
+        if (_retained_only)
+            return;
+        ModelDetail::FamilyArray<std::size_t> compiled{};
+        ModelDetail::for_each_family([this, &compiled]<class F>(std::type_identity<F>) {
+            compiled[ModelDetail::family_index<F>()] = static_cast<std::size_t>(family_variables<F>(*this).size());
+        });
+        const ModelDetail::Pool<std::uint32_t> relaxed = relaxation_variables(*_runtime);
+        const ModelDetail::FamilyArray<ModelDetail::BitPool> read = post_root_reads(*_runtime, compiled, relaxed);
+        auto narrowed = std::make_shared<ModelDetail::RuntimeDescriptor>(*_runtime);
+        for (std::size_t family = 0; family < ModelDetail::family_count; family++)
+            narrowed->retention[family] = narrowed_map(_runtime->retention[family], read[family]);
+        narrowed->relaxation =
+            space_positions(narrowed->retention[ModelDetail::family_index<ModelDetail::IntFamily>()], relaxed);
+        _runtime = std::move(narrowed);
+        finish_retention();
     }
 
     ModelSpace::ModelSpace(ModelSpace& s)

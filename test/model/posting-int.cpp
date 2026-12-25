@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/flatzinc.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -524,6 +525,193 @@ namespace Test::Model { namespace {
             return true;
         }
     } order_sort;
+
+    /// Whether fixing two swapped variables to \a a and \a b under var_perm_sym
+    /// at level \a l is feasible exactly when \a feasible
+    bool
+    swap_symmetry_agrees(ModelCompileLevel l, int a, int b, bool feasible) {
+        Gecode::Model m;
+        auto x = m.int_vars(2, 0, 1);
+        rel(m, Gecode::Model::IntExpr(x[0]) == a);
+        rel(m, Gecode::Model::IntExpr(x[1]) == b);
+        var_perm_sym(m, {x[0], x[1]}, {0, 1, 1, 0}, 2);
+        return (m.compile(l).root()->status() != SS_FAILED) == feasible;
+    }
+
+    /// var_perm_sym and var_sqr_sym break symmetries and lower at every level
+    class OrderStaticSymmetryLowering : public Test::Base {
+    public:
+        OrderStaticSymmetryLowering() : Test::Base("Model::Posting::Order::StaticSymmetry::Lowering") {}
+        bool
+        run() override {
+            for (auto l : order_levels) {
+                if (!swap_symmetry_agrees(l, 0, 1, true) || !swap_symmetry_agrees(l, 1, 0, false))
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                auto x = m.int_vars(3, 0, 2);
+                const auto r = Inspector::revision(m);
+                var_perm_sym(m, {x[0], x[1], x[2]}, {0, 1, 2}, 1);
+                if (Inspector::revision(m) != r || m.operation_count() != 0)
+                    return false;
+            }
+            for (auto l : order_levels) {
+                for (bool canonical : {true, false}) {
+                    Gecode::Model m;
+                    auto x = m.int_vars(4, 0, 3);
+                    for (int i = 0; i < 4; i++)
+                        rel(m, Gecode::Model::IntExpr(x[i]) == (canonical ? i : 3 - i));
+                    var_sqr_sym(m, {x[0], x[1], x[2], x[3]}, 2);
+                    auto c = m.compile(l);
+                    if (((c.root()->status() != SS_FAILED) != canonical))
+                        return false;
+                }
+                for (const std::vector<int>& action : {std::vector<int>{2, 0, 3, 1}, std::vector<int>{1, 0, 3, 2}}) {
+                    Gecode::Model m;
+                    auto x = m.int_vars(4, 0, 3);
+                    for (int i = 0; i < 4; i++)
+                        rel(m, Gecode::Model::IntExpr(x[i]) == action[i]);
+                    var_sqr_sym(m, {x[0], x[1], x[2], x[3]}, 2);
+                    if (m.compile(l).root()->status() != SS_FAILED)
+                        return false;
+                }
+            }
+            {
+                Gecode::Model source;
+                auto x = source.int_vars(2, 0, 1);
+                Gecode::Model copy(source);
+                var_perm_sym(copy, {x[0], x[0]}, {0, 1, 1, 0, 1, 0}, 3);
+                auto c = copy.compile();
+                auto root = c.root(), again = c.root();
+                if (!root || !again || root->status() == SS_FAILED)
+                    return false;
+                std::unique_ptr<Space> clone(root->clone());
+                if (!clone)
+                    return false;
+                Gecode::Model square(source);
+                var_sqr_sym(square, {x[0], x[0], x[0], x[0]}, 2);
+                auto sc = square.compile();
+                auto sr = sc.root();
+                if (!sr || !sc.root() || sr->status() == SS_FAILED)
+                    return false;
+                std::unique_ptr<Space> square_clone(sr->clone());
+                if (!square_clone)
+                    return false;
+            }
+            return true;
+        }
+    } order_static_symmetry_lowering;
+
+    /// Invalid, empty, trivial and foreign symmetry postings leave the model unchanged
+    class OrderStaticSymmetryRejection : public Test::Base {
+    public:
+        OrderStaticSymmetryRejection() : Test::Base("Model::Posting::Order::StaticSymmetry::Rejection") {}
+        bool
+        run() override {
+            {
+                Gecode::Model m;
+                auto x = m.int_vars(3, 0, 2);
+                if (!rejects<ModelInvalidArgument>(m, [&] { var_perm_sym(m, {x[0], x[1], x[2]}, {0, 0, 2}, 1); }) ||
+                    !rejects<Int::ArgumentSizeMismatch>(m, [&] { var_perm_sym(m, {x[0], x[1], x[2]}, {0, 1}, 1); }) ||
+                    !rejects<ModelInvalidArgument>(m, [&] { var_perm_sym(m, {x[0], x[1], x[2]}, {}, 0); }) ||
+                    !rejects<Int::ArgumentSizeMismatch>(m, [&] { var_sqr_sym(m, {x[0], x[1], x[2]}, 2); }))
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                std::vector<IntRef> x;
+                var_perm_sym(m, x, {}, 2);
+                var_sqr_sym(m, x, 0);
+                if (m.operation_count() != 0)
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                auto x = m.int_var(0, 0);
+                const auto r = Inspector::revision(m);
+                var_sqr_sym(m, {x}, 1);
+                if (Inspector::revision(m) != r || m.operation_count() != 0)
+                    return false;
+            }
+            Gecode::Model a, b;
+            auto x = a.int_var(0, 1);
+            return rejects<ModelInvalidHandle>(b, [&] { var_perm_sym(b, {x}, {0}, 1); }) &&
+                   rejects<ModelInvalidHandle>(b, [&] { var_sqr_sym(b, {x}, 1); });
+        }
+    } order_static_symmetry_rejection;
+
+    /// Static symmetry at size, under cse, interleaved and against flat lex
+    class OrderStaticSymmetryBoundaries : public Test::Base {
+    public:
+        OrderStaticSymmetryBoundaries() : Test::Base("Model::Posting::Order::StaticSymmetry::Boundaries") {}
+        bool
+        run() override {
+            {
+                Gecode::Model m;
+                auto x = m.int_vars(64, 0, 1);
+                IntArgs p(128);
+                for (int i = 0; i < 64; i++) {
+                    p[i] = i;
+                    p[64 + i] = (i + 1) % 64;
+                }
+                var_perm_sym(m, std::vector<IntRef>(x.begin(), x.end()), p, 2);
+                if (m.compile().root()->status() == SS_FAILED)
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                (void)m.int_aux(0, 1);
+                auto x = m.int_vars(2, 0, 1);
+                var_perm_sym(m, {x[0], x[1]}, {0, 1, 1, 0}, 2);
+                var_perm_sym(m, {x[0], x[1]}, {0, 1, 1, 0}, 2);
+                if (m.compile(ModelCompileLevel::Advanced).root()->status() == SS_FAILED)
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                auto x = m.int_vars(64, 0, 1);
+                var_sqr_sym(m, std::vector<IntRef>(x.begin(), x.end()), 8);
+                if (m.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED)
+                    return false;
+            }
+            {
+                Gecode::Model m;
+                auto x = m.int_vars(3, 0, 2);
+                rel(m, {x[0], x[1]}, IRT_LQ);
+                var_perm_sym(m, {x[0], x[1], x[2]}, {0, 1, 2, 1, 0, 2}, 2);
+                rel(m, {x[1], x[2]}, IRT_GQ);
+                if (m.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED)
+                    return false;
+            }
+            {
+                for (int a = 0; a < 2; a++)
+                    for (int b = 0; b < 2; b++)
+                        for (int c = 0; c < 2; c++) {
+                            Gecode::Model high;
+                            auto x = high.int_vars(3, 0, 1);
+                            rel(high, Gecode::Model::IntExpr(x[0]) == a);
+                            rel(high, Gecode::Model::IntExpr(x[1]) == b);
+                            rel(high, Gecode::Model::IntExpr(x[2]) == c);
+                            var_perm_sym(high, {x[0], x[1], x[2]}, {0, 1, 2, 1, 0, 2, 1, 2, 0}, 3);
+                            Gecode::Model flat;
+                            auto y = flat.int_vars(3, 0, 1);
+                            rel(flat, Gecode::Model::IntExpr(y[0]) == a);
+                            rel(flat, Gecode::Model::IntExpr(y[1]) == b);
+                            rel(flat, Gecode::Model::IntExpr(y[2]) == c);
+                            rel(flat, {y[0], y[1], y[2]}, IRT_LQ, {y[1], y[0], y[2]});
+                            rel(flat, {y[0], y[1], y[2]}, IRT_LQ, {y[1], y[2], y[0]});
+                            rel(flat, {y[0], y[1], y[2]}, IRT_LQ, {y[2], y[0], y[1]});
+                            rel(flat, {y[0], y[1], y[2]}, IRT_LQ, {y[0], y[2], y[1]});
+                            rel(flat, {y[0], y[1], y[2]}, IRT_LQ, {y[2], y[1], y[0]});
+                            if ((high.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED) !=
+                                (flat.compile(ModelCompileLevel::Direct).root()->status() == SS_FAILED))
+                                return false;
+                        }
+            }
+            return true;
+        }
+    } order_static_symmetry_boundaries;
 
     class OrderValidation : public Test::Base {
     public:

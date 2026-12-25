@@ -851,17 +851,20 @@ compare levels on your own models before changing the default.
 Levels can post different propagators, so propagation and node counts can
 differ between levels even though the solutions are the same.
 
-Programs that use the driver take the same choices on the command line:
+Programs that use the driver, and `fzn-gecode`, take the same choices on the
+command line:
 
 ```sh
 model-quickstart-queens -model-optimization O2 -model-disable-passes cse 8
+fzn-gecode -model-optimization O3 -model-pipeline model.fzn
 ```
 
 `-model-optimization` selects the level, and `-model-enable-passes` and
 `-model-disable-passes` take comma-separated pass names, as `enable_passes`
 and `disable_passes` do. To see which passes a choice selects, call
-`model_compile_pipeline(options)`.
-[Running with the driver](#running-with-the-driver) lists all options.
+`model_compile_pipeline(options)`, or use `-model-pipeline` with `fzn-gecode`.
+[Running with the driver](#running-with-the-driver) and
+[fzn-gecode](fzn-gecode.md) list all options.
 
 ## More about models
 
@@ -928,6 +931,18 @@ copy the actors it posted. Compilation keeps the declared variables, Aux ones
 included, and resolves them to the compiled variables. Model copies share the
 callback object, so mutable state that it captures needs synchronization.
 
+## FlatZinc
+
+The installed `fzn-gecode` records each FlatZinc instance as a model and
+compiles it at `O1` by default. It accepts the level and pass options above,
+and `-model-pipeline` prints the selected passes;
+[Running FlatZinc with fzn-gecode](fzn-gecode.md) describes its Model options.
+Operations that exist only for FlatZinc and MiniZinc spellings, such as
+one-based graph constraints, `regular` with a transition table and
+`seq_precede_chain`, live in `gecode/model/flatzinc.hh`, an internal header
+that is not installed. C++ models use the general headers, which offer
+`extensional` with a `DFA` and `precede` with an array of values instead.
+
 ## Further reading
 
 - [Migrating to Model](migration.md) maps `Space` subclasses and MiniModel
@@ -936,6 +951,8 @@ callback object, so mutable state that it captures needs synchronization.
   `assign` accept.
 - [Model exceptions](exceptions.md) lists the exception types and calls that
   throw them.
+- [Running FlatZinc with fzn-gecode](fzn-gecode.md) describes the Model
+  options of `fzn-gecode`.
 - [Adding a variable family](variable-families.md) lists what a new native
   variable type touches when it becomes a Model family.
 - The `examples/` directory holds the Gecode examples, written with Model,

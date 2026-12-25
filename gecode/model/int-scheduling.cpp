@@ -27,6 +27,7 @@
  *  OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  *  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+#include <gecode/model/flatzinc.hh>
 #include <gecode/model/posting-internal.hpp>
 #include <optional>
 #include <utility>
@@ -183,7 +184,63 @@ namespace Gecode {
             (void)edit.append_operation(ModelDetail::OperationKind::CumulativeScheduling, record);
             edit.commit();
         }
+        /// Record a FlexibleUnary, or with \a presences an OptionalFlexibleUnary,
+        /// over \a starts and variable \a durations.
+        void
+        record_flexible_unary(Model& model, std::span<const IntRef> starts, std::span<const IntRef> durations,
+                              std::optional<std::span<const BoolRef>> presences, IntPropLevel ipl) {
+            const char* where = presences ? "gecode_schedule_unary(Model,optional)" : "gecode_schedule_unary(Model)";
+            auto& s = construction_store(Access::store(model), where);
+            const std::size_t n = starts.size();
+            if (durations.size() != n || (presences && presences->size() != n))
+                throw Int::ArgumentSizeMismatch(where);
+            validate_propagation_level(ipl, where);
+            for (std::size_t i = 0; i < n; i++) {
+                validate_int(s, starts[i].id(), where);
+                validate_int(s, durations[i].id(), where);
+                const auto& duration = s.int_domains[handle_index(durations[i].id())];
+                Int::Limits::nonnegative(duration.min, where);
+                Int::Limits::check(
+                    static_cast<long long>(s.int_domains[handle_index(starts[i].id())].max) + duration.max, where);
+                if (presences)
+                    validate_bool(s, (*presences)[i].id(), where);
+            }
+            ModelDetail::StoreEdit edit(s, where);
+            auto& scheduling = edit.family(s.scheduling);
+            // The starts are followed by the durations.
+            const std::uint32_t variable_first = edit.reserve(scheduling.cumulative_variables, 2U * n);
+            append_indexes(scheduling.cumulative_variables, starts);
+            append_indexes(scheduling.cumulative_variables, durations);
+            const std::uint32_t presence_first = edit.reserve(scheduling.presences, presences ? n : 0);
+            if (presences)
+                append_indexes(scheduling.presences, *presences);
+            const std::uint32_t value_first = static_cast<std::uint32_t>(scheduling.cumulative_values.size());
+            const std::uint32_t record = edit.reserve(scheduling.cumulative_records, 1);
+            scheduling.cumulative_records.push_back(
+                {variable_first, value_first, presence_first, static_cast<std::uint32_t>(n), 0, 0,
+                 presences ? ModelDetail::CumulativeSchedulingKind::OptionalFlexibleUnary
+                           : ModelDetail::CumulativeSchedulingKind::FlexibleUnary,
+                 1, static_cast<unsigned char>(ipl), 0});
+            (void)edit.append_operation(ModelDetail::OperationKind::CumulativeScheduling, record);
+            edit.commit();
+        }
     } // namespace
+
+    // FlatZinc frontend entry points declared in <gecode/model/flatzinc.hh>.
+    void
+    gecode_schedule_unary(Model& m, const Model::IntExprArgs& s, const Model::IntExprArgs& d, IntPropLevel p) {
+        const char* where = "gecode_schedule_unary(Model)";
+        record_flexible_unary(m, view(ModelDetail::IntIdentity::extract(s, where)),
+                              view(ModelDetail::IntIdentity::extract(d, where)), std::nullopt, p);
+    }
+    void
+    gecode_schedule_unary(Model& m, const Model::IntExprArgs& s, const Model::IntExprArgs& d,
+                          const Model::BoolExprArgs& present, IntPropLevel p) {
+        const char* where = "gecode_schedule_unary(Model,optional)";
+        const auto presences = ModelDetail::BoolIdentity::extract(present, where);
+        record_flexible_unary(m, view(ModelDetail::IntIdentity::extract(s, where)),
+                              view(ModelDetail::IntIdentity::extract(d, where)), view(presences), p);
+    }
 
     void
     cumulative(Model& m, const Model::IntExpr& c, const Model::IntExprArgs& s, const Model::IntExprArgs& d,

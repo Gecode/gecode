@@ -30,6 +30,10 @@
 %
 %
 
+% The reified form keeps the standard decomposition. Its construction for a
+% native regular fails on values outside 1..S instead of reifying them to false.
+fzn_regular_is_decomposed = true;
+
 predicate gecode_regular(array[int] of var int: x, int: Q, int: S,
                          array[int] of int: d, int: q0, set of int: F);
 

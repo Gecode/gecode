@@ -73,8 +73,10 @@ predicate fzn_cumulative(
   elseif length(s) = 1 then
     (d[min(index_set(d))] > 0 -> r[min(index_set(r))] <= b)
   elseif lb(b) < 0 then
-    % Retain the legacy treatment of negative capacity domains.
-    gecode_cumulatives(s, d, r, b)
+    let {
+      var 0..2147483646: capacity = b;
+    } in
+    fzn_cumulative(s, d, r, capacity)
   else
     let {
       % Model-level task bounds must fit Gecode's implicit integer domain.
