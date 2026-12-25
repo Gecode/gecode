@@ -152,6 +152,17 @@ namespace Test::Model { namespace {
                                  model.matrix(set_auxiliaries, 3, 4)))
                 return false;
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            const auto reals = model.float_vars(12, 0.0, 1.0);
+            if (!iterators_agree(model, model.matrix(reals, 4, 3), other.matrix(other.float_vars(12, 0.0, 1.0), 4, 3),
+                                 model.matrix(reals, 3, 4)))
+                return false;
+            const auto real_auxiliaries = model.float_auxs(12, 0.0, 1.0);
+            if (!iterators_agree(model, model.matrix(real_auxiliaries, 4, 3),
+                                 other.matrix(other.float_auxs(12, 0.0, 1.0), 4, 3),
+                                 model.matrix(real_auxiliaries, 3, 4)))
+                return false;
+#endif
             const auto integer_auxiliaries = model.int_auxs(12, 0, 11);
             const auto boolean_auxiliaries = model.bool_auxs(12);
             return iterators_agree(model, model.matrix(integers, 4, 3), other.matrix(other.int_vars(12, 0, 11), 4, 3),
@@ -165,7 +176,7 @@ namespace Test::Model { namespace {
                                    other.matrix(other.bool_auxs(12), 4, 3), model.matrix(boolean_auxiliaries, 3, 4));
         }
     } matrix_iterator_lifetime;
-#ifdef GECODE_HAS_SET_VARS
+#if defined(GECODE_HAS_SET_VARS) || defined(GECODE_HAS_FLOAT_VARS)
 
     class MatrixSelections : public Test::Base {
         /// Return the first solution of a depth-first search of \a model.
@@ -175,6 +186,7 @@ namespace Test::Model { namespace {
             DFS<ModelSpace> search(root.get());
             return std::unique_ptr<ModelSpace>(search.next());
         }
+#ifdef GECODE_HAS_SET_VARS
         /// Whether set constraints posted on a row, a column and a slice
         /// solve to the values they force.
         static bool
@@ -201,12 +213,44 @@ namespace Test::Model { namespace {
                    values[1].max() == 4 && values[2].min() == 1 && values[2].max() == 2 && values[3].min() == 3 &&
                    values[3].max() == 4 && values[3].size() == 2U && column.size() == 2U && column[1].max() == 2;
         }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Whether float constraints posted on a row, a column and a slice
+        /// solve to the values they force.
+        static bool
+        posts_float_selections() {
+            Gecode::Model model;
+            const auto reals = model.float_vars(4, 0.0, 10.0);
+            const auto grid = model.matrix(reals, 2, 2);
+            rel(model, grid(0, 0) == 1.0);
+            linear(model, FloatValArgs({1.0, 1.0}), grid.row(0), FRT_EQ, 4.0);
+            rel(model, grid.column(1), FRT_LQ);
+            rel(model, grid.column(1), FRT_GQ);
+            linear(model, FloatValArgs({FloatVal(2.0)}), grid.slice(0, 1, 1, 2), FRT_EQ, 5.0);
+            branch(model, grid, FLOAT_VAR_NONE(), FLOAT_VAL_SPLIT_MIN());
+            if (!rejects<ModelInvalidArgument>(model, [&] { (void)model.matrix(reals, 3, 2); }))
+                return false;
+            const auto solution = first_solution(model);
+            return solution &&
+                   solution->values(grid) ==
+                       std::vector<FloatVal>({FloatVal(1.0), FloatVal(3.0), FloatVal(2.5), FloatVal(3.0)}) &&
+                   solution->values(grid.row(1)) == std::vector<FloatVal>({FloatVal(2.5), FloatVal(3.0)});
+        }
+#endif
 
     public:
         MatrixSelections() : Test::Base("Model::Runtime::Output::MatrixSelections") {}
         bool
         run() override {
-            return check(posts_set_selections(), "set matrix selections");
+#ifdef GECODE_HAS_SET_VARS
+            if (!check(posts_set_selections(), "set matrix selections"))
+                return false;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            if (!check(posts_float_selections(), "float matrix selections"))
+                return false;
+#endif
+            return true;
         }
     } matrix_selections;
 #endif
@@ -429,6 +473,13 @@ namespace Test::Model { namespace {
             output_text(model, "|");
             output(model, model.matrix(sets, 2, 2).column(1), format);
 #endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto reals = model.float_vars(4, 0.0, 4.0);
+            for (int i = 0; i < 4; i++)
+                rel(model, reals[i] == i + 0.5);
+            output_text(model, "|");
+            output(model, model.matrix(reals, 2, 2), format);
+#endif
             auto compiled = model.compile();
             auto root = compiled.root();
             if (root->status() != SS_SOLVED)
@@ -437,6 +488,10 @@ namespace Test::Model { namespace {
             expected << "1,0; 0,1";
 #ifdef GECODE_HAS_SET_VARS
             expected << '|' << root->var(sets[1]) << "; " << root->var(sets[3]);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            expected << '|' << root->var(reals[0]).val() << ',' << root->var(reals[1]).val() << "; "
+                     << root->var(reals[2]).val() << ',' << root->var(reals[3]).val();
 #endif
             compiled.render(rendered, *root);
             return check(rendered.str() == expected.str(), "family matrix output");
@@ -549,6 +604,66 @@ namespace Test::Model { namespace {
                    rejects<ModelInvalidState>(model, [&] { (void)root->values({b[1]}); });
         }
     } partial_output;
+#ifdef GECODE_HAS_FLOAT_VARS
+
+    class PartialFloatOutput : public Test::Base {
+    public:
+        PartialFloatOutput() : Test::Base("Model::Runtime::Output::PartialFloat") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            FloatRef fixed = model.float_var(1.5, 1.5);
+            auto values = model.float_vars(2, 1.0, 2.0);
+            rel(model, values[0], FRT_EQ, 1.25);
+            output(model, fixed);
+            output_text(model, "/");
+            ModelOutputFormat format;
+            format.separator = " <> ";
+            output(model, values, format);
+            ModelDependencies dependencies;
+            dependencies.floats = {values[1]};
+            output_callback(model, "float-domain", dependencies, [&model, fixed, values](ModelOutputContext& context) {
+                if (!rejects<ModelInvalidHandle>(model, [&] { (void)context.var(fixed); }) ||
+                    !rejects<ModelInvalidState>(model, [&] { (void)context.float_value(0); }))
+                    throw std::logic_error("undeclared or unassigned float was accessible");
+                if (context.float_med(0) != context.var(values[1]).med())
+                    throw std::logic_error("float median differs from domain");
+                context.stream() << '/' << context.var(values[1]);
+            });
+            auto compiled = model.compile();
+            auto root = compiled.root();
+            if (root->status() == SS_FAILED || !root->var(values[0]).assigned() || root->var(values[1]).assigned())
+                return false;
+            std::ostringstream expected, rendered;
+            expected << root->var(fixed).val() << '/' << root->var(values[0]).val() << " <> " << root->var(values[1])
+                     << '/' << root->var(values[1]);
+            compiled.render(rendered, *root);
+            return rendered.str() == expected.str() &&
+                   rejects<ModelInvalidState>(model, [&] { (void)root->values({values[1]}); });
+        }
+    } partial_float_output;
+
+    /// Float output keeps the precision of the render stream
+    class FloatOutputPrecision : public Test::Base {
+    public:
+        FloatOutputPrecision() : Test::Base("Model::Runtime::Output::FloatPrecision") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            FloatRef x = model.float_var(1.0 / 3.0, 1.0 / 3.0);
+            output(model, x);
+            auto compiled = model.compile();
+            auto root = compiled.root();
+            if (root->status() == SS_FAILED)
+                return false;
+            std::ostringstream expected, rendered;
+            expected << std::setprecision(17) << root->var(x).val();
+            rendered << std::setprecision(17);
+            compiled.render(rendered, *root);
+            return rendered.str() == expected.str();
+        }
+    } float_output_precision;
+#endif
 #ifdef GECODE_HAS_SET_VARS
 
     class PartialSetOutput : public Test::Base {
