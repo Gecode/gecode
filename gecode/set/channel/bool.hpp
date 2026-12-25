@@ -91,13 +91,8 @@ namespace Gecode::Set::Channel {
         if (assigned)
             Gecode::Int::BoolView::schedule(home, *this, Gecode::Int::ME_BOOL_VAL);
         View::schedule(home, *this, y.assigned() ? ME_SET_VAL : ME_SET_BB);
-        if (y.assigned()) {
-            if (y.glb_size() == static_cast<unsigned int>(y.glb_max() - y.glb_min() + 1)) {
-                new (&delta) SetDelta(y.glb_min(), y.glb_max(), 2, 0);
-            } else {
-                new (&delta) SetDelta(2, 0, 2, 0);
-            }
-        }
+        // The first propagation must take all of the set's bounds into account
+        new (&delta) SetDelta(2, 0, 2, 0);
         (void)new (home) IndexAdvisor(home, *this, co, -1);
     }
 
@@ -252,7 +247,7 @@ namespace Gecode::Set::Channel {
                         if ((delta.lub_min() <= d.lub_min() && delta.lub_max() >= d.lub_min()) ||
                             (delta.lub_min() <= d.lub_max() && delta.lub_max() >= d.lub_max())) {
                             new (&delta)
-                                SetDelta(delta.lub_min(), delta.lub_max(), std::min(delta.lub_min(), d.lub_min()),
+                                SetDelta(delta.glb_min(), delta.glb_max(), std::min(delta.lub_min(), d.lub_min()),
                                          std::max(delta.lub_max(), d.lub_max()));
                         } else {
                             new (&delta) SetDelta(delta.glb_min(), delta.glb_max(), 2, 0);

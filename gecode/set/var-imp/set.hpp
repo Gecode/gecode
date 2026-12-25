@@ -50,41 +50,49 @@ namespace Gecode::Set {
         assert(lub.card() == lub.size());
     }
 
+    forceinline bool
+    SetVarImp::assigned() const {
+        return glb.size() == lub.size();
+    }
+
+    forceinline void
+    SetVarImp::init_card(Space& home, unsigned int card_min, unsigned int card_max) {
+        glb.card(std::max(card_min, glb.size()));
+        lub.card(std::min(card_max, lub.size()));
+        if (assigned())
+            return;
+        if (glb.card() == lub.size())
+            glb.become(home, lub);
+        else if (lub.card() == glb.size())
+            lub.become(home, glb);
+    }
+
     forceinline
     SetVarImp::SetVarImp(Space& home, int lb_min, int lb_max, int ub_min, int ub_max, unsigned int card_min,
                          unsigned int card_max)
         : SetVarImpBase(home), lub(home, ub_min, ub_max), glb(home, lb_min, lb_max) {
-        glb.card(std::max(card_min, glb.size()));
-        lub.card(std::min(card_max, lub.size()));
+        init_card(home, card_min, card_max);
     }
 
     forceinline
     SetVarImp::SetVarImp(Space& home, const IntSet& the_glb, int ub_min, int ub_max, unsigned int card_min,
                          unsigned int card_max)
         : SetVarImpBase(home), lub(home, ub_min, ub_max), glb(home, the_glb) {
-        glb.card(std::max(card_min, glb.size()));
-        lub.card(std::min(card_max, lub.size()));
+        init_card(home, card_min, card_max);
     }
 
     forceinline
     SetVarImp::SetVarImp(Space& home, int lb_min, int lb_max, const IntSet& the_lub, unsigned int card_min,
                          unsigned int card_max)
         : SetVarImpBase(home), lub(home, the_lub), glb(home, lb_min, lb_max) {
-        glb.card(std::max(card_min, glb.size()));
-        lub.card(std::min(card_max, lub.size()));
+        init_card(home, card_min, card_max);
     }
 
     forceinline
     SetVarImp::SetVarImp(Space& home, const IntSet& the_glb, const IntSet& the_lub, unsigned int card_min,
                          unsigned int card_max)
         : SetVarImpBase(home), lub(home, the_lub), glb(home, the_glb) {
-        glb.card(std::max(card_min, glb.size()));
-        lub.card(std::min(card_max, lub.size()));
-    }
-
-    forceinline bool
-    SetVarImp::assigned() const {
-        return glb.size() == lub.size();
+        init_card(home, card_min, card_max);
     }
 
     forceinline unsigned int

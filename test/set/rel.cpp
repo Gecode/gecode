@@ -163,6 +163,36 @@ namespace Test::Set::Rel {
         }
     };
 
+    /// %Test for the order of a union that is stored in an unrestricted variable
+    class UnionOrder : public SetTest {
+    public:
+        /// Create and register test
+        UnionOrder() : SetTest("Rel::UnionOrder", 3, IntSet(0, 2)) {}
+        /// Test whether \a v is in set \a i of \a x
+        static bool
+        in(int v, const SetAssignment& x, int i) {
+            Iter::Ranges::Singleton s(v, v);
+            CountableSetRanges xr(x.lub, x[i]);
+            return Iter::Ranges::subset(s, xr);
+        }
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            for (int v = 0; v <= 2; v++) {
+                if ((in(v, x, 0) || in(v, x, 1)) != in(v, x, 2))
+                    return in(v, x, 2);
+            }
+            return true;
+        }
+        /// Post constraint on \a x
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            SetVar z(home, IntSet::empty, Gecode::Set::Limits::min, Gecode::Set::Limits::max);
+            Gecode::rel(home, z, SRT_LQ, x[2]);
+            Gecode::rel(home, x[0], SOT_UNION, x[1], SRT_EQ, z);
+        }
+    };
+
     RelBin _relbin_eq(Gecode::SRT_EQ, false);
     RelBin _relbin_lq(Gecode::SRT_LQ, false);
     RelBin _relbin_lt(Gecode::SRT_LT, false);
@@ -185,6 +215,7 @@ namespace Test::Set::Rel {
     RelBin _relbin_shared_cmpl(Gecode::SRT_COMPLEMENT, true);
 
     ITE _ite;
+    UnionOrder _union_order;
     //@}
 
 } // namespace Test::Set::Rel

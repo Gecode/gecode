@@ -243,21 +243,20 @@ namespace Test::Set::Var {
 
     ViewCompare view_compare;
 
+    /// Space for the variables of a test
+    class Fixture : public Gecode::Space {
+    public:
+        Fixture() = default;
+        // NOLINTNEXTLINE(modernize-use-equals-default)
+        Fixture(Fixture& fixture) : Gecode::Space(fixture) {}
+        Gecode::Space*
+        copy() override {
+            return new Fixture(*this);
+        }
+    };
+
     /// %Test default construction of value iterators
     class DefaultValues : public ::Test::Base {
-    private:
-        /// Space for the variable behind the iterators
-        class Fixture : public Gecode::Space {
-        public:
-            Fixture() = default;
-            // NOLINTNEXTLINE(modernize-use-equals-default)
-            Fixture(Fixture& fixture) : Gecode::Space(fixture) {}
-            Gecode::Space*
-            copy() override {
-                return new Fixture(*this);
-            }
-        };
-
     public:
         /// Create and register test
         DefaultValues() : ::Test::Base("Set::Var::DefaultValues") {}
@@ -278,6 +277,27 @@ namespace Test::Set::Var {
     };
 
     DefaultValues default_values;
+
+    /// %Test that a variable fixed by its initial cardinality is assigned
+    class FixedByCard : public ::Test::Base {
+    public:
+        /// Create and register test
+        FixedByCard() : ::Test::Base("Set::Var::FixedByCard") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode;
+            Fixture home;
+            SetVar full(home, IntSet::empty, IntSet(1, 2), 2);
+            SetVar least(home, IntSet(1, 1), IntSet(1, 2), 0, 1);
+            SetVar x(home, IntSet::empty, IntSet(1, 2));
+            rel(home, x, SRT_EQ, full);
+            return full.assigned() && (full.glb_size() == 2) && least.assigned() && (least.lub_size() == 1) &&
+                   (home.status() == SS_SOLVED) && x.assigned();
+        }
+    };
+
+    FixedByCard fixed_by_card;
 
 } // namespace Test::Set::Var
 // STATISTICS: test-set

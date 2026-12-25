@@ -460,6 +460,25 @@ namespace Test::Set::Dom {
         }
     };
 
+    /// %Test for a set that is not a subset of a domain, with only one value outside the domain
+    class DomNotSub : public SetTest {
+    public:
+        /// Create and register test
+        DomNotSub() : SetTest("Dom::Dom::NotSub", 1, IntSet(0, 2)) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            CountableSetRanges xr(x.lub, x[0]);
+            return in(0, xr);
+        }
+        /// Post constraint on \a x
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            Gecode::dom(home, x[0], SRT_SUB, IntSet(1, 2), BoolVar(home, 0, 0));
+        }
+    };
+    DomNotSub _dom_not_sub;
+
     /// %Test for cardinality range
     class CardRange : public SetTest {
     public:

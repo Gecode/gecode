@@ -85,7 +85,7 @@ namespace Gecode::Int::Branch {
     template <class View>
     forceinline int
     ValSelAvg<View>::val(const Space&, View x, int) {
-        return (x.width() == 2U) ? x.min() : ((x.min() + x.max()) / 2);
+        return (x.width() == 2U) ? x.min() : static_cast<int>((static_cast<long long int>(x.min()) + x.max()) / 2);
     }
 
     template <class View, class Random>

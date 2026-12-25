@@ -234,7 +234,7 @@ namespace Test::Set::Int {
         /// %Test whether \a x is solution
         bool
         solution(const SetAssignment& x) const override {
-            CountableSetRanges xr(x.lub, x[0]);
+            CountableSetRanges xr(x.lub, x[0]), xs(x.lub, x[0]);
             IntSet is(x.int_value(), x.int_value());
             IntSetRanges dr(is);
             Gecode::SetRelType rsrt = srt;
@@ -250,6 +250,10 @@ namespace Test::Set::Int {
                     break;
                 }
             }
+            // Whether {y} equals x, and whether it is before x in the order on sets
+            IntSetRanges ds(is);
+            const bool same = Iter::Ranges::equal(xs, ds);
+            const bool less = !same && xr() && (xr.min() <= x.int_value());
             switch (rsrt) {
             case SRT_EQ:
                 return Iter::Ranges::equal(xr, dr);
@@ -267,6 +271,14 @@ namespace Test::Set::Int {
                 Gecode::Set::RangesCompl<IntSetRanges> drc(dr);
                 return Iter::Ranges::equal(xr, drc);
             }
+            case SRT_LQ:
+                return swapped ? same || less : !less;
+            case SRT_LT:
+                return swapped ? less : !same && !less;
+            case SRT_GQ:
+                return swapped ? !less : same || less;
+            case SRT_GR:
+                return swapped ? !same && !less : less;
             default:
                 GECODE_NEVER;
             }
@@ -289,6 +301,14 @@ namespace Test::Set::Int {
                 Gecode::rel(home, y[0], srt, x[0], r);
         }
     };
+    Rel _rel_lq(Gecode::SRT_LQ, false);
+    Rel _rel_lt(Gecode::SRT_LT, false);
+    Rel _rel_gq(Gecode::SRT_GQ, false);
+    Rel _rel_gr(Gecode::SRT_GR, false);
+    Rel _rel_lqs(Gecode::SRT_LQ, true);
+    Rel _rel_lts(Gecode::SRT_LT, true);
+    Rel _rel_gqs(Gecode::SRT_GQ, true);
+    Rel _rel_grs(Gecode::SRT_GR, true);
     Rel _rel_eq(Gecode::SRT_EQ, false);
     Rel _rel_nq(Gecode::SRT_NQ, false);
     Rel _rel_sub(Gecode::SRT_SUB, false);
