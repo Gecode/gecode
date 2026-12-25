@@ -471,6 +471,152 @@ namespace Test::Model { namespace {
         return model;
     }
 
+    class AutoTableRetainedLocals : public Test::Base {
+        using Solution = std::array<int, 6>;
+
+        /// The sorted solutions of \a compiled over \a integers and then
+        /// \a booleans, or none if one of them is left unassigned
+        static std::vector<Solution>
+        solutions(const CompiledModel& compiled, const std::vector<IntRef>& integers,
+                  const std::vector<BoolRef>& booleans) {
+            std::vector<Solution> result;
+            auto root = compiled.root();
+            DFS<ModelSpace> search(root.get());
+            while (std::unique_ptr<ModelSpace> solution{search.next()}) {
+                Solution values{};
+                for (std::size_t i = 0; i < 3; i++) {
+                    if (!solution->var(integers[i]).assigned() || !solution->var(booleans[i]).assigned())
+                        return {};
+                    values[i] = solution->var(integers[i]).val();
+                    values[3 + i] = solution->var(booleans[i]).val();
+                }
+                result.push_back(values);
+            }
+            std::ranges::sort(result);
+            return result;
+        }
+
+    public:
+        AutoTableRetainedLocals() : Test::Base("Model::Runtime::Roots::AutoTableRetainedLocals") {}
+        bool
+        run() override {
+            const std::vector<Solution> expected{
+                {0, 1, 1, 0, 1, 1}, {0, 1, 1, 1, 0, 1}, {1, 0, 1, 0, 1, 1}, {1, 0, 1, 1, 0, 1}};
+            for (bool kept : {false, true}) {
+                Gecode::Model model;
+                auto x = model.int_vars(2, 0, 1);
+                IntRef z = kept ? model.keep(model.int_aux(0, 2)) : model.int_var(0, 2);
+                linear(model, IntArgs({1, 1, -1}), std::vector<IntRef>{x[0], x[1], z}, IRT_EQ, 0);
+                rel(model, z == 1);
+                auto bits = model.bool_vars(2);
+                BoolRef parity = kept ? model.keep(model.bool_aux()) : model.bool_var();
+                rel(model, bits[0], BOT_XOR, bits[1], parity);
+                rel(model, parity, IRT_EQ, 1);
+                // The implied clause closes a cycle, so the component still gets a table.
+                rel(model, bits[0] || parity);
+                output(model, x);
+                output(model, bits);
+                const std::vector<IntRef> integers{x[0], x[1], z};
+                const std::vector<BoolRef> booleans{bits[0], bits[1], parity};
+                branch(model, integers, INT_VAR_NONE(), INT_VAL_MIN());
+                branch(model, booleans, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+                for (bool copied : {false, true}) {
+                    Gecode::Model copy = model;
+                    const Gecode::Model& source = copied ? copy : model;
+                    for (auto level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic, ModelCompileLevel::Advanced,
+                                       ModelCompileLevel::Full}) {
+                        const auto compiled = source.compile(level);
+                        // The auto-table count is compile telemetry with no public report field.
+                        if (level == ModelCompileLevel::Full && ::diagnostics(compiled).auto_tables == 0)
+                            return false;
+                        for (int root = 0; root < 2; root++)
+                            if (solutions(compiled, integers, booleans) != expected) {
+                                olog << "retained locals mismatch: kept=" << kept << " copied=" << copied
+                                     << " level=" << static_cast<int>(level) << " root=" << root << '\n';
+                                return false;
+                            }
+                    }
+                }
+            }
+            return true;
+        }
+    } auto_table_retained_locals;
+
+    class AutoTableRetainedGroups : public Test::Base {
+    public:
+        AutoTableRetainedGroups() : Test::Base("Model::Runtime::Roots::AutoTableRetainedGroups") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            auto x = model.int_vars(2, 0, 1);
+            auto z = model.int_var(0, 2);
+            linear(model, IntArgs({1, 1, -1}), std::vector<IntRef>{x[0], x[1], z}, IRT_EQ, 0);
+            rel(model, z == 1);
+            auto bits = model.bool_vars(2);
+            auto parity = model.bool_var();
+            rel(model, bits[0], BOT_XOR, bits[1], parity);
+            rel(model, parity, IRT_EQ, 1);
+            output(model, x);
+            output(model, bits);
+            variable_group(model, "retained integer", {std::vector<IntRef>{z}});
+            variable_group(model, "retained Boolean", {{}, std::vector<BoolRef>{parity}});
+#ifdef GECODE_HAS_SET_VARS
+            auto set = model.set_var(IntSet(1, 1), IntSet(1, 1));
+            ModelDependencies set_group;
+            set_group.sets = std::vector<SetRef>{set};
+            variable_group(model, "retained set", set_group);
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+            auto floating = model.float_var(1.0, 1.0);
+            ModelDependencies float_group;
+            float_group.floats = std::vector<FloatRef>{floating};
+            variable_group(model, "retained float", float_group);
+#endif
+            branch(model, {x[0], x[1], z}, INT_VAR_NONE(), INT_VAL_MIN());
+            branch(model, {bits[0], bits[1], parity}, BOOL_VAR_NONE(), BOOL_VAL_MIN());
+            for (bool enabled : {false, true}) {
+                ModelCompileOptions options;
+                options.level = ModelCompileLevel::Full;
+                if (!enabled)
+                    options.disable_passes = {"auto-table"};
+                const auto compiled = model.compile(options);
+                std::vector<ModelVariableGroup> branch_groups;
+                for (const auto& group : compiled.variable_groups())
+                    if (group.type == ModelVariableType::Integer || group.type == ModelVariableType::Boolean)
+                        branch_groups.push_back(group);
+                for (bool configured : {false, true}) {
+                    auto root = configured ? compiled.root(ModelBranchPlan(branch_groups, INT_VAR_NONE(), INT_VAL_MAX(),
+                                                                           BOOL_VAR_NONE(), BOOL_VAL_MAX()))
+                                           : compiled.root();
+                    if (root->status() == SS_FAILED || !root->var(z).assigned() || root->var(z).val() != 1 ||
+                        !root->var(parity).assigned() || root->var(parity).val() != 1
+#ifdef GECODE_HAS_SET_VARS
+                        || !root->var(set).assigned()
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+                        || !root->var(floating).assigned()
+#endif
+                    )
+                        return false;
+                    Search::Options search_options;
+                    search_options.clone = false;
+                    DFS<ModelSpace> search(root.release(), search_options);
+                    std::set<std::array<int, 4>> solutions;
+                    while (std::unique_ptr<ModelSpace> solution{search.next()}) {
+                        if (solution->var(z).val() != 1 || solution->var(parity).val() != 1)
+                            return false;
+                        solutions.insert({solution->var(x[0]).val(), solution->var(x[1]).val(),
+                                          solution->var(bits[0]).val(), solution->var(bits[1]).val()});
+                    }
+                    const std::set<std::array<int, 4>> expected{{0, 1, 0, 1}, {0, 1, 1, 0}, {1, 0, 0, 1}, {1, 0, 1, 0}};
+                    if (solutions != expected)
+                        return false;
+                }
+            }
+            return true;
+        }
+    } auto_table_retained_groups;
+
     using ConfiguredSolution = std::array<int, 4>;
 
     /// The explicitly declared variable groups of \a compiled

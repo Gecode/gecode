@@ -478,10 +478,15 @@ namespace Test::Model { namespace {
         ModelCompileOptions options;
     };
 
-    /// Return O1, O2 and O3
+    /// Return O1, O2, O3, and O3 without auto-table, which hides the passes it replaces
     std::vector<Configuration>
     configurations() {
-        return {{"O1", ModelCompileLevel::Basic}, {"O2", ModelCompileLevel::Advanced}, {"O3", ModelCompileLevel::Full}};
+        ModelCompileOptions without_auto_table(ModelCompileLevel::Full);
+        without_auto_table.disable_passes = {"auto-table"};
+        return {{"O1", ModelCompileLevel::Basic},
+                {"O2", ModelCompileLevel::Advanced},
+                {"O3", ModelCompileLevel::Full},
+                {"O3 without auto-table", without_auto_table}};
     }
 
     /**

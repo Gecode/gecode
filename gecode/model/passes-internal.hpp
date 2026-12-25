@@ -42,11 +42,18 @@ namespace Gecode::ModelDetail {
 
     /// Pass configuration carried privately by ModelCompileOptions.
     struct PassSettings {
+        /// Settings of the distinct-clique pass.
+        DistinctCliqueSettings distinct_clique;
         /// Key of the pass to dump around; empty when no dump is requested.
         std::string dump_key;
         /// Stream that receives the dump; set exactly when dump_key is not empty.
         std::ostream* dump_out = nullptr;
     };
+    /// Return the distinct-clique settings selected by \a options.
+    inline DistinctCliqueSettings
+    distinct_clique_settings(const ModelCompileOptions& options) noexcept {
+        return Access::passes(options) ? Access::passes(options)->distinct_clique : DistinctCliqueSettings();
+    }
 
     /// The canonical definitions remain owned by compile-pipeline.cpp.
     std::size_t builtin_pass_count() noexcept;

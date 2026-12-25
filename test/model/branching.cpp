@@ -1499,7 +1499,7 @@ namespace Test::Model { namespace {
             const auto x = ProjectionFamily::build(model);
             const CompiledModel compiled = model.compile(ModelCompileLevel::Full);
             if (!same_tree<ProjectionFamily>(native, *compiled.root(), x)) {
-                olog << "O3 changes a function branching\n";
+                olog << "auto-table changes a function branching\n";
                 return false;
             }
             // A repeated variable keeps the positions of those after it.

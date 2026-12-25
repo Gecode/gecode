@@ -155,6 +155,22 @@ namespace Gecode::ModelDetail {
 #endif
     //@}
 
+    struct CompileDiagnostics {
+        std::uint32_t distinct_cliques = 0;
+        std::uint32_t replaced_disequalities = 0;
+        std::uint32_t lifted_cumulative_groups = 0;
+        std::uint32_t lifted_cumulative_covers = 0;
+        std::uint32_t lifted_cumulative_proof_states = 0;
+        std::uint32_t lifted_cumulative_max_proof_states = 0;
+        std::uint32_t lifted_cumulative_proof_failures = 0;
+        std::uint32_t lifted_cumulative_budget_rejections = 0;
+        std::uint32_t lifted_cumulative_constraints = 0;
+        std::uint16_t auto_table_searches = 0;
+        std::uint16_t auto_table_budget_exits = 0;
+        std::uint32_t auto_tables = 0;
+        std::uint32_t auto_table_constraints = 0;
+    };
+
     // These aliases make the storage types and enums public API: only append
     // enumerators; a storage-only change needs a separate ModelDetail type.
     using IntDomain = ModelIntDomain;
@@ -2165,10 +2181,17 @@ namespace Gecode::ModelDetail {
     /// The number of operation kinds in this configuration.
     constexpr std::size_t operation_kind_count = static_cast<std::size_t>(OperationKind::End);
 
+    /// Bits of Operation::flags.
+    namespace OperationFlag {
+        /// Graph legalization produced the operation; auto-table excludes it.
+        /// Legalization clears the bit before optimization.
+        constexpr unsigned char graph_generated = 1;
+    } // namespace OperationFlag
+
     struct Operation {
         std::uint32_t index;
         OperationKind kind;
-        /// Flags of the operation; operations derived from another copy them.
+        /// OperationFlag bits; operations derived from another copy them.
         unsigned char flags = 0;
         unsigned char padding[2] = {};
     };
@@ -2788,11 +2811,12 @@ namespace Gecode::ModelDetail {
     };
 
     /**
-     * What compilation derives beside the records: the lowering inputs
-     * that are not records. The compile pipeline owns it while it runs and
-     * seals it into the artifact.
+     * What compilation derives beside the records: diagnostics for
+     * inspection and the lowering inputs that are not records. The compile
+     * pipeline owns it while it runs and seals it into the artifact.
      */
     struct ArtifactState {
+        CompileDiagnostics diagnostics;
         /// Integers lowered as views of Booleans, one per integer, in order.
         Pool<Bool2IntView> bool2int_views;
         /// Absent unless the records hold a table, automaton or constant array.
