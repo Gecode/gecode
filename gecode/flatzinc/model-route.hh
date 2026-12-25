@@ -35,6 +35,7 @@
 #include <gecode/flatzinc.hh>
 #include <gecode/model/driver.hh>
 #include <gecode/flatzinc/blackbox.hh>
+#include <gecode/model/records/arithmetic.hh>
 #include <gecode/model/flatzinc.hh>
 
 namespace Gecode::FlatZinc {

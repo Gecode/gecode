@@ -163,6 +163,21 @@ Module: model
 What:   new
 Rank:   minor
 [DESCRIPTION]
+Add user-written Model passes: model_add_pass() and model_replace_pass() in
+gecode/model/passes.hh run a pass over the records of a model during
+compilation. See docs/model/passes.md.
+[MORE]
+The pass and record API is stable through Gecode 7.x: later releases may add
+record families, kinds and enumerators, and a pass leaves records it does not
+recognize unchanged. Passes read integer linears through the ModelIntLinear
+family, the reification of any reified record through one ModelReification,
+and the branchings of every variable type through ModelBranchRecord.
+
+[ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
 Add solve(), solve_best() and solutions(), which search a compiled model
 without the driver and return ModelSolution values that read variables by
 handle and stay valid after the search.

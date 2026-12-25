@@ -394,11 +394,11 @@ namespace Gecode {
      * The constraint of a ModelSetArrayRecord over its sets x.
      *
      * - Member: set selector() equals one of x.
-     * - Precede: precede(x, a(), b()).
+     * - Precede: precede(x, before(), after()).
      * - ElementVar and ElementConst: set result() is the entry of x, or of
      *   the constant sets, at integer selector() minus offset(). A matrix()
      *   element is row-major, width() by height(), with the row at integer
-     *   row_selector() minus offset2().
+     *   row_selector() minus row_offset().
      * - SelectVar and SelectConst: set result() is the operation() of the
      *   entries of x, or of the constant sets, at the elements of set
      *   selector() minus offset(), within the universe.
@@ -407,8 +407,8 @@ namespace Gecode {
      * - Convex: the one set of x is convex.
      * - Sequence and SequenceUnion: sequence(x), the latter with union set
      *   selector().
-     * - AtmostOne: each set of x has a() elements and any two share at most
-     *   one.
+     * - AtmostOne: each set of x has cardinality() elements and any two
+     *   share at most one.
      *
      * Member and Precede may be optional(), when only the present sets of
      * x take part.

@@ -34,6 +34,7 @@
  */
 
 #include <gecode/model.hh>
+#include <gecode/model/records/custom.hh>
 
 #include "test/test.hh"
 #include "test/model/support.hh"
@@ -348,6 +349,42 @@ namespace Test::Model { namespace {
             return true;
         }
     } trace_rewrite_barrier;
+
+    /// Whether \a context reads a trace of two Boolean variables and a
+    /// general trace, as TracePassView declares them.
+    bool
+    reads_traces(const ModelPassContext& context) {
+        const auto traces = ModelCustom::trace_records(context);
+        if (traces.size() != 2)
+            return false;
+        const ModelTraceRecord variables = traces[0].record;
+        const ModelTraceRecord general = traces[1].record;
+        std::size_t booleans = 0;
+        context.for_each_operand(traces[0].operation, [&booleans](ModelVariableIndex variable) {
+            booleans += variable.type() == ModelVariableType::Boolean ? 1 : 0;
+        });
+        return !variables.general() && variables.size() == 2 && variables.events() == TE_INIT && booleans == 2 &&
+               general.general() && general.size() == 0 && general.events() == TE_POST;
+    }
+
+    /// A pass reads trace declarations through ModelCustom.
+    class TracePassView : public Test::Base {
+    public:
+        TracePassView() : Test::Base("Model::Trace::PassView") {}
+        bool
+        run() override {
+            Gecode::Model model;
+            const auto b = model.bool_vars(2);
+            trace(model, b, TE_INIT);
+            trace(model, TE_POST);
+            bool seen = false;
+            ModelCompileOptions options(ModelCompileLevel::Direct);
+            model_add_pass(options, "test/trace-view", ModelPassPlacement::before("graph-legalization"),
+                           [&seen](ModelPassContext& context) { seen = reads_traces(context); });
+            (void)model.compile(options);
+            return seen;
+        }
+    } trace_pass_view;
 
 }} // namespace Test::Model
 

@@ -202,6 +202,17 @@
  */
 
 /**
+ * \defgroup TaskModelModelIntRecords Integer and Boolean record inspection
+ *
+ * Typed access to the canonical records of integer and Boolean constraint
+ * families during a pass callback. Each family has its own header, such as
+ * \c <gecode/model/records/element.hh>.
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskModelModelSet Set constraints
  *
  * Constraints over set model variables and their links to integer and
@@ -248,6 +259,17 @@
  */
 
 /**
+ * \defgroup TaskModelModelSetRecords Set record inspection
+ *
+ * Typed access to the set records during a pass callback.
+ *
+ * Requires \code #include <gecode/model/records/set.hh> \endcode
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskModelModelFloat Float constraints
  *
  * Constraints over float model variables and their links to integer
@@ -291,6 +313,17 @@
  */
 
 /**
+ * \defgroup TaskModelModelFloatRecords Float record inspection
+ *
+ * Typed access to the float records during a pass callback.
+ *
+ * Requires \code #include <gecode/model/records/float.hh> \endcode
+ *
+ * Payload access follows \ref TaskModelModelPasses.
+ * \ingroup TaskModelModel
+ */
+
+/**
  * \defgroup TaskModelModelCompile Compilation
  * \ingroup TaskModelModel
  */
@@ -320,7 +353,18 @@
 /**
  * \defgroup TaskModelModelPasses Compilation passes
  *
- * Settings of the built-in compilation passes.
+ * Local passes inspect and rewrite a model during compilation.
+ *
+ * The pass and record API stays source-compatible through Gecode 7.x.
+ * Later 7.x releases may add record families, record kinds and opcode or
+ * kind enumerators, so a switch over one needs a default branch. A pass
+ * leaves the records it does not recognize unchanged.
+ *
+ * A record payload accessor takes the ModelPassRecord::index of an entry of
+ * the family's records(context). A variable is given by its local index
+ * among the variables of its type. Payload spans borrow from the pass
+ * context until the callback returns, and indexing a span out of range is
+ * undefined.
  *
  * Requires \code #include <gecode/model/passes.hh> \endcode
  * \ingroup TaskModelModel

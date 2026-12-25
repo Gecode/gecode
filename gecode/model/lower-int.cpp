@@ -1322,7 +1322,7 @@ namespace Gecode::ModelDetail {
         /**
          * Return \a selector, or a copy equal to it when it is also an element
          * of \a a. Native argmin and argmax reject a selector inside their
-         * array, which aliasing can create.
+         * array, which aliasing or a user pass can create.
          */
         IntVar
         unshared_selector(Space& home, const IntVarArgs& a, IntVar selector) {

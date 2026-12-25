@@ -257,6 +257,9 @@ set(GECODE_MODEL_SOURCES
   gecode/model/int-scheduling.cpp
   gecode/model/int-table.cpp
   gecode/model/inspection.cpp
+  gecode/model/inspection-branch.cpp
+  gecode/model/inspection-int.cpp
+  gecode/model/inspection-structure.cpp
   gecode/model/passes.cpp
   gecode/model/legalize.cpp
   gecode/model/legalize-bool.cpp
@@ -286,6 +289,7 @@ set(GECODE_MODEL_SOURCES
 # Model posting for the set and float components; CMakeLists.txt appends
 # these to GECODE_MODEL_SOURCES when the component is enabled.
 set(GECODE_MODEL_SET_SOURCES
+  gecode/model/inspection-set.cpp
   gecode/model/legalize-set.cpp
   gecode/model/lower-set.cpp
   gecode/model/set.cpp
@@ -297,6 +301,7 @@ set(GECODE_MODEL_FLOAT_SOURCES
   gecode/model/float.cpp
   gecode/model/float-branch.cpp
   gecode/model/float-expr.cpp
+  gecode/model/inspection-float.cpp
   gecode/model/legalize-float.cpp
   gecode/model/lower-float.cpp
 )
@@ -311,9 +316,28 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/int.hh
   gecode/model/passes.hh
   gecode/model/print.hh
+  gecode/model/record-kinds.hh
   gecode/model/runtime.hh
   gecode/model/set.hh
   gecode/model/solve.hh
+  gecode/model/records/arithmetic.hh
+  gecode/model/records/automaton.hh
+  gecode/model/records/boolean.hh
+  gecode/model/records/branching.hh
+  gecode/model/records/channel.hh
+  gecode/model/records/custom.hh
+  gecode/model/records/distance.hh
+  gecode/model/records/element.hh
+  gecode/model/records/expression.hh
+  gecode/model/records/float.hh
+  gecode/model/records/flow.hh
+  gecode/model/records/global.hh
+  gecode/model/records/graph.hh
+  gecode/model/records/linear.hh
+  gecode/model/records/packing.hh
+  gecode/model/records/scheduling.hh
+  gecode/model/records/set.hh
+  gecode/model/records/table.hh
 )
 
 # Public Model headers installed only with the driver component.
@@ -586,6 +610,7 @@ set(GECODE_TEST_SOURCES
   test/model/posting-scheduling.cpp
   test/model/posting-set.cpp
   test/model/print.cpp
+  test/model/public-pass.cpp
   test/model/runtime.cpp
   test/model/semantic-arithmetic.cpp
   test/model/semantic-bool.cpp
@@ -598,6 +623,7 @@ set(GECODE_TEST_SOURCES
   test/model/semantic.cpp
   test/model/solve.cpp
   test/model/trace.cpp
+  test/model/user-pass.cpp
   test/nogoods.cpp
   test/region.cpp
   test/random.cpp

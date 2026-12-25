@@ -31,6 +31,7 @@
 #define GECODE_MODEL_ACCESS_HPP
 
 #include <gecode/model.hh>
+#include <gecode/model/passes.hh>
 
 #include <memory>
 #include <utility>
@@ -88,7 +89,7 @@ namespace Gecode::ModelDetail {
             return x._report;
         }
 
-        /// Built-in pass settings of compile options.
+        /// Registered local passes and built-in pass settings of compile options.
         template <class T>
         static auto&
         passes(T& x) noexcept {
@@ -337,6 +338,31 @@ namespace Gecode::ModelDetail {
         static auto&
         home(T& x) noexcept {
             return x._home;
+        }
+        template <class T>
+        static auto&
+        state(T& x) noexcept {
+            return x._state;
+        }
+        template <class T>
+        static auto&
+        invocation(T& x) noexcept {
+            return x._invocation;
+        }
+        template <class T>
+        static auto&
+        ordinal(T& x) noexcept {
+            return x._ordinal;
+        }
+        template <class T>
+        static auto&
+        anchor(T& x) noexcept {
+            return x._anchor;
+        }
+        template <class T>
+        static auto&
+        before(T& x) noexcept {
+            return x._before;
         }
     };
 

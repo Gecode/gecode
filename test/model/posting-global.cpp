@@ -35,6 +35,8 @@
 
 #include <gecode/model.hh>
 #include <gecode/model/flatzinc.hh>
+#include <gecode/model/records/automaton.hh>
+#include <gecode/model/records/table.hh>
 #include <gecode/minimodel.hh>
 
 #include "test/test.hh"
@@ -874,21 +876,44 @@ namespace Test::Model { namespace {
     }
 
     /**
+     * Return options at \a level with a user pass after regular-to-dfa
+     * that counts the transitions it sees in \a seen.
+     */
+    ModelCompileOptions
+    observed_automata(ModelCompileLevel level, std::size_t& seen) {
+        ModelCompileOptions options(level);
+        model_add_pass(options, "test/observe-automata", ModelPassPlacement::after("regular-to-dfa"),
+                       [&seen](ModelPassContext& context) {
+                           seen = 0;
+                           const auto records = ModelAutomaton::records(context);
+                           for (const auto& entry : records)
+                               seen += ModelAutomaton::transitions(context, entry.index).size();
+                       });
+        return options;
+    }
+
+    /**
      * Whether \a model, with its one automaton record, searches as
-     * \a direct does and keeps the transitions of \a dfa, at every level.
+     * \a direct does and keeps the transitions of \a dfa, at every level
+     * and with a user pass.
      */
     bool
     matches_automaton(const Gecode::Model& model, const DFA& dfa, const AutomatonResult& direct) {
         for (ModelCompileLevel level : {ModelCompileLevel::Direct, ModelCompileLevel::Basic,
-                                        ModelCompileLevel::Advanced, ModelCompileLevel::Full}) {
-            const CompiledModel compiled = model.compile(level);
-            if (Compiled::Automaton::records(compiled).size() != 1 ||
-                !same_transitions(Compiled::Automaton::transitions(compiled, 0), dfa) ||
-                !same_search(automaton_result(compiled.root().release()), direct)) {
-                olog << "automaton differs at level " << static_cast<int>(level) << "\n";
-                return false;
+                                        ModelCompileLevel::Advanced, ModelCompileLevel::Full})
+            for (bool user_pass : {false, true}) {
+                std::size_t seen = 0;
+                const CompiledModel compiled =
+                    user_pass ? model.compile(observed_automata(level, seen)) : model.compile(level);
+                if (Compiled::Automaton::records(compiled).size() != 1 ||
+                    !same_transitions(Compiled::Automaton::transitions(compiled, 0), dfa) ||
+                    (user_pass && std::cmp_not_equal(seen, dfa.n_transitions())) ||
+                    !same_search(automaton_result(compiled.root().release()), direct)) {
+                    olog << "automaton differs at level " << static_cast<int>(level)
+                         << (user_pass ? " with a user pass\n" : "\n");
+                    return false;
+                }
             }
-        }
         return true;
     }
 

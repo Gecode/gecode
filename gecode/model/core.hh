@@ -40,6 +40,7 @@
 #include <gecode/search.hh>
 
 #include <cassert>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -85,6 +86,7 @@ namespace Gecode {
         struct RuntimeDescriptor;
         struct ObjectiveState;
         struct PassSettings;
+        struct PassState;
         struct HandleMap;
         struct BoolExpressionNode;
         struct IntExpressionStorage;
@@ -133,15 +135,15 @@ namespace Gecode {
         ModelCompileOptions(ModelCompileLevel level0 = ModelCompileLevel::Basic) : level(level0) {}
         /// The preset level
         ModelCompileLevel level;
-        /// Named built-in passes added to the preset.
+        /// Named built-in or registered local passes added to the preset.
         std::vector<std::string> enable_passes;
-        /// Named built-in passes removed from the preset.
+        /// Named built-in or registered local passes removed from the preset.
         std::vector<std::string> disable_passes;
 
     private:
         friend struct ModelDetail::Access;
-        /// Built-in pass settings (see passes.hh), shared immutably between
-        /// copies and absent on the ordinary path.
+        /// Registered local passes and built-in pass settings (see passes.hh),
+        /// shared immutably between copies and absent on the ordinary path.
         std::shared_ptr<const ModelDetail::PassSettings> _passes;
     };
 
@@ -156,6 +158,10 @@ namespace Gecode {
      */
     GECODE_MODEL_EXPORT std::vector<std::string> model_compile_pipeline(const ModelCompileOptions&);
 
+    class ModelPassContext;
+    class ModelPassOperation;
+    template <class>
+    class ModelPassRecords;
     class ModelSpace;
     class ModelPropagatorContext;
     class ModelBrancherContext;
@@ -248,6 +254,403 @@ namespace Gecode {
         //@}
     };
 #endif
+
+    /// Variable families.
+    /// \ingroup TaskModelModelCompile
+    enum class ModelVariableType : unsigned char { Integer, Boolean, Set, Float };
+
+    /**
+     * The local index of a variable of the family of \a Var in a compiled
+     * model, as compilation passes read it.
+     * \ingroup TaskModelModelPasses
+     */
+    template <class Var>
+    class ModelIndex {
+        std::uint32_t _value = 0;
+
+    public:
+        /// Construct index 0
+        constexpr ModelIndex() noexcept = default;
+        /// Construct index \a value
+        constexpr explicit ModelIndex(std::uint32_t value) noexcept : _value(value) {}
+        /// Return the index
+        constexpr std::uint32_t
+        value() const noexcept {
+            return _value;
+        }
+        /// Compare by index
+        constexpr auto operator<=>(const ModelIndex&) const noexcept = default;
+    };
+    /// The local index of an integer variable.
+    /// \ingroup TaskModelModelPasses
+    using ModelIntIndex = ModelIndex<IntVar>;
+    /// The local index of a Boolean variable.
+    /// \ingroup TaskModelModelPasses
+    using ModelBoolIndex = ModelIndex<BoolVar>;
+    static_assert(sizeof(ModelIntIndex) == 4 && std::is_trivially_copyable_v<ModelIntIndex>);
+#ifdef GECODE_HAS_SET_VARS
+    /// The local index of a set variable.
+    /// \ingroup TaskModelModelPasses
+    using ModelSetIndex = ModelIndex<SetVar>;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// The local index of a float variable.
+    /// \ingroup TaskModelModelPasses
+    using ModelFloatIndex = ModelIndex<FloatVar>;
+#endif
+
+    /**
+     * The local index of a variable of any family, for operands whose
+     * family depends on the record kind.
+     * \ingroup TaskModelModelPasses
+     */
+    class ModelVariableIndex {
+        ModelVariableType _type = ModelVariableType::Integer;
+        std::uint32_t _value = 0;
+        /// Return the index of family \a type, or throw ModelInvalidArgument.
+        std::uint32_t
+        index(ModelVariableType type) const {
+            if (type != _type)
+                throw ModelInvalidArgument("ModelVariableIndex: variable of another family");
+            return _value;
+        }
+
+    public:
+        /// Construct integer index 0
+        constexpr ModelVariableIndex() noexcept = default;
+        /// Construct index \a value of family \a type
+        constexpr ModelVariableIndex(ModelVariableType type, std::uint32_t value) noexcept
+            : _type(type), _value(value) {}
+        /// Return the family
+        constexpr ModelVariableType
+        type() const noexcept {
+            return _type;
+        }
+        /// Return the integer index; throws ModelInvalidArgument for another family
+        ModelIntIndex
+        int_index() const {
+            return ModelIntIndex(index(ModelVariableType::Integer));
+        }
+        /// Return the Boolean index; throws ModelInvalidArgument for another family
+        ModelBoolIndex
+        bool_index() const {
+            return ModelBoolIndex(index(ModelVariableType::Boolean));
+        }
+#ifdef GECODE_HAS_SET_VARS
+        /// Return the set index; throws ModelInvalidArgument for another family
+        ModelSetIndex
+        set_index() const {
+            return ModelSetIndex(index(ModelVariableType::Set));
+        }
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+        /// Return the float index; throws ModelInvalidArgument for another family
+        ModelFloatIndex
+        float_index() const {
+            return ModelFloatIndex(index(ModelVariableType::Float));
+        }
+#endif
+        /// Compare by family and index
+        constexpr auto operator<=>(const ModelVariableIndex&) const noexcept = default;
+    };
+
+    /**
+     * An operand that is a variable \a Index or a constant \a Constant.
+     * \ingroup TaskModelModelPasses
+     */
+    template <class Index, class Constant>
+    class ModelOperand {
+        Index _variable{};
+        Constant _constant{};
+        bool _is_constant;
+
+    public:
+        /// Construct the variable operand \a variable
+        constexpr explicit ModelOperand(Index variable) noexcept : _variable(variable), _is_constant(false) {}
+        /// Construct the constant operand \a constant
+        constexpr explicit ModelOperand(Constant constant) noexcept : _constant(constant), _is_constant(true) {}
+        /// Test whether the operand is a constant
+        constexpr bool
+        is_constant() const noexcept {
+            return _is_constant;
+        }
+        /// Return the constant; throws ModelInvalidArgument for a variable
+        Constant
+        constant() const {
+            if (!_is_constant)
+                throw ModelInvalidArgument("ModelOperand: the operand is a variable");
+            return _constant;
+        }
+        /// Return the variable; throws ModelInvalidArgument for a constant
+        Index
+        variable() const {
+            if (_is_constant)
+                throw ModelInvalidArgument("ModelOperand: the operand is a constant");
+            return _variable;
+        }
+        /// Compare kind and value
+        constexpr bool operator==(const ModelOperand&) const noexcept = default;
+    };
+    /// An integer variable or an integer constant.
+    /// \ingroup TaskModelModelPasses
+    using ModelIntOperand = ModelOperand<ModelIntIndex, int>;
+    /// A Boolean variable or a Boolean constant.
+    /// \ingroup TaskModelModelPasses
+    using ModelBoolOperand = ModelOperand<ModelBoolIndex, bool>;
+
+    /**
+     * Read-only view of borrowed variable indexes, yielding \a Index by
+     * value. A view of ModelVariableIndex carries the family of its indexes.
+     * \ingroup TaskModelModelPasses
+     */
+    template <class Index>
+    class ModelIndexes {
+        static constexpr bool tagged = std::same_as<Index, ModelVariableIndex>;
+        std::span<const std::uint32_t> _values;
+        ModelVariableType _type = ModelVariableType::Integer;
+        /// Return the index \a value of family \a type.
+        static constexpr Index
+        make(ModelVariableType type, std::uint32_t value) noexcept {
+            if constexpr (tagged)
+                return Index(type, value);
+            else
+                return Index(value);
+        }
+
+    public:
+        /// Forward iterator over the indexes of a view.
+        class const_iterator {
+            const std::uint32_t* _value = nullptr;
+            ModelVariableType _type = ModelVariableType::Integer;
+
+        public:
+            /// Iterator concept
+            using iterator_concept = std::forward_iterator_tag;
+            /// Iterator category: elements are returned by value
+            using iterator_category = std::input_iterator_tag;
+            /// Value type
+            using value_type = Index;
+            /// Difference type
+            using difference_type = std::ptrdiff_t;
+            /// Reference type: elements are returned by value
+            using reference = Index;
+            /// No pointer type: elements are returned by value
+            using pointer = void;
+            /// Construct a singular iterator
+            constexpr const_iterator() noexcept = default;
+            /// Construct an iterator; use begin() and end() instead
+            constexpr const_iterator(const std::uint32_t* value, ModelVariableType type) noexcept
+                : _value(value), _type(type) {}
+            /// Return the index at the current position
+            constexpr Index
+            operator*() const noexcept {
+                return make(_type, *_value);
+            }
+            /// Move to the next index
+            constexpr const_iterator&
+            operator++() noexcept {
+                ++_value;
+                return *this;
+            }
+            /// Move to the next index and return the previous position
+            constexpr const_iterator
+            operator++(int) noexcept {
+                const_iterator old = *this;
+                ++_value;
+                return old;
+            }
+            /// Test whether two iterators are at the same position
+            constexpr bool operator==(const const_iterator&) const noexcept = default;
+        };
+        /// Construct an empty view
+        constexpr ModelIndexes() noexcept = default;
+        /// Construct a view of the indexes \a values
+        constexpr explicit ModelIndexes(std::span<const std::uint32_t> values) noexcept
+            requires(!tagged)
+            : _values(values) {}
+        /// Construct a view of the indexes \a values of family \a type
+        constexpr ModelIndexes(ModelVariableType type, std::span<const std::uint32_t> values) noexcept
+            requires tagged
+            : _values(values), _type(type) {}
+        /// Return the family of the indexes
+        constexpr ModelVariableType
+        type() const noexcept
+            requires tagged
+        {
+            return _type;
+        }
+        /// Return the number of indexes
+        constexpr std::size_t
+        size() const noexcept {
+            return _values.size();
+        }
+        /// Test whether there are no indexes
+        constexpr bool
+        empty() const noexcept {
+            return _values.empty();
+        }
+        /// Return the index at \a i; throws ModelOutOfRange unless i < size()
+        Index
+        operator[](std::size_t i) const {
+            if (i >= _values.size())
+                throw ModelOutOfRange("ModelIndexes: index out of range");
+            return make(_type, _values[i]);
+        }
+        /// Return an iterator to the first index
+        constexpr const_iterator
+        begin() const noexcept {
+            return {_values.data(), _type};
+        }
+        /// Return an iterator past the last index
+        constexpr const_iterator
+        end() const noexcept {
+            return {_values.data() + _values.size(), _type};
+        }
+    };
+    /// A view of integer variable indexes.
+    /// \ingroup TaskModelModelPasses
+    using ModelIntIndexes = ModelIndexes<ModelIntIndex>;
+    /// A view of Boolean variable indexes.
+    /// \ingroup TaskModelModelPasses
+    using ModelBoolIndexes = ModelIndexes<ModelBoolIndex>;
+    static_assert(std::forward_iterator<ModelIntIndexes::const_iterator>);
+#ifdef GECODE_HAS_SET_VARS
+    /// A view of set variable indexes.
+    /// \ingroup TaskModelModelPasses
+    using ModelSetIndexes = ModelIndexes<ModelSetIndex>;
+#endif
+#ifdef GECODE_HAS_FLOAT_VARS
+    /// A view of float variable indexes.
+    /// \ingroup TaskModelModelPasses
+    using ModelFloatIndexes = ModelIndexes<ModelFloatIndex>;
+#endif
+
+    /**
+     * The index of a record of the family whose accessor is \a Record, as
+     * ModelPassRecord::index gives it.
+     * \ingroup TaskModelModelPasses
+     */
+    template <class Record>
+    class ModelRecordIndex {
+        std::size_t _value;
+
+    public:
+        /// Construct record index \a value
+        constexpr explicit ModelRecordIndex(std::size_t value) noexcept : _value(value) {}
+        /// Return the index
+        constexpr std::size_t
+        value() const noexcept {
+            return _value;
+        }
+        /// Compare by index
+        constexpr auto operator<=>(const ModelRecordIndex&) const noexcept = default;
+    };
+
+    /**
+     * Read-only non-owning sequence of record accessors over canonical
+     * compiled data.
+     *
+     * Elements are \a Record accessors returned by value. Each accessor refers
+     * to the store's record, so inspection copies nothing, while the record
+     * layout stays private to the library: the view steps through the records
+     * by a stride that the library supplies. The view and its accessors borrow
+     * from the pass callback that produced them and stay valid until it
+     * returns.
+     */
+    template <class Record>
+    class ModelRecordView {
+        friend struct ModelDetail::Access;
+        const unsigned char* _first;
+        std::size_t _size;
+        std::size_t _stride;
+        ModelRecordView(const void* first, std::size_t size, std::size_t stride) noexcept
+            : _first(static_cast<const unsigned char*>(first)), _size(size), _stride(stride) {}
+        /// Return the accessor of the record at \a address.
+        static Record
+        record(const unsigned char* address) noexcept {
+            return Record(address);
+        }
+
+    public:
+        /// Input iterator over the accessors of a view.
+        class const_iterator {
+            const unsigned char* _address = nullptr;
+            std::size_t _stride = 0;
+
+        public:
+            /// Iterator category
+            using iterator_category = std::input_iterator_tag;
+            /// Value type
+            using value_type = Record;
+            /// Difference type
+            using difference_type = std::ptrdiff_t;
+            /// Reference type: elements are returned by value
+            using reference = Record;
+            /// No pointer type: elements are returned by value
+            using pointer = void;
+            /// Construct a singular iterator
+            const_iterator() = default;
+            /// Construct an iterator; use begin() and end() instead
+            const_iterator(const unsigned char* address, std::size_t stride) noexcept
+                : _address(address), _stride(stride) {}
+            /// Return the element at the current position
+            Record
+            operator*() const noexcept {
+                return record(_address);
+            }
+            /// Move to the next element
+            const_iterator&
+            operator++() noexcept {
+                _address += _stride;
+                return *this;
+            }
+            /// Move to the next element and return the previous position
+            const_iterator
+            operator++(int) noexcept {
+                const_iterator old = *this;
+                ++*this;
+                return old;
+            }
+            /// Test whether two iterators are at the same position
+            bool
+            operator==(const const_iterator& other) const noexcept {
+                return _address == other._address;
+            }
+        };
+        /// Construct an empty range
+        ModelRecordView() noexcept : _first(nullptr), _size(0), _stride(0) {}
+        /// Return the number of elements
+        std::size_t
+        size() const noexcept {
+            return _size;
+        }
+        /// Test whether there are no elements
+        bool
+        empty() const noexcept {
+            return _size == 0;
+        }
+        /**
+         * Return the element at position \a i.
+         *
+         * Throws ModelOutOfRange if \a i is not below size().
+         */
+        Record
+        operator[](std::size_t i) const {
+            if (i >= _size)
+                throw ModelOutOfRange("ModelRecordView: index out of range");
+            return record(_first + i * _stride);
+        }
+        /// Return an iterator to the first element
+        const_iterator
+        begin() const noexcept {
+            return {_first, _stride};
+        }
+        /// Return an iterator past the last element
+        const_iterator
+        end() const noexcept {
+            return {_size ? _first + _size * _stride : _first, _stride};
+        }
+    };
 
     namespace ModelDetail {
         /// Expression type that an array of \a Handle converts to, if any.

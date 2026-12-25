@@ -25,8 +25,9 @@ options that control the Model compilation.
 | `-model-pipeline` | Print the selected passes before the solutions |
 
 Options can also be written with two dashes, as in `--model-pipeline`. The
-pass names are those that `-model-pipeline` prints, and the rules for
-enabling and disabling them are those of
+pass names are those listed in
+[Where a pass runs](passes.md#where-a-pass-runs), and the rules for enabling
+and disabling them are those of
 [Choosing a level](README.md#choosing-a-level).
 
 `-model-pipeline` prints one comment line. It starts with

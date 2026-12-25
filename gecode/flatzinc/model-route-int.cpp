@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <gecode/flatzinc/model-route-internal.hh>
+#include <gecode/model/records/flow.hh>
 #include <cmath>
 #include <limits>
 #include <tuple>

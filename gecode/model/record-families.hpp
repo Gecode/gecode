@@ -103,6 +103,98 @@ namespace Gecode::ModelDetail {
         describe(StoreT&, std::uint32_t, Describer&) {}
     };
 
+    /// The public pass view, the records(context) range of a family header,
+    /// that yields the entry operations of a family.
+    enum class PassView : unsigned char {
+        IntLinear,
+        Table,
+        Element,
+        Element2D,
+        IntArithmetic,
+        IntFactor,
+        Extrema,
+        Distance,
+        Automaton,
+        CostRegular,
+        Flow,
+        Distinct,
+        ReifiedLinear,
+        BoolLinear,
+        BoolRelation,
+        BoolConnective,
+        BoolAggregate,
+        Clause,
+        RawClause,
+        Channel,
+        ArrayChannel,
+        Ite,
+        IntGlobal,
+        CountGlobal,
+        Order,
+        Symmetry,
+        ArrayUpdate,
+        IntExpression,
+        BoolExpression,
+        Regular,
+        RegularNfa,
+        Reachability,
+        Tree,
+        WeightedTree,
+        GraphPath,
+        Steiner,
+        Unary,
+        Cumulative,
+        Span,
+        Packing,
+        PackingAssign,
+        OpenIntList,
+        IntBranch,
+        BoolBranch,
+        CustomPropagator,
+        CustomBrancher,
+        BranchObject,
+        Trace
+#ifdef GECODE_HAS_FLOAT_VARS
+        ,
+        FloatBranch,
+        FloatRelation,
+        FloatLinear,
+        FloatArithmetic,
+        FloatArray,
+        FloatOrder,
+        FloatPiecewise,
+        FloatConditional,
+        FloatNeural,
+        FloatChannel,
+        FloatExpression
+#endif
+#ifdef GECODE_HAS_SET_VARS
+        ,
+        SetBranch,
+        SetConstraint,
+        SetGlobal,
+        SetArray,
+        SetChannel,
+        SetExpression
+#endif
+        /// Not a view: one past the last view, read only by pass_view_count.
+        ,
+        End
+    };
+    /// The number of PassView values in this configuration.
+    constexpr std::size_t pass_view_count = static_cast<std::size_t>(PassView::End);
+
+    /**
+     * The tag that every description inherits to name the public pass view
+     * of its family. pass_view() reads the tag of every family, so a family
+     * without a view does not compile.
+     */
+    template <PassView view0>
+    struct PublicView {
+        static_assert(view0 != PassView::End, "a public pass view tag must name a view");
+        static constexpr PassView view = view0;
+    };
+
     /// \name Operand spans of one role in a pool
     //@{
     template <class Describer, class Operands>
@@ -146,7 +238,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::Linear> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Linear> : ReplayableFamily, PublicView<PassView::IntLinear> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -155,7 +247,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Reified> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Reified> : ReplayableFamily, PublicView<PassView::ReifiedLinear> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -171,7 +263,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::BoolLinear> : ReplayableFamily {
+    struct RecordFamily<OperationKind::BoolLinear> : ReplayableFamily, PublicView<PassView::BoolLinear> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -201,7 +293,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::BoolRelation> : ReplayableFamily {
+    struct RecordFamily<OperationKind::BoolRelation> : ReplayableFamily, PublicView<PassView::BoolRelation> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -226,7 +318,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::BoolConnective> : ReplayableFamily {
+    struct RecordFamily<OperationKind::BoolConnective> : ReplayableFamily, PublicView<PassView::BoolConnective> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -250,7 +342,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::BoolAggregate> : ReplayableFamily {
+    struct RecordFamily<OperationKind::BoolAggregate> : ReplayableFamily, PublicView<PassView::BoolAggregate> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -269,7 +361,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::RawBoolClause> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::RawBoolClause> : EarlyFormFamily, PublicView<PassView::RawClause> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -286,7 +378,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Clause> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Clause> : ReplayableFamily, PublicView<PassView::Clause> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -321,7 +413,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::Bool2Int> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Bool2Int> : EarlyFormFamily, PublicView<PassView::Channel> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -330,7 +422,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Channel> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Channel> : ReplayableFamily, PublicView<PassView::Channel> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -339,7 +431,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::ArrayChannel> : ReplayableFamily {
+    struct RecordFamily<OperationKind::ArrayChannel> : ReplayableFamily, PublicView<PassView::ArrayChannel> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -361,7 +453,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Distinct> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Distinct> : ReplayableFamily, PublicView<PassView::Distinct> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -401,7 +493,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::Element> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Element> : ReplayableFamily, PublicView<PassView::Element> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -424,7 +516,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Element2D> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Element2D> : ReplayableFamily, PublicView<PassView::Element2D> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -448,7 +540,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Table> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Table> : ReplayableFamily, PublicView<PassView::Table> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -491,7 +583,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::IntArithmetic> : ReplayableFamily {
+    struct RecordFamily<OperationKind::IntArithmetic> : ReplayableFamily, PublicView<PassView::IntArithmetic> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -509,7 +601,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::IntIte> : ReplayableFamily {
+    struct RecordFamily<OperationKind::IntIte> : ReplayableFamily, PublicView<PassView::Ite> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -530,7 +622,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::IntFactor> : ReplayableFamily {
+    struct RecordFamily<OperationKind::IntFactor> : ReplayableFamily, PublicView<PassView::IntFactor> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -558,7 +650,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Extrema> : ReplayableFamily {
+    struct RecordFamily<OperationKind::Extrema> : ReplayableFamily, PublicView<PassView::Extrema> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -605,7 +697,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Distance> : ConstraintFamily {
+    struct RecordFamily<OperationKind::Distance> : ConstraintFamily, PublicView<PassView::Distance> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -624,7 +716,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::Regular> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Regular> : EarlyFormFamily, PublicView<PassView::Regular> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -633,7 +725,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::RegularNfa> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::RegularNfa> : EarlyFormFamily, PublicView<PassView::RegularNfa> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -652,7 +744,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::RawCostRegular> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::RawCostRegular> : EarlyFormFamily, PublicView<PassView::CostRegular> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -661,7 +753,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::CostRegular> : ConstraintFamily {
+    struct RecordFamily<OperationKind::CostRegular> : ConstraintFamily, PublicView<PassView::CostRegular> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -670,7 +762,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Extensional> : ConstraintFamily {
+    struct RecordFamily<OperationKind::Extensional> : ConstraintFamily, PublicView<PassView::Automaton> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -684,7 +776,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::IntBranch> : BranchFamily {
+    struct RecordFamily<OperationKind::IntBranch> : BranchFamily, PublicView<PassView::IntBranch> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -694,7 +786,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::BoolBranch> : BranchFamily {
+    struct RecordFamily<OperationKind::BoolBranch> : BranchFamily, PublicView<PassView::BoolBranch> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -704,7 +796,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::IntGlobal> : ConstraintFamily {
+    struct RecordFamily<OperationKind::IntGlobal> : ConstraintFamily, PublicView<PassView::IntGlobal> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -754,7 +846,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::CountGlobal> : ConstraintFamily {
+    struct RecordFamily<OperationKind::CountGlobal> : ConstraintFamily, PublicView<PassView::CountGlobal> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -789,7 +881,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::NetworkFlow> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::NetworkFlow> : EarlyFormFamily, PublicView<PassView::Flow> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -820,7 +912,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::Reachability> : ConstraintFamily {
+    struct RecordFamily<OperationKind::Reachability> : ConstraintFamily, PublicView<PassView::Reachability> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -830,7 +922,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Tree> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Tree> : EarlyFormFamily, PublicView<PassView::Tree> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -840,7 +932,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::WeightedTree> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::WeightedTree> : EarlyFormFamily, PublicView<PassView::WeightedTree> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -856,7 +948,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Path> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Path> : EarlyFormFamily, PublicView<PassView::GraphPath> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -876,7 +968,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Steiner> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Steiner> : EarlyFormFamily, PublicView<PassView::Steiner> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -891,7 +983,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Packing> : KeyedFamily {
+    struct RecordFamily<OperationKind::Packing> : KeyedFamily, PublicView<PassView::Packing> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -911,13 +1003,13 @@ namespace Gecode::ModelDetail {
 
     /// The producer reference of an assignment is remapped by its owner.
     template <>
-    struct RecordFamily<OperationKind::PackingAssign> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::PackingAssign> : OpaqueFamily, PublicView<PassView::PackingAssign> {};
     /// Open-list operations read positions that exist only at runtime.
     template <>
-    struct RecordFamily<OperationKind::OpenIntList> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::OpenIntList> : OpaqueFamily, PublicView<PassView::OpenIntList> {};
 
     template <>
-    struct RecordFamily<OperationKind::ArrayUpdate> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::ArrayUpdate> : EarlyFormFamily, PublicView<PassView::ArrayUpdate> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -929,7 +1021,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::UnaryScheduling> : KeyedFamily {
+    struct RecordFamily<OperationKind::UnaryScheduling> : KeyedFamily, PublicView<PassView::Unary> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -946,7 +1038,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::CumulativeScheduling> : KeyedFamily {
+    struct RecordFamily<OperationKind::CumulativeScheduling> : KeyedFamily, PublicView<PassView::Cumulative> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -970,7 +1062,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::SpanScheduling> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::SpanScheduling> : EarlyFormFamily, PublicView<PassView::Span> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -983,7 +1075,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Order> : KeyedFamily {
+    struct RecordFamily<OperationKind::Order> : KeyedFamily, PublicView<PassView::Order> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1021,7 +1113,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Symmetry> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::Symmetry> : EarlyFormFamily, PublicView<PassView::Symmetry> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1033,27 +1125,27 @@ namespace Gecode::ModelDetail {
 
     /// Expression records are remapped by ExpressionRemapper.
     template <>
-    struct RecordFamily<OperationKind::BoolExpression> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::BoolExpression> : OpaqueFamily, PublicView<PassView::BoolExpression> {};
     template <>
-    struct RecordFamily<OperationKind::IntExpression> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::IntExpression> : OpaqueFamily, PublicView<PassView::IntExpression> {};
     /// Custom records declare their dependencies in the custom store.
     template <>
-    struct RecordFamily<OperationKind::CustomPropagator> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::CustomPropagator> : OpaqueFamily, PublicView<PassView::CustomPropagator> {};
     template <>
-    struct RecordFamily<OperationKind::CustomBrancher> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::CustomBrancher> : OpaqueFamily, PublicView<PassView::CustomBrancher> {};
     /// Branching object declarations keep their variables as custom dependencies.
     template <>
-    struct RecordFamily<OperationKind::BranchObject> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::BranchObject> : OpaqueFamily, PublicView<PassView::BranchObject> {};
     /// Trace declarations keep their variables as custom dependencies.
     template <>
-    struct RecordFamily<OperationKind::Trace> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::Trace> : OpaqueFamily, PublicView<PassView::Trace> {};
 
 #ifdef GECODE_HAS_FLOAT_VARS
     template <>
-    struct RecordFamily<OperationKind::FloatExpression> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::FloatExpression> : OpaqueFamily, PublicView<PassView::FloatExpression> {};
 
     template <>
-    struct RecordFamily<OperationKind::FloatChannel> : ConstraintFamily {
+    struct RecordFamily<OperationKind::FloatChannel> : ConstraintFamily, PublicView<PassView::FloatChannel> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1064,7 +1156,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatBranch> : BranchFamily {
+    struct RecordFamily<OperationKind::FloatBranch> : BranchFamily, PublicView<PassView::FloatBranch> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1085,7 +1177,7 @@ namespace Gecode::ModelDetail {
     }
 
     template <>
-    struct RecordFamily<OperationKind::FloatRelation> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatRelation> : KeyedFamily, PublicView<PassView::FloatRelation> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1102,7 +1194,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatLinear> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatLinear> : KeyedFamily, PublicView<PassView::FloatLinear> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1121,7 +1213,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatArithmetic> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatArithmetic> : KeyedFamily, PublicView<PassView::FloatArithmetic> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1139,7 +1231,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatArray> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatArray> : KeyedFamily, PublicView<PassView::FloatArray> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1161,7 +1253,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatOrder> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatOrder> : KeyedFamily, PublicView<PassView::FloatOrder> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1208,7 +1300,7 @@ namespace Gecode::ModelDetail {
     /// Piecewise, conditional and neural records are raw forms that
     /// mandatory legalization removes.
     template <>
-    struct RecordFamily<OperationKind::FloatPiecewise> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatPiecewise> : KeyedFamily, PublicView<PassView::FloatPiecewise> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1224,7 +1316,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatConditional> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatConditional> : KeyedFamily, PublicView<PassView::FloatConditional> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1256,7 +1348,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::FloatNeural> : KeyedFamily {
+    struct RecordFamily<OperationKind::FloatNeural> : KeyedFamily, PublicView<PassView::FloatNeural> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1280,10 +1372,10 @@ namespace Gecode::ModelDetail {
 
 #ifdef GECODE_HAS_SET_VARS
     template <>
-    struct RecordFamily<OperationKind::SetExpression> : OpaqueFamily {};
+    struct RecordFamily<OperationKind::SetExpression> : OpaqueFamily, PublicView<PassView::SetExpression> {};
 
     template <>
-    struct RecordFamily<OperationKind::SetBranch> : BranchFamily {
+    struct RecordFamily<OperationKind::SetBranch> : BranchFamily, PublicView<PassView::SetBranch> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1294,7 +1386,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::Set> : KeyedFamily {
+    struct RecordFamily<OperationKind::Set> : KeyedFamily, PublicView<PassView::SetConstraint> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1363,7 +1455,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::SetGlobal> : EarlyFormFamily {
+    struct RecordFamily<OperationKind::SetGlobal> : EarlyFormFamily, PublicView<PassView::SetGlobal> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1377,7 +1469,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::SetArray> : KeyedFamily {
+    struct RecordFamily<OperationKind::SetArray> : KeyedFamily, PublicView<PassView::SetArray> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1425,7 +1517,7 @@ namespace Gecode::ModelDetail {
     };
 
     template <>
-    struct RecordFamily<OperationKind::SetChannel> : KeyedFamily {
+    struct RecordFamily<OperationKind::SetChannel> : KeyedFamily, PublicView<PassView::SetChannel> {
         template <class StoreT, class Describer>
         forceinline static void
         describe(StoreT& s, std::uint32_t index, Describer& d) {
@@ -1646,6 +1738,11 @@ namespace Gecode::ModelDetail {
     inline bool
     replayable(OperationKind kind) {
         return with_family(kind, [](auto family) { return decltype(family)::replayable; });
+    }
+    /// Return the public pass view of \a kind.
+    inline PassView
+    pass_view(OperationKind kind) {
+        return with_family(kind, [](auto family) { return decltype(family)::view; });
     }
 
     /// Call that describes one record with the description it receives.
