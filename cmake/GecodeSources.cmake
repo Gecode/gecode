@@ -308,6 +308,11 @@ set(GECODE_MODEL_PUBLIC_HEADERS
   gecode/model/solve.hh
 )
 
+# Public Model headers installed only with the driver component.
+set(GECODE_MODEL_DRIVER_HEADERS
+  gecode/model/driver.hh
+)
+
 set(GECODE_DRIVER_SOURCES
   gecode/driver/options.cpp
   gecode/driver/script.cpp
@@ -551,6 +556,7 @@ set(GECODE_TEST_SOURCES
   test/model/compile-legalize.cpp
   test/model/compile-random.cpp
   test/model/distance.cpp
+  test/model/driver.cpp
   test/model/integer-factor.cpp
   test/model/integer-ite.cpp
   test/model/legalize-emitter.cpp
