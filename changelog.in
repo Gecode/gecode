@@ -136,6 +136,15 @@ improvement step, and its cut excludes the incumbent as in
 FloatMinimizeSpace and FloatMaximizeSpace.
 
 [ENTRY]
+Module: model
+What:   new
+Rank:   minor
+[DESCRIPTION]
+Add solve(), solve_best() and solutions(), which search a compiled model
+without the driver and return ModelSolution values that read variables by
+handle and stay valid after the search.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   major
