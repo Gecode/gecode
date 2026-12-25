@@ -79,6 +79,14 @@ jobs:
       shell: bash
       run: uv run misc/check.py all --build-dir build/check-extended --jobs 4 --skip-lint
 
+    - name: FlatZinc predicate table
+      shell: bash
+      run: uv run misc/flatzinc-predicate-check.py
+
+    - name: Model guide snippets
+      shell: bash
+      run: uv run misc/model-guide-snippets.py
+
     - name: Qt/Gist consumer smoke test
       shell: bash
       env:
@@ -135,7 +143,6 @@ jobs:
         -DGECODE_ENABLE_QT=ON -DGECODE_ENABLE_GIST=ON -DGECODE_ENABLE_MPFR=ON
         -DGECODE_ENABLE_EXAMPLES=ON -DGECODE_REGENERATE_VARIMP=ON
 
-    # clang-tidy parses sources, so only the generated headers are built.
     # clang-tidy parses sources, so only generated files are built: the
     # variable headers and the moc file that a FlatZinc test plugin includes.
     - name: Generate variable headers and moc files
@@ -186,14 +193,14 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y g++-14 g++-14-multilib libgmp-dev libmpfr-dev ninja-build
 
-    - name: Install MiniZinc 2.10.1
+    - name: Install MiniZinc 2.11.0
       shell: bash
       run: |
-        archive="$RUNNER_TEMP/minizinc-2.10.1.tgz"
-        minizinc_dir="$RUNNER_TEMP/minizinc-2.10.1"
+        archive="$RUNNER_TEMP/minizinc-2.11.0.tgz"
+        minizinc_dir="$RUNNER_TEMP/minizinc-2.11.0"
         curl --fail --location --retry 3 --output "$archive" \
-          https://github.com/MiniZinc/MiniZincIDE/releases/download/2.10.1/MiniZincIDE-2.10.1-x86_64-linux-gnu.tgz
-        printf '%s  %s\n' b63dd88491d47b05d0eb0ff4aa1112d1e6f77292c023800b20b98851458ce01c "$archive" | sha256sum --check
+          https://github.com/MiniZinc/MiniZincIDE/releases/download/2.11.0/MiniZincIDE-2.11.0-x86_64-linux-gnu.tgz
+        printf '%s  %s\n' 91d8d806ed632e5ff6d911c2773cdc3fce9549f0147b39477524c11b22e858fe "$archive" | sha256sum --check
         mkdir -p "$minizinc_dir"
         tar -xzf "$archive" -C "$minizinc_dir" --strip-components=1
         echo "$minizinc_dir/bin" >> "$GITHUB_PATH"
@@ -219,9 +226,9 @@ jobs:
       shell: bash
       run: ctest --test-dir "$GITHUB_WORKSPACE/build" --output-on-failure -R '^public-.*-smoke$'
 
-    - name: Examples reading instance files
+    - name: Examples
       shell: bash
-      run: bash .github/ci/instance-example-smoke.sh "$GITHUB_WORKSPACE/build/bin"
+      run: bash .github/ci/example-smoke.sh "$GITHUB_WORKSPACE/build/bin"
 
     - name: Install CMake package
       shell: bash
