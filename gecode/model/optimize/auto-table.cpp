@@ -443,17 +443,17 @@ namespace Gecode {
             case ModelDetail::OperationKind::Table: {
                 const auto& old = source.lookups->tables[op.index];
                 auto& lookups = ensure_module(target.lookups);
-                require_index_room(lookups.variables.size(), old.variable_count, "auto-table candidate table variable");
-                require_index_room(lookups.tuples.size(), old.tuple_count, "auto-table candidate table tuple");
+                require_index_room(lookups.variables.size(), old.variables.count,
+                                   "auto-table candidate table variable");
+                require_index_room(lookups.tuples.size(), old.tuples.count, "auto-table candidate table tuple");
                 auto r = old;
-                r.variable_first =
-                    append_span(lookups.variables, source.lookups->variables, old.variable_first, old.variable_count);
-                r.tuple_first = append_span(lookups.tuples, source.lookups->tuples, old.tuple_first, old.tuple_count);
-                if (old.flags & 1U) {
-                    require_index_room(lookups.table_presences.size(), old.variable_count,
+                r.variables = lookups.variables.append(source.lookups->variables[old.variables]);
+                r.tuples = lookups.tuples.append(source.lookups->tuples[old.tuples]);
+                if (old.flags & ModelDetail::TableFlag::optional) {
+                    require_index_room(lookups.table_presences.size(), old.variables.count,
                                        "auto-table candidate table presence");
-                    r.presence_first = append_span(lookups.table_presences, source.lookups->table_presences,
-                                                   old.presence_first, old.variable_count);
+                    r.presence_first =
+                        lookups.table_presences.append(source.lookups->table_presences[old.presences()]).first;
                 }
                 index = lookups.tables.size();
                 lookups.tables.push_back(r);
@@ -1226,8 +1226,7 @@ namespace Gecode {
                 if (tf == absent) {
                     if (s.lookups->tuples.size() > std::numeric_limits<std::uint32_t>::max())
                         throw ModelLimitExceeded("Model::compile: auto-table tuple index exhausted");
-                    tf = static_cast<std::uint32_t>(s.lookups->tuples.size());
-                    s.lookups->tuples.append(rows.begin(), rows.end());
+                    tf = s.lookups->tuples.append(rows.begin(), rows.end()).first;
                     relation_payloads[c.relation] = tf;
                 }
                 for (auto v : c.boundary) {
@@ -1242,29 +1241,19 @@ namespace Gecode {
                             s.int_retained->push_back(false);
                         s.lookups->variables.push_back(x);
                         const std::uint32_t ci = s.core->bool_ints.size();
-                        s.core->bool_ints.push_back({static_cast<std::uint32_t>(v - ni), x,
-                                                     static_cast<unsigned char>(ModelDetail::BoolIntOpcode::Channel), 0,
-                                                     static_cast<unsigned char>(IPL_DEF), 0});
+                        s.core->bool_ints.push_back({.boolean = static_cast<std::uint32_t>(v - ni),
+                                                     .integer = x,
+                                                     .opcode = ModelDetail::BoolIntOpcode::Channel});
                         operations.push_back({ci, ModelDetail::OperationKind::Channel});
                     }
                 }
                 const std::uint32_t ri = s.lookups->tables.size();
                 const bool integer_table = !boolean_table;
                 s.lookups->tables.push_back(
-                    {vf,
-                     static_cast<std::uint32_t>(c.boundary.size()),
-                     tf,
-                     static_cast<std::uint32_t>(rows.size()),
-                     0,
-                     0,
-                     0,
-                     integer_table ? ModelDetail::TableOpcode::TableInt : ModelDetail::TableOpcode::TableBool,
-                     integer_table ? ModelTableKind::IntegerTable : ModelTableKind::BooleanTable,
-                     0,
-                     0,
-                     static_cast<unsigned char>(IPL_DEF),
-                     0,
-                     {0, 0}});
+                    {.variables = {vf, static_cast<std::uint32_t>(c.boundary.size())},
+                     .tuples = {tf, static_cast<std::uint32_t>(rows.size())},
+                     .opcode = integer_table ? ModelDetail::TableOpcode::TableInt : ModelDetail::TableOpcode::TableBool,
+                     .kind = integer_table ? ModelTableKind::IntegerTable : ModelTableKind::BooleanTable});
                 operations.push_back({ri, ModelDetail::OperationKind::Table});
                 saturating_add(report.auto_tables);
                 saturating_add(report.auto_table_constraints, c.ops.size());

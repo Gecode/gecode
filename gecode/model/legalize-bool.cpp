@@ -269,7 +269,7 @@ namespace Gecode::ModelDetail {
                 continue;
             if (operation.kind == OperationKind::Bool2Int && (record.operands & 3U) == 0)
                 views.push_back({record.integer, record.boolean});
-            record.opcode = static_cast<unsigned char>(BoolIntOpcode::Channel);
+            record.opcode = BoolIntOpcode::Channel;
             out.emit(next_index(records), OperationKind::Channel, operation.flags);
             records.push_back(record);
         }

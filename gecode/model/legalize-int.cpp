@@ -321,22 +321,17 @@ namespace Gecode::ModelDetail {
                 }
                 const bool controlled = control != no_control;
                 const std::uint32_t qi = next_index(lookups.tables);
-                lookups.tables.push_back({vf,
-                                          1,
-                                          tf,
-                                          static_cast<std::uint32_t>(2 * range_count),
-                                          next_index(lookups.table_presences),
-                                          0,
-                                          controlled ? control : 0U,
-                                          controlled && mode == RM_IMP ? ModelDetail::TableOpcode::IntInImp
-                                          : controlled                 ? ModelDetail::TableOpcode::IntInReif
-                                                                       : ModelDetail::TableOpcode::IntIn,
-                                          ModelTableKind::IntegerDomain,
-                                          static_cast<unsigned char>(mode),
-                                          static_cast<unsigned char>(controlled ? 2U : 0U),
-                                          ipl,
-                                          0,
-                                          {0, 0}});
+                lookups.tables.push_back({.variables = {vf, 1},
+                                          .tuples = {tf, static_cast<std::uint32_t>(2 * range_count)},
+                                          .presence_first = next_index(lookups.table_presences),
+                                          .control = ModelBoolIndex(controlled ? control : 0U),
+                                          .opcode = controlled && mode == RM_IMP ? ModelDetail::TableOpcode::IntInImp
+                                                    : controlled                 ? ModelDetail::TableOpcode::IntInReif
+                                                                                 : ModelDetail::TableOpcode::IntIn,
+                                          .kind = ModelTableKind::IntegerDomain,
+                                          .mode = mode,
+                                          .flags = static_cast<unsigned char>(controlled ? TableFlag::reified : 0U),
+                                          .ipl = static_cast<IntPropLevel>(ipl)});
                 out.emit(qi, OperationKind::Table);
                 compilation_check();
             }
@@ -383,7 +378,10 @@ namespace Gecode::ModelDetail {
                 const std::uint32_t integer = fresh_int(out, IntDomain{0, 1});
                 Pool<BoolIntRecord>& bool_ints = s.core->bool_ints;
                 const std::uint32_t qi = next_index(bool_ints);
-                bool_ints.push_back({boolean, integer, static_cast<unsigned char>(BoolIntOpcode::Channel), 0, ipl, 0});
+                bool_ints.push_back({.boolean = boolean,
+                                     .integer = integer,
+                                     .opcode = BoolIntOpcode::Channel,
+                                     .ipl = static_cast<IntPropLevel>(ipl)});
                 out.emit(qi, OperationKind::Channel);
                 compilation_check();
                 return integer;

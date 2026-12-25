@@ -53,6 +53,20 @@
 
 namespace Gecode::ModelDetail {
 
+    /// An enumerator of \a E stored in one byte.
+    template <class E>
+    class Packed {
+        unsigned char _value = 0;
+
+    public:
+        constexpr Packed() noexcept = default;
+        constexpr Packed(E value) noexcept : _value(static_cast<unsigned char>(value)) {}
+        constexpr E
+        get() const noexcept {
+            return static_cast<E>(_value);
+        }
+    };
+
     /**
      * \name Selector codes of the branch records
      *
@@ -751,15 +765,30 @@ namespace Gecode::ModelDetail {
         constexpr unsigned char int_literal = 2;
     } // namespace BoolIntOperand
     struct BoolIntRecord {
-        std::uint32_t boolean;
-        std::uint32_t integer;
-        unsigned char opcode;
+        /// The Boolean variable, or the 0/1 literal with bool_literal.
+        std::uint32_t boolean = 0;
+        /// The integer variable, or the constant with int_literal.
+        std::uint32_t integer = 0;
+        BoolIntOpcode opcode = BoolIntOpcode::Bool2Int;
         /// BoolIntOperand bits.
-        unsigned char operands;
-        unsigned char ipl;
-        unsigned char padding;
+        unsigned char operands = 0;
+        Packed<IntPropLevel> ipl = IPL_DEF;
+        unsigned char padding = 0;
+        /// Return the Boolean operand
+        ModelBoolOperand
+        bool_operand() const noexcept {
+            return (operands & BoolIntOperand::bool_literal) ? ModelBoolOperand(boolean != 0)
+                                                             : ModelBoolOperand(ModelBoolIndex(boolean));
+        }
+        /// Return the integer operand
+        ModelIntOperand
+        int_operand() const noexcept {
+            return (operands & BoolIntOperand::int_literal) ? ModelIntOperand(static_cast<std::int32_t>(integer))
+                                                            : ModelIntOperand(ModelIntIndex(integer));
+        }
     };
     static_assert(sizeof(BoolIntRecord) == 12, "Boolean-integer records must remain compact");
+    static_assert(std::is_trivially_copyable_v<BoolIntRecord>);
 
     struct Bool2IntView {
         std::uint32_t integer;
@@ -1630,19 +1659,64 @@ namespace Gecode::ModelDetail {
     };
     /// A table, member or domain record.
     struct TableRecord {
-        std::uint32_t variable_first, variable_count;
-        std::uint32_t tuple_first, tuple_count;
-        std::uint32_t presence_first;
-        std::uint32_t value, control;
-        TableOpcode opcode;
-        ModelTableKind kind;
-        /// flags holds TableFlag bits. representation holds the
-        /// ExtensionalPropKind that finalizes the tuples: the user's for
-        /// posted tables, EPK_AUTO (zero) for all other records.
-        unsigned char mode, flags, ipl, representation, padding[2];
+        /// The variables, of the family of variable_type().
+        Slice<std::uint32_t> variables;
+        /// The tuples row by row, or the range pairs of a domain.
+        Slice<int> tuples;
+        std::uint32_t presence_first = 0;
+        /// The value of member records, of the family of variable_type().
+        std::uint32_t value = 0;
+        /// The control variable, unless reified by a literal.
+        ModelBoolIndex control;
+        TableOpcode opcode = TableOpcode::TableInt;
+        ModelTableKind kind = ModelTableKind::IntegerTable;
+        Packed<ReifyMode> mode = RM_EQV;
+        /// TableFlag bits.
+        unsigned char flags = 0;
+        Packed<IntPropLevel> ipl = IPL_DEF;
+        /// The representation that finalizes the tuples: the user's for
+        /// posted tables, EPK_AUTO for all other records.
+        Packed<ExtensionalPropKind> representation = EPK_AUTO;
+        unsigned char padding[2] = {};
+        /// Return the family of the variables and the value
+        ModelVariableType
+        variable_type() const noexcept {
+            return kind == ModelTableKind::BooleanTable || kind == ModelTableKind::BooleanMember
+                       ? ModelVariableType::Boolean
+                       : ModelVariableType::Integer;
+        }
+        /// Return the integer variables in \a pool
+        ModelIntIndexes
+        int_variables(const Pool<std::uint32_t>& pool) const noexcept {
+            assert(variable_type() == ModelVariableType::Integer);
+            return ModelIntIndexes(pool[variables]);
+        }
+        /// Return the Boolean variables in \a pool
+        ModelBoolIndexes
+        bool_variables(const Pool<std::uint32_t>& pool) const noexcept {
+            assert(variable_type() == ModelVariableType::Boolean);
+            return ModelBoolIndexes(pool[variables]);
+        }
+        /// Return the value of an integer member record
+        ModelIntIndex
+        int_value() const noexcept {
+            assert(variable_type() == ModelVariableType::Integer);
+            return ModelIntIndex(value);
+        }
+        /// Return the value of a Boolean member record
+        ModelBoolIndex
+        bool_value() const noexcept {
+            assert(variable_type() == ModelVariableType::Boolean);
+            return ModelBoolIndex(value);
+        }
+        /// Return the presences of an optional record
+        Slice<std::uint32_t>
+        presences() const noexcept {
+            return {presence_first, variables.count};
+        }
     };
     static_assert(sizeof(TableRecord) == 36, "table records must remain compact");
-    static_assert(std::to_underlying(EPK_AUTO) == 0, "zeroed table records select automatically");
+    static_assert(std::is_trivially_copyable_v<TableRecord>);
 
     /// Bits of TableRecord::flags.
     namespace TableFlag {

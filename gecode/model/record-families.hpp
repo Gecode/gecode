@@ -195,6 +195,18 @@ namespace Gecode::ModelDetail {
         static constexpr PassView view = view0;
     };
 
+    /// Return the index stored in operand field \a field.
+    template <class F>
+    forceinline std::uint32_t
+    operand_index(const F& field) {
+        return static_cast<std::uint32_t>(field);
+    }
+    template <class Var>
+    forceinline std::uint32_t
+    operand_index(ModelIndex<Var> field) {
+        return field.value();
+    }
+
     /// \name Operand spans of one role in a pool
     //@{
     template <class Describer, class Operands>
@@ -401,7 +413,7 @@ namespace Gecode::ModelDetail {
     describe_bool_int(Record& r, Describer& d) {
         d.scalar(r.opcode);
         d.scalar(r.operands);
-        d.scalar(r.ipl);
+        d.scalar(r.ipl.get());
         if (r.operands & BoolIntOperand::bool_literal)
             d.scalar(r.boolean);
         else
@@ -546,20 +558,19 @@ namespace Gecode::ModelDetail {
         describe(StoreT& s, std::uint32_t index, Describer& d) {
             auto& lookups = *s.lookups;
             auto& r = lookups.tables[index];
-            d.scalar(r.variable_count);
-            d.scalar(r.tuple_count);
+            d.scalar(r.variables.count);
+            d.scalar(r.tuples.count);
             d.scalar(r.kind);
-            d.scalar(r.mode);
+            d.scalar(r.mode.get());
             d.scalar(r.flags);
             d.scalar(r.opcode);
-            d.scalar(r.ipl);
-            d.scalar(r.representation);
-            const bool boolean = r.kind == ModelTableKind::BooleanTable || r.kind == ModelTableKind::BooleanMember;
-            if (boolean)
-                boolean_span(d, lookups.variables, r.variable_first, r.variable_count);
+            d.scalar(r.ipl.get());
+            d.scalar(r.representation.get());
+            if (r.variable_type() == ModelVariableType::Boolean)
+                boolean_span(d, lookups.variables, r.variables.first, r.variables.count);
             else
-                integer_span(d, lookups.variables, r.variable_first, r.variable_count);
-            d.scalars(lookups.tuples.data() + r.tuple_first, r.tuple_count);
+                integer_span(d, lookups.variables, r.variables.first, r.variables.count);
+            d.scalars(lookups.tuples[r.tuples].data(), r.tuples.count);
             switch (r.kind) {
             case ModelTableKind::IntegerMember:
                 d.integer(r.value);
@@ -576,9 +587,9 @@ namespace Gecode::ModelDetail {
             if ((r.flags & TableFlag::reified) && !(r.flags & TableFlag::control_literal))
                 d.boolean(r.control);
             else
-                d.scalar(r.control);
+                d.scalar(r.control.value());
             if (r.flags & TableFlag::optional)
-                boolean_span(d, lookups.table_presences, r.presence_first, r.variable_count);
+                boolean_span(d, lookups.table_presences, r.presence_first, r.variables.count);
         }
     };
 
@@ -1785,22 +1796,22 @@ namespace Gecode::ModelDetail {
         template <class F>
         forceinline void
         integer(const F& field, std::uint32_t bias = 0) {
-            integers(static_cast<std::uint32_t>(field) - bias);
+            integers(operand_index(field) - bias);
         }
         template <class F>
         forceinline void
         boolean(const F& field, std::uint32_t bias = 0) {
-            booleans(static_cast<std::uint32_t>(field) - bias);
+            booleans(operand_index(field) - bias);
         }
         template <class F>
         forceinline void
         set(const F& field, std::uint32_t bias = 0) {
-            sets(static_cast<std::uint32_t>(field) - bias);
+            sets(operand_index(field) - bias);
         }
         template <class F>
         forceinline void
         floating(const F& field, std::uint32_t bias = 0) {
-            floats(static_cast<std::uint32_t>(field) - bias);
+            floats(operand_index(field) - bias);
         }
     };
 
@@ -1822,7 +1833,7 @@ namespace Gecode::ModelDetail {
         template <class F, class Map>
         forceinline static void
         rewrite(F& field, std::uint32_t bias, Map& map) {
-            field = static_cast<F>(map(static_cast<std::uint32_t>(field) - bias) + bias);
+            field = static_cast<F>(map(operand_index(field) - bias) + bias);
         }
 
     public:
@@ -1879,7 +1890,7 @@ namespace Gecode::ModelDetail {
         forceinline void
         operand(OperandRole role, const F& field, std::uint32_t bias) {
             put((static_cast<std::uint64_t>(role) << 32) |
-                static_cast<std::uint64_t>(number(role, static_cast<std::uint32_t>(field) - bias)));
+                static_cast<std::uint64_t>(number(role, operand_index(field) - bias)));
         }
 
     public:

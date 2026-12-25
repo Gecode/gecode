@@ -231,13 +231,13 @@ namespace Test::ModelSupport {
             variables(const CompiledModel& model, std::size_t index) {
                 const CompiledStore* s = store(model);
                 const auto& r = record(s && s->lookups ? &s->lookups->tables : nullptr, index);
-                return payload(s->lookups->variables, r.variable_first, r.variable_count);
+                return s->lookups->variables[r.variables];
             }
             static std::span<const int>
             tuples(const CompiledModel& model, std::size_t index) {
                 const CompiledStore* s = store(model);
                 const auto& r = record(s && s->lookups ? &s->lookups->tables : nullptr, index);
-                return payload(s->lookups->tuples, r.tuple_first, r.tuple_count);
+                return s->lookups->tuples[r.tuples];
             }
         };
     };

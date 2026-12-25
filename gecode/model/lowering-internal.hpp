@@ -104,6 +104,16 @@ namespace Gecode::ModelDetail {
 #endif
               random(random0) {
         }
+        /// Return integer variable \a x
+        const IntVar&
+        var(ModelIntIndex x) const noexcept {
+            return ints[static_cast<int>(x.value())];
+        }
+        /// Return Boolean variable \a x
+        const BoolVar&
+        var(ModelBoolIndex x) const noexcept {
+            return bools[static_cast<int>(x.value())];
+        }
         /// Return \a home posting into root_only.
         Home
         root_only_home() {

@@ -65,20 +65,11 @@ namespace Gecode {
         }
         for (std::size_t i = 0; i < n; i++) {
             lookups.variables.push_back(first + static_cast<std::uint32_t>(i));
-            lookups.tables.push_back({variable++,
-                                      1,
-                                      tuple,
-                                      static_cast<std::uint32_t>(range_values),
-                                      static_cast<std::uint32_t>(lookups.table_presences.size()),
-                                      0,
-                                      0,
-                                      ModelDetail::TableOpcode::IntIn,
-                                      ModelTableKind::IntegerDomain,
-                                      0,
-                                      0,
-                                      static_cast<unsigned char>(IPL_DEF),
-                                      0,
-                                      {0, 0}});
+            lookups.tables.push_back({.variables = {variable++, 1},
+                                      .tuples = {tuple, static_cast<std::uint32_t>(range_values)},
+                                      .presence_first = static_cast<std::uint32_t>(lookups.table_presences.size()),
+                                      .opcode = ModelDetail::TableOpcode::IntIn,
+                                      .kind = ModelTableKind::IntegerDomain});
             s.operations.push_back({table++, OperationKind::Table});
         }
     }
@@ -119,13 +110,14 @@ namespace Gecode {
                         throw Int::NotZeroOne(where);
                 }
         }
-        std::uint64_t control = 0;
-        unsigned char mode = 0, flags = 0;
+        ModelBoolIndex control;
+        ReifyMode mode = RM_EQV;
+        unsigned char flags = 0;
         if (reify) {
             ModelDetail::ReificationValidator::validate(s, *reify, where);
-            mode = Access::mode(*reify);
-            flags |= 2;
-            if (mode == std::to_underlying(RM_IMP)) {
+            mode = static_cast<ReifyMode>(Access::mode(*reify));
+            flags |= ModelDetail::TableFlag::reified;
+            if (mode == RM_IMP) {
                 if (opcode == ModelDetail::TableOpcode::TableIntReif)
                     opcode = ModelDetail::TableOpcode::TableIntImp;
                 else if (opcode == ModelDetail::TableOpcode::TableBoolReif)
@@ -133,12 +125,11 @@ namespace Gecode {
                 else if (opcode == ModelDetail::TableOpcode::IntInReif)
                     opcode = ModelDetail::TableOpcode::IntInImp;
             }
-            if (Access::literal(*reify)) {
-                flags |= Access::literal(*reify) == 2 ? 8 : 4;
-                control = 0;
-            } else {
-                control = Access::control(*reify);
-            }
+            if (Access::literal(*reify))
+                flags |= Access::literal(*reify) == 2 ? ModelDetail::TableFlag::true_control
+                                                      : ModelDetail::TableFlag::false_control;
+            else
+                control = ModelBoolIndex(ModelDetail::handle_index(Access::control(*reify)));
         }
         // Payload keys cannot tell zero-arity tables apart, so one records
         // its truth value instead.
@@ -151,7 +142,7 @@ namespace Gecode {
             return;
         }
         if (!presences.empty())
-            flags |= 1;
+            flags |= ModelDetail::TableFlag::optional;
         const std::size_t tuple_count =
             member_kind ? 0U : static_cast<std::size_t>(tuples->tuples()) * (domain_kind ? 2U : variables.size());
         // Lowering finalizes a posted table as the user finalized it.
@@ -170,20 +161,17 @@ namespace Gecode {
                 for (int c = 0; c < tuples->arity(); c++)
                     lookups.tuples.push_back((*tuples)[r][c]);
         const std::uint32_t record = edit.reserve(lookups.tables, 1);
-        lookups.tables.push_back({variable_first,
-                                  static_cast<std::uint32_t>(variables.size()),
-                                  tuple_first,
-                                  static_cast<std::uint32_t>(tuple_count),
-                                  presence_first,
-                                  member_kind ? ModelDetail::handle_index(value) : 0U,
-                                  (reify && !(flags & 12)) ? ModelDetail::handle_index(control) : 0U,
-                                  opcode,
-                                  kind,
-                                  mode,
-                                  flags,
-                                  static_cast<unsigned char>(ipl),
-                                  static_cast<unsigned char>(representation),
-                                  {0, 0}});
+        lookups.tables.push_back({.variables = {variable_first, static_cast<std::uint32_t>(variables.size())},
+                                  .tuples = {tuple_first, static_cast<std::uint32_t>(tuple_count)},
+                                  .presence_first = presence_first,
+                                  .value = member_kind ? ModelDetail::handle_index(value) : 0U,
+                                  .control = control,
+                                  .opcode = opcode,
+                                  .kind = kind,
+                                  .mode = mode,
+                                  .flags = flags,
+                                  .ipl = ipl,
+                                  .representation = representation});
         (void)edit.append_operation(ModelDetail::OperationKind::Table, record);
         // Roots post the caller's tuple set.
         if (!member_kind && !domain_kind)
