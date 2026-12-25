@@ -159,20 +159,34 @@ namespace Test::Model { namespace {
                 rel(model, values[static_cast<std::size_t>(i)] == i + 1);
                 rel(model, flags[static_cast<std::size_t>(i)], IRT_EQ, i % 2);
             }
+#ifdef GECODE_HAS_SET_VARS
+            auto sets = model.set_vars(2, IntSet::empty, IntSet(1, 4));
+            rel(model, sets[0] == IntSet(1, 1));
+            rel(model, sets[1] == IntSet(2, 4));
+#endif
             restart_relax(model, values);
             const auto solution = model.compile(ModelCompileLevel::Direct).root();
             if (solution->status() != SS_SOLVED)
                 return false;
             using Ints = std::vector<int>;
             using Bools = std::vector<unsigned char>;
-            return !(solution->values(values) != Ints({1, 2, 3, 4}) || solution->values(grid.row(1)) != Ints({3, 4}) ||
-                     solution->values(grid.column(0)) != Ints({1, 3}) ||
-                     solution->values(grid.slice(1, 2, 0, 2)) != Ints({2, 4}) ||
-                     solution->values({values[3], values[0], values[3]}) != Ints({4, 1, 4}) ||
-                     solution->values(flags) != Bools({0, 1, 0, 1}) ||
-                     solution->values(board.row(0)) != Bools({0, 1}) ||
-                     solution->values(board.column(1)) != Bools({1, 1}) ||
-                     solution->values({flags[1], flags[0], flags[1]}) != Bools({1, 0, 1}));
+            if (solution->values(values) != Ints({1, 2, 3, 4}) || solution->values(grid.row(1)) != Ints({3, 4}) ||
+                solution->values(grid.column(0)) != Ints({1, 3}) ||
+                solution->values(grid.slice(1, 2, 0, 2)) != Ints({2, 4}) ||
+                solution->values({values[3], values[0], values[3]}) != Ints({4, 1, 4}) ||
+                solution->values(flags) != Bools({0, 1, 0, 1}) || solution->values(board.row(0)) != Bools({0, 1}) ||
+                solution->values(board.column(1)) != Bools({1, 1}) ||
+                solution->values({flags[1], flags[0], flags[1]}) != Bools({1, 0, 1}))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            const std::vector<IntSet> set_array = solution->values(sets);
+            const std::vector<IntSet> set_list = solution->values({sets[1], sets[0], sets[1]});
+            return !(set_array.size() != 2U || set_array[0].min() != 1 || set_array[1].size() != 3U ||
+                     set_list.size() != 3U || set_list[0].min() != 2 || set_list[1].max() != 1 ||
+                     set_list[2].max() != 4);
+#else
+            return true;
+#endif
         }
     } readback_argument_shapes;
 
@@ -221,11 +235,23 @@ namespace Test::Model { namespace {
             auto bool_aux = source.bool_aux();
             rel(source, int_aux == ints[0]);
             rel(source, bool_aux, IRT_EQ, bools[0]);
+#ifdef GECODE_HAS_SET_VARS
+            auto sets = source.set_vars(4, IntSet::empty, IntSet(1, 4));
+            auto set_aux = source.set_aux(IntSet::empty, IntSet(1, 4));
+            rel(source, set_aux, SRT_EQ, sets[0]);
+#endif
             Gecode::Model child(source);
-            return !(!family(source, child, ints, source.matrix(ints, 2, 2), child.keep(int_aux), foreign.int_var(0, 0),
-                             "integer") ||
-                     !family(source, child, bools, source.matrix(bools, 2, 2), child.keep(bool_aux), foreign.bool_var(),
-                             "Boolean"));
+            if (!family(source, child, ints, source.matrix(ints, 2, 2), child.keep(int_aux), foreign.int_var(0, 0),
+                        "integer") ||
+                !family(source, child, bools, source.matrix(bools, 2, 2), child.keep(bool_aux), foreign.bool_var(),
+                        "Boolean"))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (!family(source, child, sets, source.matrix(sets, 2, 2), child.keep(set_aux),
+                        foreign.set_var(IntSet::empty, IntSet(1, 1)), "set"))
+                return false;
+#endif
+            return true;
         }
     } retained_var_arrays;
 
@@ -588,11 +614,22 @@ namespace Test::Model { namespace {
             ModelVariableGroup unsupported = explicit_groups(compiled).front();
             unsupported.type = ModelVariableType::Float;
             const ModelBranchPlan no_merit = branch_plan(explicit_groups(compiled), INT_VAR_MERIT_MIN(nullptr));
-            return throws<ModelOutOfRange>([&] { (void)compiled.root(branch_plan({out_of_range})); }) &&
-                   throws<ModelInvalidArgument>([&] { (void)compiled.root(branch_plan({unsupported})); }) &&
-                   throws<ModelInvalidArgument>([&] { (void)compiled.root(no_merit); }) &&
-                   compiled.root()->status() != SS_FAILED &&
-                   throws<ModelInvalidState>([] { (void)CompiledModel().root(branch_plan({})); });
+            if (!throws<ModelOutOfRange>([&] { (void)compiled.root(branch_plan({out_of_range})); }) ||
+                !throws<ModelInvalidArgument>([&] { (void)compiled.root(branch_plan({unsupported})); }) ||
+                !throws<ModelInvalidArgument>([&] { (void)compiled.root(no_merit); }) ||
+                compiled.root()->status() == SS_FAILED ||
+                !throws<ModelInvalidState>([] { (void)CompiledModel().root(branch_plan({})); }))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            Gecode::Model set_model;
+            SetRef set_variable = set_model.set_var(IntSet::empty, IntSet(0, 1));
+            branch(set_model, std::vector<SetRef>{set_variable}, SET_VAR_NONE(), SET_VAL_MIN_INC());
+            CompiledModel set_compiled = set_model.compile(ModelCompileLevel::Direct);
+            return throws<ModelInvalidArgument>([&] { (void)set_compiled.root(branch_plan({})); }) &&
+                   set_compiled.root()->status() != SS_FAILED;
+#else
+            return true;
+#endif
         }
     } configured_roots_rejection;
 
@@ -678,10 +715,16 @@ namespace Test::Model { namespace {
         run() override {
             std::vector<int> integers;
             std::vector<unsigned char> booleans;
+#ifdef GECODE_HAS_SET_VARS
+            std::vector<IntSet> sets;
+#endif
             {
                 Gecode::Model source;
                 IntRef ancestral_int = source.int_var(7, 7);
                 BoolRef ancestral_bool = source.bool_var(1, 1);
+#ifdef GECODE_HAS_SET_VARS
+                SetRef ancestral_set = source.set_var(IntSet({1, 3}), IntSet({1, 3}));
+#endif
                 Gecode::Model model(source);
                 IntRef own_int = model.int_var(7, 7);
                 IntRef ordered_int = model.int_var(9, 9);
@@ -690,6 +733,13 @@ namespace Test::Model { namespace {
                 rel(model, own_bool, IRT_EQ, ancestral_bool);
                 variable_group(model, "owned-integers", {{ordered_int, own_int, ancestral_int}});
                 variable_group(model, "owned-booleans", {{}, {own_bool, ancestral_bool, own_bool}});
+#ifdef GECODE_HAS_SET_VARS
+                SetRef own_set = model.set_var(IntSet({1, 3}), IntSet({1, 3}));
+                rel(model, own_set, SRT_EQ, ancestral_set);
+                ModelDependencies set_group;
+                set_group.sets = {own_set, ancestral_set, own_set};
+                variable_group(model, "owned-sets", set_group);
+#endif
                 Gecode::Model foreign;
                 IntRef foreign_int = foreign.int_var(7, 7);
 
@@ -705,6 +755,13 @@ namespace Test::Model { namespace {
                     solution->bool_values(group(groups, "owned-booleans", ModelVariableType::Boolean)) !=
                         std::vector<unsigned char>({1}))
                     return false;
+#ifdef GECODE_HAS_SET_VARS
+                sets = solution->values({own_set, ancestral_set, own_set});
+                const std::vector<IntSet> grouped_sets =
+                    solution->set_values(group(groups, "owned-sets", ModelVariableType::Set));
+                if (grouped_sets.size() != 2 || grouped_sets[0] != IntSet({1, 3}) || grouped_sets[1] != grouped_sets[0])
+                    return false;
+#endif
                 if (!throws<std::exception>([&] { solution->values({own_int, foreign_int}); },
                                             "ModelSpace::values: invalid integer handle at selected position 1"))
                     return false;
@@ -723,6 +780,10 @@ namespace Test::Model { namespace {
             }
             if (integers != std::vector<int>({9, 7, 7}) || booleans != std::vector<unsigned char>({1, 1, 1}))
                 return false;
+#ifdef GECODE_HAS_SET_VARS
+            if (sets.size() != 3 || sets[0] != IntSet({1, 3}) || sets[1] != sets[0] || sets[2] != sets[0])
+                return false;
+#endif
 
             Gecode::Model partial;
             IntRef fixed_int = partial.int_var(2, 2);
@@ -731,18 +792,32 @@ namespace Test::Model { namespace {
             BoolRef open_bool = partial.bool_var();
             variable_group(partial, "partial-integers", {{fixed_int, open_int}});
             variable_group(partial, "partial-booleans", {{}, {fixed_bool, open_bool}});
+#ifdef GECODE_HAS_SET_VARS
+            SetRef fixed_set = partial.set_var(IntSet(2, 2), IntSet(2, 2));
+            SetRef open_set = partial.set_var(IntSet::empty, IntSet(1, 2));
+            ModelDependencies set_group;
+            set_group.sets = {fixed_set, open_set};
+            variable_group(partial, "partial-sets", set_group);
+#endif
             CompiledModel partial_compiled = partial.compile(ModelCompileLevel::Direct);
             std::unique_ptr<ModelSpace> partial_root = partial_compiled.root();
             const std::vector<ModelVariableGroup> partial_groups = partial_compiled.variable_groups();
-            return !(!throws<std::exception>(
-                         [&] { partial_root->values({fixed_int, open_int}); },
-                         "ModelSpace::values: integer variable at selected position 1 is not assigned") ||
-                     !throws<std::exception>(
-                         [&] {
-                             partial_root->bool_values(
-                                 group(partial_groups, "partial-booleans", ModelVariableType::Boolean));
-                         },
-                         "ModelSpace::bool_values: Boolean variable at selected position 1 is not assigned"));
+            if (!throws<std::exception>(
+                    [&] { partial_root->values({fixed_int, open_int}); },
+                    "ModelSpace::values: integer variable at selected position 1 is not assigned") ||
+                !throws<std::exception>(
+                    [&] {
+                        partial_root->bool_values(
+                            group(partial_groups, "partial-booleans", ModelVariableType::Boolean));
+                    },
+                    "ModelSpace::bool_values: Boolean variable at selected position 1 is not assigned"))
+                return false;
+#ifdef GECODE_HAS_SET_VARS
+            return throws<std::exception>([&] { partial_root->values({fixed_set, open_set}); },
+                                          "ModelSpace::values: set variable at selected position 1 is not assigned");
+#else
+            return true;
+#endif
         }
     } owned_values;
 
@@ -1258,6 +1333,13 @@ namespace Test::Model { namespace {
             BoolRef b_undeclared = model.bool_var();
             ModelDependencies dependencies{Gecode::Model::IntExprArgs(x) << x_auxs, Gecode::Model::BoolExprArgs(b)
                                                                                         << b_auxs};
+#ifdef GECODE_HAS_SET_VARS
+            auto s = model.set_vars(n, IntSet::empty, IntSet(0, 3));
+            auto s_auxs = model.set_auxs(2, IntSet::empty, IntSet(0, 3));
+            const auto s_slice = model.matrix(s, n, 1).slice(1, n, 0, 1);
+            SetRef s_undeclared = model.set_var(IntSet::empty, IntSet(0, 3));
+            dependencies.sets = Gecode::Model::SetExprArgs(s) << s_auxs;
+#endif
             auto checked = std::make_shared<bool>(false);
             post(model, "collections", dependencies, ModelPropagatorCallback([=](ModelPropagatorContext& context) {
                      if (!resolves(context, context.int_vars(), Gecode::Model::IntExprArgs(x),
@@ -1267,6 +1349,12 @@ namespace Test::Model { namespace {
                          !rejects(context, x_undeclared) || !rejects(context, x_foreign) ||
                          !rejects(context, b_undeclared))
                          return;
+#ifdef GECODE_HAS_SET_VARS
+                     if (!resolves(context, context.set_vars(), Gecode::Model::SetExprArgs(s),
+                                   Gecode::Model::SetExprArgs(s_auxs), Gecode::Model::SetExprArgs(s_slice), 1) ||
+                         !rejects(context, s_undeclared))
+                         return;
+#endif
                      IntVarArgs repeated = context.var(Gecode::Model::IntExprArgs({x[1], x[1]}));
                      if (repeated.size() != 2 || !same(repeated[0], repeated[1]))
                          return;
@@ -1639,10 +1727,17 @@ namespace Test::Model { namespace {
             Gecode::Model typed;
             ModelDependencies typed_dependencies;
             typed_dependencies.booleans = {typed.bool_aux(1, 1)};
+#ifdef GECODE_HAS_SET_VARS
+            typed_dependencies.sets = {typed.set_aux(IntSet(1, 1), IntSet(1, 1), 1, 1)};
+#endif
             custom_objective(typed, typed_dependencies, ignore_candidate,
                              [](const ModelObjectiveReadContext& left, const ModelObjectiveReadContext& right) {
                                  if (!left.bool_var(0).assigned() || !right.bool_var(0).assigned())
                                      throw std::invalid_argument("Boolean dependency unavailable");
+#ifdef GECODE_HAS_SET_VARS
+                                 if (!left.set_var(0).assigned() || !right.set_var(0).assigned())
+                                     throw std::invalid_argument("set dependency unavailable");
+#endif
                                  return SpaceComparison::Equivalent;
                              });
             auto typed_space = typed.compile().root();

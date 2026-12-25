@@ -49,6 +49,9 @@
  * solutions. A registration with a native posting may also list
  * partial-domain probes that compare propagation strength. The harness uses
  * only the public Model API.
+ *
+ * Set variables are enumerated over all subsets of a small universe, as in
+ * the native set tests.
  */
 namespace Test::Model::Semantic {
 
@@ -58,19 +61,26 @@ namespace Test::Model::Semantic {
         Modes ///< Posted with a control in RM_EQV, RM_IMP and RM_RIMP
     };
 
+    /// Set variables, each with lower bound {} and upper bound [min,max]
+    struct SetShape {
+        int count = 0;
+        int min = 0, max = 0;
+    };
+
     /**
      * \brief The variables of one registration
      *
      * Every integer has the domain [min,max] and every Boolean {0,1}. Holes
      * and other restrictions belong in the postings or in probes. A reified
      * shape adds one control Boolean on both sides. Probes restrict
-     * integers and Booleans.
+     * integers, Booleans and sets.
      */
     struct Shape {
         int ints;
         int min, max;
         int bools;
         Reification reification = Reification::None;
+        SetShape sets = {};
     };
 
     /// One configuration a registration is posted in
@@ -102,6 +112,11 @@ namespace Test::Model::Semantic {
          * the presences from bools[\a presence]
          */
         Gecode::Model::OptionalBoolExprArgs optional_bool_args(int first, int presence, int n) const;
+#ifdef GECODE_HAS_SET_VARS
+        std::vector<Gecode::SetRef> sets;
+        /// Return the \a n sets from sets[\a first]
+        Gecode::Model::SetExprArgs set_args(int first, int n) const;
+#endif
     };
 
     /// The shape variables as variables of one Gecode space
@@ -116,6 +131,11 @@ namespace Test::Model::Semantic {
         Gecode::IntVarArgs int_args(int first, int n) const;
         /// Return the \a n Booleans from bools[\a first]
         Gecode::BoolVarArgs bool_args(int first, int n) const;
+#ifdef GECODE_HAS_SET_VARS
+        Gecode::SetVarArgs sets;
+        /// Return the \a n sets from sets[\a first]
+        Gecode::SetVarArgs set_args(int first, int n) const;
+#endif
     };
 
     /// The values of the shape variables in one solution
@@ -124,22 +144,32 @@ namespace Test::Model::Semantic {
         std::vector<int> bools;
         /// The value of the control; 0 for an unreified shape
         int control = 0;
+        /// The elements of each set, in increasing order
+        std::vector<std::vector<int>> sets;
     };
     /// Order assignments lexicographically by integers, Booleans and control
     bool operator<(const Assignment& a, const Assignment& b);
     /// Whether \a a and \a b assign the same values
     bool operator==(const Assignment& a, const Assignment& b);
 
+    /// The bounds a probe restricts a set to: it includes glb and lies in lub
+    struct SetBounds {
+        Gecode::IntSet glb, lub;
+    };
+
     /**
      * \brief Partial domains applied before propagation
      *
      * Entry \a i restricts shape variable \a i; variables beyond the listed
      * entries keep their shape domains. The harness applies the probe to both
-     * roots with native dom and rel postings, then propagates both.
+     * roots with native dom and rel postings, then propagates both. A set is
+     * compared by its upper bound, the universe values outside its lower
+     * bound, and its cardinality range, so a stronger root has smaller lists.
      */
     struct Probe {
         std::vector<Gecode::IntSet> ints;
         std::vector<Gecode::IntSet> bools;
+        std::vector<SetBounds> sets;
     };
 
     /// Propagation probes of a native registration

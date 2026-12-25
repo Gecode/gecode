@@ -202,6 +202,52 @@
  */
 
 /**
+ * \defgroup TaskModelModelSet Set constraints
+ *
+ * Constraints over set model variables and their links to integer and
+ * Boolean variables. Most of them mirror a native constraint of the same
+ * name in \ref TaskModelSet. They exist when Gecode is built with set
+ * variables.
+ *
+ * A set position takes a Model::SetExpr, so that it accepts both a SetRef
+ * and a SetAux identity, and a set collection takes Model::SetExprArgs.
+ * Integer and Boolean positions take Model::IntExpr and Model::BoolExpr in
+ * the same way. Unless a function says otherwise, these positions reject
+ * constants and compound expressions; expr() turns a compound expression
+ * into an Aux identity.
+ * \ingroup TaskModelModel
+ */
+
+/**
+ * \defgroup TaskModelModelSetExpr Expressions and relations
+ *
+ * Factories that build set expressions and relations without posting, and
+ * the functions that post or materialize them. These accept compound
+ * expressions.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetRel Relations and operations
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetArray Constraints over set arrays
+ *
+ * Order, distinctness, counting, membership, precedence, element,
+ * sequence, and intersection constraints over collections of sets.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
+ * \defgroup TaskModelModelSetChannel Channels and weights
+ *
+ * Constraints that link sets to integer and Boolean variables.
+ * \ingroup TaskModelModelSet
+ */
+
+/**
  * \defgroup TaskModelModelCompile Compilation
  * \ingroup TaskModelModel
  */

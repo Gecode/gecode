@@ -62,6 +62,9 @@ namespace Gecode::ModelDetail {
             : family(ExpressionFamily::Integer), expression(&e) {}
         explicit ExpressionOperand(const Model::BoolExpr& e) noexcept
             : family(ExpressionFamily::Boolean), expression(&e) {}
+#ifdef GECODE_HAS_SET_VARS
+        explicit ExpressionOperand(const Model::SetExpr& e) noexcept : family(ExpressionFamily::Set), expression(&e) {}
+#endif
 
         const Model::IntExpr&
         integer() const noexcept {
@@ -73,6 +76,13 @@ namespace Gecode::ModelDetail {
             assert(family == ExpressionFamily::Boolean);
             return *static_cast<const Model::BoolExpr*>(expression);
         }
+#ifdef GECODE_HAS_SET_VARS
+        const Model::SetExpr&
+        set() const noexcept {
+            assert(family == ExpressionFamily::Set);
+            return *static_cast<const Model::SetExpr*>(expression);
+        }
+#endif
         /// Return the compound node of the expression, or nullptr for a leaf.
         const void*
         node() const noexcept {
@@ -81,6 +91,10 @@ namespace Gecode::ModelDetail {
                 return Access::compound(integer()) ? Access::spill(integer())->node.get() : nullptr;
             case ExpressionFamily::Boolean:
                 return Access::node(boolean()).get();
+#ifdef GECODE_HAS_SET_VARS
+            case ExpressionFamily::Set:
+                return Access::node(set()).get();
+#endif
             default:
                 GECODE_NEVER;
                 return nullptr;
@@ -115,6 +129,13 @@ namespace Gecode::ModelDetail {
         case Kind::Ite:
             visit_compound(node.condition, visit);
             break;
+#ifdef GECODE_HAS_SET_VARS
+        case Kind::SetCardinality:
+        case Kind::SetMin:
+        case Kind::SetMax:
+            visit_compound(node.set, visit);
+            break;
+#endif
         default:
             break;
         }
@@ -159,8 +180,48 @@ namespace Gecode::ModelDetail {
             visit_compound(element.index, visit);
             break;
         }
+#ifdef GECODE_HAS_SET_VARS
+        case Kind::SetRelation: {
+            const auto& relation = node.as<BoolSetRelationNode>().relation;
+            visit_compound(Access::left(relation), visit);
+            visit_compound(Access::right(relation), visit);
+            break;
+        }
+        case Kind::SetDomain:
+            visit_compound(node.as<BoolSetDomainNode>().set, visit);
+            break;
+        case Kind::SetMixed: {
+            const auto& mixed = node.as<BoolSetMixedNode>();
+            visit_compound(mixed.set, visit);
+            visit_compound(mixed.integer, visit);
+            break;
+        }
+#endif
         }
     }
+
+#ifdef GECODE_HAS_SET_VARS
+    /// Call \a visit with each compound operand of \a node, in walk order.
+    template <class Visit>
+    void
+    for_each_operand(const SetExpressionNode& node, Visit& visit) {
+        using Kind = SetExpressionNode::Kind;
+        switch (node.kind) {
+        case Kind::Constant:
+            break;
+        case Kind::Singleton:
+            visit_compound(node.integer, visit);
+            break;
+        case Kind::Complement:
+            visit_compound(node.left, visit);
+            break;
+        default:
+            visit_compound(node.left, visit);
+            visit_compound(node.right, visit);
+            break;
+        }
+    }
+#endif
 
     /// Call \a visit with each compound operand of the compound \a operand,
     /// in the order the walks recurse into them.
@@ -174,6 +235,11 @@ namespace Gecode::ModelDetail {
         case ExpressionFamily::Boolean:
             for_each_operand(*Access::node(operand.boolean()), view, visit);
             break;
+#ifdef GECODE_HAS_SET_VARS
+        case ExpressionFamily::Set:
+            for_each_operand(*Access::node(operand.set()), visit);
+            break;
+#endif
         default:
             GECODE_NEVER;
         }
@@ -388,6 +454,9 @@ namespace Gecode::ModelDetail {
         /// Validate both sides of \a relation and the linear of their difference.
         void integer_relation(const Model::IntRelation&);
         void boolean(const Model::BoolExpr&);
+#ifdef GECODE_HAS_SET_VARS
+        void set(const Model::SetExpr&);
+#endif
         /// Validate the expression \a operand.
         void validate(ExpressionOperand operand);
         /// At the recursion limit, validate the operands below the compound
