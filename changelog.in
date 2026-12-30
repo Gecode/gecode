@@ -613,6 +613,14 @@ of aborting on assertions in Debug builds.
 
 [ENTRY]
 Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Post count (global cardinality) constraints faster when they have many
+variables and values by intersecting domains with value ranges.
+
+[ENTRY]
+Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
