@@ -1075,7 +1075,7 @@ namespace Gecode::Int {
 
     template <class I>
     ModEvent
-    IntVarImp::inter_r_large(Space& home, I& i, bool depends) {
+    IntVarImp::inter_r_large(Space& home, I& i) {
         while (i() && (i.max() < _min))
             ++i;
         if (!i() || (i.min() > _max))
@@ -1083,7 +1083,7 @@ namespace Gecode::Int {
         if ((i.min() <= _min) && (i.max() >= _max))
             return ME_INT_NONE;
         RangeEditor e;
-        e.init_read(*this, !depends);
+        e.init_read(*this, false);
         RangePair s = e.next();
         for (;;) {
             if (i.max() < s.min) {
@@ -1163,7 +1163,7 @@ namespace Gecode::Int {
 
     template <class I>
     forceinline ModEvent
-    IntVarImp::inter_r(Space& home, I& i, bool depends) {
+    IntVarImp::inter_r(Space& home, I& i, bool) {
         if (small()) {
             int base = small_base();
             InlineBits cur = small_domain();
@@ -1172,7 +1172,7 @@ namespace Gecode::Int {
                 return ME_INT_NONE;
             return small_tell(home, res, base);
         }
-        return inter_r_large(home, i, depends);
+        return inter_r_large(home, i);
     }
 
     forceinline ModEvent
@@ -1279,7 +1279,7 @@ namespace Gecode::Int {
 
     template <class I>
     forceinline ModEvent
-    IntVarImp::inter_v(Space& home, I& i, bool depends) {
+    IntVarImp::inter_v(Space& home, I& i, bool) {
         if (small()) {
             int base = small_base();
             InlineBits cur = small_domain();
@@ -1290,7 +1290,7 @@ namespace Gecode::Int {
         }
         ValuesUpTo<I> in_domain(i, _max);
         Iter::Values::ToRanges<ValuesUpTo<I>> r(in_domain);
-        return inter_r_large(home, r, depends);
+        return inter_r_large(home, r);
     }
 
     template <class I>

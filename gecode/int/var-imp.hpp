@@ -276,7 +276,7 @@ namespace Gecode::Int {
         ModEvent narrow_r_large(Space& home, I& i, bool depends);
         /// Intersect the domain with the ranges of \a i
         template <class I>
-        ModEvent inter_r_large(Space& home, I& i, bool depends);
+        ModEvent inter_r_large(Space& home, I& i);
         /// Remove [\a rmin, \a rmax] and then the ranges of \a i
         template <class I>
         ModEvent minus_r_large(Space& home, I& i, int rmin, int rmax, bool depends);
@@ -378,8 +378,9 @@ namespace Gecode::Int {
          * operation is invoked. In this case, the variable implementation
          * is only updated after the operation has finished reading the
          * iterator. Otherwise, the domain buffer may be updated in place
-         * while following the iterator. How far the iterator has advanced
-         * afterwards is unspecified.
+         * while following the iterator. The intersection operations ignore
+         * \a depends and always finish reading the iterator first. How far
+         * the iterator has advanced afterwards is unspecified.
          *
          */
         //@{
