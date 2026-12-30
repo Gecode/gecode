@@ -488,6 +488,8 @@ namespace Gecode {
     protected:
         /// Schedule subscribed propagators
         void schedule(Space& home, PropCond pc1, PropCond pc2, ModEvent me);
+        /// Whether there is no advisor and no propagator with condition \a pc or larger
+        bool unobserved(PropCond pc) const;
 
     public:
         /// \name Memory management
@@ -4684,6 +4686,13 @@ namespace Gecode {
     VarImp<VIC>::idx(PropCond pc) const {
         assert((pc > 0) && (pc < pc_max + 2));
         return u.idx[pc - 1];
+    }
+
+    template <class VIC>
+    forceinline bool
+    VarImp<VIC>::unobserved(PropCond pc) const {
+        assert(pc > 0);
+        return idx(pc) == entries;
     }
 
     template <class VIC>

@@ -173,10 +173,10 @@ namespace Gecode::Int {
     }
 
     forceinline InlineBits
-    InlineBits::and_not(const InlineBits& b) const {
+    InlineBits::operator~() const {
         InlineBits r;
-        r.w[0] = w[0] & ~b.w[0];
-        r.w[1] = w[1] & ~b.w[1];
+        r.w[0] = ~w[0];
+        r.w[1] = ~w[1];
         return r;
     }
 
@@ -514,28 +514,14 @@ namespace Gecode::Int {
         } else if (x->small()) {
             _kind = Kind::Bits;
             int base = x->_base;
-            unsigned int hi = IntVarImp::offset(x->_max, base);
-            if (hi < 64U) {
-                std::uint64_t m = x->_w.w[0];
-                unsigned int lo = IntVarImp::offset(x->_min, base);
-                std::uint64_t t = m + (1ULL << lo);
-                assert(t != 0ULL);
-                _min = x->_min;
-                _max = base + static_cast<int>(63U - Support::count_leading_zeros_64_nz(m & ~t));
-                _base = base;
-                _b.cur = m & t;
-                _b.next = 0ULL;
-                return;
-            }
             std::uint64_t m = x->_w.w[0];
-            std::uint64_t next = x->_w.w[1];
+            _b.next = x->_w.w[1];
             if (m == 0ULL) [[unlikely]] {
-                m = next;
-                next = 0ULL;
+                m = _b.next;
+                _b.next = 0ULL;
                 base += 64;
             }
             _base = base;
-            _b.next = next;
             extract_bits(m, base);
         } else {
             const IntVarImp::RangePair* p = x->_r.first;
@@ -555,27 +541,21 @@ namespace Gecode::Int {
     forceinline void
     IntVarImpFwd::extract_bits(std::uint64_t m, int base) {
         assert(m != 0ULL);
-        // Adding the lowest set bit carries across the lowest contiguous 1-run:
-        // (m & ~t) isolates that run; (m & t) clears it; t == 0 iff the run
-        // reaches bit 63 and may continue into bit 0 of _b.next.
+        // Adding the lowest set bit carries across the lowest contiguous 1-run
+        // into the 0-bit after it, which becomes the lowest set bit of t
         std::uint64_t t = m + (m & (~m + 1ULL));
-        unsigned int lo = Support::count_trailing_zeros_64_nz(m);
-        unsigned int hi = 63U - Support::count_leading_zeros_64_nz(m & ~t);
+        _min = base + static_cast<int>(Support::count_trailing_zeros_64_nz(m));
         if (t == 0ULL) [[unlikely]] {
+            // The run reaches bit 63 and continues with the low 1-bits of _b.next
             std::uint64_t next = _b.next;
-            if ((next & 1ULL) != 0ULL) {
-                std::uint64_t inv = ~next;
-                unsigned int ext = (inv != 0ULL) ? Support::count_trailing_zeros_64_nz(inv) : 64U;
-                _min = base + static_cast<int>(lo);
-                _max = base + static_cast<int>(63U + ext);
-                _base = base + 64;
-                _b.cur = (ext < 64U) ? (next & (~0ULL << ext)) : 0ULL;
-                _b.next = 0ULL;
-                return;
-            }
+            unsigned int ext = static_cast<unsigned int>(std::countr_one(next));
+            _max = base + static_cast<int>(63U + ext);
+            _base = base + 64;
+            _b.cur = next & (next + 1ULL);
+            _b.next = 0ULL;
+            return;
         }
-        _min = base + static_cast<int>(lo);
-        _max = base + static_cast<int>(hi);
+        _max = base + static_cast<int>(Support::count_trailing_zeros_64_nz(t)) - 1;
         _b.cur = m & t;
     }
 
@@ -1046,9 +1026,17 @@ namespace Gecode::Int {
         InlineBits m = InlineBits{};
         while (i() && (i.val() < _min))
             ++i;
-        while (i() && (i.val() <= _max)) {
-            m.set(offset(i.val(), base));
-            ++i;
+        // The values are increasing, so collect one word after the other in a
+        // register: setting bits in memory waits for the previous store
+        for (unsigned int k = 0U; k < InlineBits::words; k++) {
+            std::uint64_t w = 0ULL;
+            for (; i() && (i.val() <= _max); ++i) {
+                unsigned int o = offset(i.val(), base);
+                if (o >= 64U * (k + 1U))
+                    break;
+                w |= 1ULL << (o & 63U);
+            }
+            m.w[k] = w;
         }
         return m;
     }
@@ -1150,13 +1138,9 @@ namespace Gecode::Int {
     forceinline ModEvent
     IntVarImp::narrow_r(Space& home, I& i, bool depends) {
         if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = mask_r(i, base);
-            assert(res.and_not(cur).empty());
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            const InlineBits keep = mask_r(i, small_base());
+            assert((keep & small_domain()) == keep);
+            return small_tell(home, keep);
         }
         return narrow_r_large(home, i, depends);
     }
@@ -1164,14 +1148,8 @@ namespace Gecode::Int {
     template <class I>
     forceinline ModEvent
     IntVarImp::inter_r(Space& home, I& i, bool) {
-        if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = cur & mask_r(i, base);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
-        }
+        if (small())
+            return small_tell(home, mask_r(i, small_base()));
         return inter_r_large(home, i);
     }
 
@@ -1204,11 +1182,7 @@ namespace Gecode::Int {
             int lo = (rmin < _min) ? _min : rmin;
             int hi = (rmax > _max) ? _max : rmax;
             m.set_range(offset(lo, base), offset(hi, base));
-            InlineBits cur = small_domain();
-            InlineBits res = cur.and_not(m);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            return small_tell(home, ~m);
         }
         return minus_r_large(home, i, rmin, rmax, depends);
     }
@@ -1265,13 +1239,9 @@ namespace Gecode::Int {
     forceinline ModEvent
     IntVarImp::narrow_v(Space& home, I& i, bool depends) {
         if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = mask_v(i, base);
-            assert(res.and_not(cur).empty());
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            const InlineBits keep = mask_v(i, small_base());
+            assert((keep & small_domain()) == keep);
+            return small_tell(home, keep);
         }
         Iter::Values::ToRanges<I> r(i);
         return narrow_r_large(home, r, depends);
@@ -1280,14 +1250,8 @@ namespace Gecode::Int {
     template <class I>
     forceinline ModEvent
     IntVarImp::inter_v(Space& home, I& i, bool) {
-        if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = cur & mask_v(i, base);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
-        }
+        if (small())
+            return small_tell(home, mask_v(i, small_base()));
         ValuesUpTo<I> in_domain(i, _max);
         Iter::Values::ToRanges<ValuesUpTo<I>> r(in_domain);
         return inter_r_large(home, r);
@@ -1310,11 +1274,7 @@ namespace Gecode::Int {
             int base = small_base();
             InlineBits m = mask_v(i, base);
             m.set(offset(v0, base));
-            InlineBits cur = small_domain();
-            InlineBits res = cur.and_not(m);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            return small_tell(home, ~m);
         }
         // Extend v0 to a run [v0, v1], scanning no further than the domain
         int v1 = v0;

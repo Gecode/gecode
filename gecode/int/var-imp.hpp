@@ -125,8 +125,8 @@ namespace Gecode::Int {
         bool operator==(const InlineBits& b) const;
         /// Bitwise intersection
         InlineBits operator&(const InlineBits& b) const;
-        /// Bitwise difference (*this & ~b)
-        InlineBits and_not(const InlineBits& b) const;
+        /// Bitwise complement
+        InlineBits operator~() const;
     };
 
     /**
@@ -233,18 +233,16 @@ namespace Gecode::Int {
         void install_ranges(RangePair* p, unsigned int n, unsigned int cap);
         /// Drop the first \a k ranges without moving the others
         void drop_front(unsigned int k);
-        /// Make the bounds domain sparse by removing [\a rmin, \a rmax] from its interior
-        void make_hole(Space& home, int rmin, int rmax);
-        /// Convert a ranges domain to bounds (n==1) or bits (width <= inline_span)
-        void normalize_ranges(Space& home);
+        /// Remove [\a rmin, \a rmax] from the interior of a bounds domain wider than \a inline_span
+        void split_bounds(Space& home, int rmin, int rmax);
         /// Split ranges-mode entry \a k into [old_min, \a lo_max] and [\a hi_min, old_max]
         void split_range_at(Space& home, unsigned int k, int lo_max, int hi_min);
         /// Return the value of bit 0 when a small domain is a bitset
         int small_base() const;
         /// Return current small domain as an InlineBits relative to small_base()
         InlineBits small_domain() const;
-        /// Commit a small-domain bitset result relative to \a base
-        GECODE_INT_EXPORT ModEvent small_tell(Space& home, InlineBits res, int base);
+        /// Restrict a small domain to the values in \a keep, relative to small_base()
+        GECODE_INT_EXPORT ModEvent small_tell(Space& home, InlineBits keep);
         /// Replace the domain by the result ranges built by \a e
         GECODE_INT_EXPORT ModEvent commit_edit(Space& home, RangeEditor& e);
         /// Hold the result ranges of \a e, at least two, in a space array
@@ -255,8 +253,31 @@ namespace Gecode::Int {
         ModEvent minus_range(Space& home, int rmin, int rmax);
         /// Remove [\a rmin, \a rmax], where \a _min < \a rmin <= \a rmax < \a _max
         GECODE_INT_EXPORT ModEvent minus_interior(Space& home, int rmin, int rmax);
-        /// Remove \a n from a ranges-mode domain (\a _min <= \a n <= \a _max)
+        /// Remove \a n from a ranges-mode domain, or from the interior of a bounds domain wider than \a inline_span
         ModEvent nq_ranges(Space& home, int n);
+        /// Restrict a ranges-mode domain to values at most \a n (\a _min <= \a n < \a _max)
+        ModEvent lq_ranges(Space& home, int n);
+        /// Restrict a ranges-mode domain to values at least \a n (\a _min < \a n <= \a _max)
+        ModEvent gq_ranges(Space& home, int n);
+        /// Notify that pruning [\a lo, \a hi] from a ranges-mode domain changed a bound
+        ModEvent trimmed_ranges(Space& home, int lo, int hi);
+        /// Do the same for a domain that is now a single range or at most \a inline_span wide, and leave ranges mode
+        ModEvent leave_ranges(Space& home, int lo, int hi);
+        /**
+         * \name Notification after pruning [\a lo, \a hi]
+         *
+         * An empty interval means that arbitrary values were pruned. These are
+         * functions of their own, so that a tell ends with a tail call and saves
+         * no registers for the notification.
+         */
+        //@{
+        /// Notify that a bound has changed
+        ModEvent bounds_pruned(Space& home, int lo = 1, int hi = 0);
+        /// Notify that only values between the bounds have been removed
+        ModEvent interior_pruned(Space& home, int lo = 1, int hi = 0);
+        /// Notify the observers of values between the bounds
+        ModEvent notify_interior(Space& home, int lo, int hi);
+        //@}
 
         /// Build bitmask from range iterator clipped to [\a _min, \a _max]
         template <class I>
