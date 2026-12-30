@@ -330,6 +330,14 @@ Avoid zero-byte heap allocations and null memcpy calls for empty Action, CHB,
 Archive, and Space::realloc from an empty block.
 
 [ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Do not hand out the same memory twice when a space is used after a memory
+allocation for it fails.
+
+[ENTRY]
 Module: int
 What:   bug
 Rank:   minor

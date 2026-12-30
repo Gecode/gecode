@@ -753,6 +753,29 @@ namespace Test::Fault {
     }
 
     static bool
+    space_memory_is_unique_after_heap_failure() {
+        FaultScope scope;
+        MiniModelSpace s;
+        Support::FailPoint::fail_after(Phase::Heap, 0);
+        try {
+            (void)s.ralloc(Kernel::MemoryConfig::hcsz_max);
+            return false;
+        } catch (const MemoryExhausted&) {
+            Support::FailPoint::reset();
+        }
+        // Free list elements must not overlap a block allocated after the failure.
+        // Allocate as many as fit in the first chunk, which has twice the minimal size
+        constexpr size_t element = 2 * sizeof(void*);
+        const char* block = static_cast<char*>(s.ralloc(2 * element));
+        for (size_t i = 0; i < 2 * Kernel::MemoryConfig::hcsz_min / element; i++) {
+            const char* e = static_cast<char*>(s.fl_alloc<element>());
+            if ((e >= block) && (e < block + (2 * element)))
+                return false;
+        }
+        return true;
+    }
+
+    static bool
     clone_heap_failures_recover_source() {
         FaultScope scope;
         DerivedUpdateSpace s;
@@ -1443,6 +1466,15 @@ namespace Test::Fault {
         }
     };
 
+    class SpaceMemoryHeapFailure : public Base {
+    public:
+        SpaceMemoryHeapFailure() : Base("Fault::Space::MemoryHeapFailure") {}
+        bool
+        run() override {
+            return space_memory_is_unique_after_heap_failure();
+        }
+    };
+
     class CloneHeapFailures : public Base {
     public:
         CloneHeapFailures() : Base("Fault::Clone::HeapFailures") {}
@@ -1775,6 +1807,7 @@ namespace Test::Fault {
     DisposeNoticeArrayResize dispose_notice_array_resize;
     HeapAllocation heap_allocation;
     HeapReallocation heap_reallocation;
+    SpaceMemoryHeapFailure space_memory_heap_failure;
     IntSetHeapFailures int_set_heap_failures;
     IntVarPairBuffer int_var_pair_buffer;
     TupleSetHeapFailures tuple_set_heap_failures;
