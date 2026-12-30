@@ -235,8 +235,8 @@ namespace Gecode::Iter::Ranges {
                 RangeList* t = range(min, max);
                 *c = t;
                 c = &t->next;
-                // The next interval must be at least two elements away
-                min = max + 2;
+                // One iterator ends a range at max, so the next interval cannot be adjacent
+                min = max + 1;
             }
         done:
             *c = nullptr;

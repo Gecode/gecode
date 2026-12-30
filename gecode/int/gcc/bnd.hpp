@@ -308,7 +308,7 @@ namespace Gecode::Int::GCC {
             // update only those variables that are not contained in a stable set
             if ((hall[x0].s <= x0) || (y > hall[x0].s)) {
                 // still have to check this out, how skipping works (consider dominated indices)
-                int m = lps.skip_non_null_elements_right(hall[hall[i].new_bound].bounds);
+                long long int m = lps.skip_non_null_elements_right(hall[hall[i].new_bound].bounds);
                 GECODE_ME_CHECK(x[mu[i]].gq(home, m));
             }
         }
@@ -380,7 +380,7 @@ namespace Gecode::Int::GCC {
             int x0 = rank[nu[i]].min;
             int y = rank[nu[i]].max;
             if ((hall[x0].s <= x0) || (y > hall[x0].s)) {
-                int m = lps.skip_non_null_elements_left(hall[hall[i].new_bound].bounds - 1);
+                long long int m = lps.skip_non_null_elements_left(hall[hall[i].new_bound].bounds - 1);
                 GECODE_ME_CHECK(x[nu[i]].lq(home, m));
             }
         }
@@ -461,7 +461,7 @@ namespace Gecode::Int::GCC {
              */
             if (hall[x0].h > x0) {
                 int w = pathmax_h(hall, hall[x0].h);
-                int m = hall[w].bounds;
+                long long int m = hall[w].bounds;
                 GECODE_ME_CHECK(x[mu[i]].gq(home, m));
                 pathset_h(hall, x0, w, w); // path compression
             }
@@ -528,7 +528,7 @@ namespace Gecode::Int::GCC {
              */
             if (hall[x0].h < x0) {
                 int w = pathmin_h(hall, hall[x0].h);
-                int m = hall[w].bounds - 1;
+                long long int m = hall[w].bounds - 1;
                 GECODE_ME_CHECK(x[nu[i]].lq(home, m));
                 pathset_h(hall, x0, w, w);
             }
@@ -711,9 +711,10 @@ namespace Gecode::Int::GCC {
 
         int nb = 0;
         // setup bounds and rank
-        int min = x[nu[0]].min();
-        int max = x[mu[0]].max() + 1;
-        int last = lps.first_value + 1; // equivalent to last = min -2
+        // With their sentinels, the bounds can be outside of the integer limits
+        long long int min = x[nu[0]].min();
+        long long int max = x[mu[0]].max() + 1;
+        long long int last = lps.first_value + 1; // equivalent to last = min -2
         hall[0].bounds = last;
 
         /*

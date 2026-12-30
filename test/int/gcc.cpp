@@ -141,6 +141,31 @@ namespace Test::Int::GCC {
         }
     };
 
+    /// %Test for integer cardinality with values at the integer limits
+    class IntLimits : public Test {
+    public:
+        /// Create and register test for the values \a min to \a min + 2
+        IntLimits(const std::string& s, int min, Gecode::IntPropLevel ipl)
+            : Test("GCC::Int::Limits::" + s + "::" + str(ipl), 4, min, min + 2, false, ipl) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const Assignment& x) const override {
+            int n[3] = {0, 0, 0};
+            for (int i = x.size(); i--;)
+                n[x[i] - dom.min()]++;
+            for (int c : n)
+                if ((c < 1) || (c > 2))
+                    return false;
+            return true;
+        }
+        /// Post constraint on \a x
+        void
+        post(Gecode::Space& home, Gecode::IntVarArray& x) override {
+            using namespace Gecode;
+            count(home, x, IntSet(1, 2), IntArgs({dom.min(), dom.min() + 1, dom.min() + 2}), ipl);
+        }
+    };
+
     /// %Test for integer cardinality for some variables
     template <bool hole>
     class IntSome : public Test {
@@ -470,6 +495,8 @@ namespace Test::Int::GCC {
                 (void)new IntAllMinMax(ipls.ipl());
                 (void)new IntAllMinMaxDef(ipls.ipl());
                 (void)new IntAllMax(ipls.ipl());
+                (void)new IntLimits("Min", Gecode::Int::Limits::min, ipls.ipl());
+                (void)new IntLimits("Max", Gecode::Int::Limits::max - 2, ipls.ipl());
                 (void)new IntSome<false>(ipls.ipl());
                 (void)new IntSome<true>(ipls.ipl());
                 (void)new IntExactOne(ipls.ipl());

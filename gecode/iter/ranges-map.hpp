@@ -246,7 +246,7 @@ namespace Gecode::Iter::Ranges {
     template <class I, class M>
     forceinline unsigned int
     Map<I, M, true>::width() const {
-        return static_cast<unsigned int>(max() - min()) + 1;
+        return static_cast<unsigned int>(max()) - static_cast<unsigned int>(min()) + 1U;
     }
 
 } // namespace Gecode::Iter::Ranges

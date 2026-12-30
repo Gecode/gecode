@@ -141,7 +141,7 @@ namespace Gecode::Iter::Ranges {
     }
     forceinline unsigned int
     Array::width() const {
-        return static_cast<unsigned int>(r[c].max - r[c].min) + 1;
+        return static_cast<unsigned int>(r[c].max) - static_cast<unsigned int>(r[c].min) + 1U;
     }
 
 } // namespace Gecode::Iter::Ranges

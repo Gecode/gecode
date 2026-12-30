@@ -591,6 +591,10 @@ namespace Test::Int::Rel {
 
     const int sr[3][2] = {{-200, -199}, {0, 1}, {200, 201}};
     Gecode::IntSet sd(sr, 3);
+    const int srl[3][2] = {{Gecode::Int::Limits::min, Gecode::Int::Limits::min + 1},
+                           {0, 1},
+                           {Gecode::Int::Limits::max - 1, Gecode::Int::Limits::max}};
+    Gecode::IntSet sdl(srl, 3);
 
     /// %Test for sparse equality relation between integer variables
     class SparseIntVarXYEq : public Test {
@@ -633,10 +637,10 @@ namespace Test::Int::Rel {
     class SparseIntSharedSeqEq : public Test {
     public:
         /// Create and register test
-        SparseIntSharedSeqEq(int n)
-            : Test("Rel::Int::Seq::Sparse::Shared::" + str(n) + "::" + str(Gecode::IRT_EQ) +
+        SparseIntSharedSeqEq(const std::string& s, int n, const Gecode::IntSet& d)
+            : Test("Rel::Int::Seq::Sparse::Shared::" + s + str(n) + "::" + str(Gecode::IRT_EQ) +
                        "::" + str(Gecode::IPL_DOM),
-                   n, sd, false, Gecode::IPL_DOM) {
+                   n, d, false, Gecode::IPL_DOM) {
             consistency_test_level = CTL_DOMAIN;
         }
         /// %Test whether \a x is solution
@@ -709,7 +713,8 @@ namespace Test::Int::Rel {
             }
             (void)new SparseIntVarXYEq(1);
             (void)new SparseIntVarXYEq(2);
-            (void)new SparseIntSharedSeqEq(4);
+            (void)new SparseIntSharedSeqEq("", 4, sd);
+            (void)new SparseIntSharedSeqEq("Limits::", 4, sdl);
         }
     };
 

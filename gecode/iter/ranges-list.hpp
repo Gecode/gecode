@@ -252,7 +252,7 @@ namespace Gecode::Iter::Ranges {
     }
     forceinline unsigned int
     RangeListIter::width() const {
-        return static_cast<unsigned int>(c->max - c->min) + 1;
+        return static_cast<unsigned int>(c->max) - static_cast<unsigned int>(c->min) + 1U;
     }
 
 } // namespace Gecode::Iter::Ranges
