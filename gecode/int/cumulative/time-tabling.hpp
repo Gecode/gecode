@@ -107,8 +107,6 @@ namespace Gecode::Int::Cumulative {
                         zltime = time + 1;
                         if (ccur < 0)
                             return ES_FAILED;
-                    } else if (t[e->idx()].optional() && (t[e->idx()].c() > ccur)) {
-                        GECODE_ME_CHECK(t[e->idx()].excluded(home));
                     }
 
                 // Exploit that tasks are sorted according to capacity
@@ -116,6 +114,8 @@ namespace Gecode::Int::Cumulative {
                     // Task j cannot run from time to next time - 1
                     if (t[j.val()].mandatory())
                         GECODE_ME_CHECK(t[j.val()].norun(home, (t[j.val()].pmin() > 0) ? time : zltime, e->time() - 1));
+                    else if (t[j.val()].optional() && (t[j.val()].lst() <= time) && (t[j.val()].ect() > time))
+                        GECODE_ME_CHECK(t[j.val()].excluded(home));
             } while (e->type() != Event::END);
 
             GECODE_ME_CHECK(c.gq(home, cmax - cmin));

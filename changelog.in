@@ -115,10 +115,11 @@ Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
-Fix unary() time-tabling failing to exclude an optional task when its required
-part starts before or at the same time as an overlapping mandatory task's
-required part. This only weakened propagation at IPL_BASIC (the default) and
-IPL_BASIC_ADVANCED, without losing solutions or producing wrong ones.
+Fix unary() and cumulative() time-tabling failing to exclude an optional task
+when its required part starts before or at the same time as mandatory tasks'
+required parts that leave too little capacity. This only weakened propagation
+at levels with IPL_BASIC (the defaults are IPL_BASIC_ADVANCED for unary() and
+IPL_BASIC for cumulative()), without losing solutions or producing wrong ones.
 
 [ENTRY]
 Module: int
