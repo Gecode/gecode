@@ -661,6 +661,15 @@ original. Both are fixed; copies now iterate independently.
 
 [ENTRY]
 Module: set
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Allow sequence constraints where a set variable occurs more than once.
+Posting such a constraint previously failed, even though it has solutions
+where the repeated set is empty.
+
+[ENTRY]
+Module: set
 What:   documentation
 Rank:   minor
 [DESCRIPTION]
