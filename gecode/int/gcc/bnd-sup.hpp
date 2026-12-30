@@ -239,8 +239,8 @@ namespace Gecode::Int::GCC {
         int size;
 
     public:
-        /// Sentinels indicating whether an end of sum is reached
-        int first_value, last_value;
+        /// Sentinels indicating whether an end of sum is reached (can be outside of the integer limits)
+        long long int first_value, last_value;
         /// \name Initialization
         //@{
         /// Constructor
@@ -255,15 +255,15 @@ namespace Gecode::Int::GCC {
         /// \name Access
         //@{
         /// Compute the maximum capacity of an interval
-        int sumup(int from, int to) const;
+        int sumup(long long int from, long long int to) const;
         /// Return smallest bound of variables
-        int min_value() const;
+        long long int min_value() const;
         /// Return largest bound of variables
-        int max_value() const;
+        long long int max_value() const;
         /// Skip neighbouring array entries if their values do not differ
-        int skip_non_null_elements_right(int v) const;
+        long long int skip_non_null_elements_right(long long int v) const;
         /// Skip neighbouring array entries if their values do not differ
-        int skip_non_null_elements_left(int v) const;
+        long long int skip_non_null_elements_left(long long int v) const;
         //@}
         /// \name Update
         //@{
@@ -320,8 +320,8 @@ namespace Gecode::Int::GCC {
 
         int first = elements[0].card();
 
-        first_value = first - 3;
-        last_value = first + elements.size() + holes + 1;
+        first_value = static_cast<long long int>(first) - 3;
+        last_value = first_value + size - 1;
 
         // the first three elements
         for (i = 3; i--;)
@@ -371,7 +371,7 @@ namespace Gecode::Int::GCC {
 
     template <class Card>
     forceinline int
-    PartialSum<Card>::sumup(int from, int to) const {
+    PartialSum<Card>::sumup(long long int from, long long int to) const {
         if (from <= to) {
             return sum[to - first_value] - sum[from - first_value - 1];
         }
@@ -383,26 +383,26 @@ namespace Gecode::Int::GCC {
     }
 
     template <class Card>
-    forceinline int
+    forceinline long long int
     PartialSum<Card>::min_value() const {
         return first_value + 3;
     }
     template <class Card>
-    forceinline int
+    forceinline long long int
     PartialSum<Card>::max_value() const {
         return last_value - 2;
     }
 
     template <class Card>
-    forceinline int
-    PartialSum<Card>::skip_non_null_elements_right(int value) const {
+    forceinline long long int
+    PartialSum<Card>::skip_non_null_elements_right(long long int value) const {
         value -= first_value;
         int* ds = &sum[size];
         return (ds[value] < value ? value : ds[value]) + first_value;
     }
     template <class Card>
-    forceinline int
-    PartialSum<Card>::skip_non_null_elements_left(int value) const {
+    forceinline long long int
+    PartialSum<Card>::skip_non_null_elements_left(long long int value) const {
         value -= first_value;
         int* ds = &sum[size];
         return (ds[value] > value ? ds[ds[value]] : value) + first_value;
@@ -449,8 +449,8 @@ namespace Gecode::Int::GCC {
      */
     class HallInfo {
     public:
-        /// Represents the union of all lower and upper domain bounds
-        int bounds;
+        /// Represents the union of all lower and upper domain bounds and two sentinels
+        long long int bounds;
         /**
          * \brief Critical capacity pointer
          * \a t represents a predecessor function where \f$ t_i \f$ denotes the

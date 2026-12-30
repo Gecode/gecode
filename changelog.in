@@ -337,6 +337,16 @@ Rank:   minor
 Creating a TupleSet or a DFA no longer leaks memory when an allocation fails.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix integer overflow for values close to the integer limits.
+Bounds-consistent count (global cardinality) constraints could remove
+solutions, and domain-consistent equality of three or more variables could
+loop forever.
+
+[ENTRY]
 Module: support
 What:   new
 Rank:   minor
