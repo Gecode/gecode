@@ -36,7 +36,9 @@
 
 #include "test/test.hh"
 
+#include <functional>
 #include <memory>
+#include <thread>
 
 namespace Test::Fault {
 
@@ -1246,6 +1248,43 @@ namespace Test::Fault {
     }
 
 #ifdef GECODE_HAS_THREADS
+
+    /// Fail each allocation of two nested regions in turn, until both can be created
+    static void
+    create_regions(int& failures) {
+        for (unsigned long long budget = 0; budget < 8; budget++) {
+            Support::FailPoint::fail_after(Phase::Heap, budget);
+            try {
+                const Region outer;
+                const Region inner;
+                return;
+            } catch (const MemoryExhausted&) {
+                failures++;
+            }
+        }
+        failures = 0;
+    }
+
+    /// Use a new thread, as each thread creates its pool of memory chunks for its first region
+    static bool
+    region_pool_heap_failures_are_recoverable() {
+        FaultScope scope;
+        int failures = 0;
+        std::thread(create_regions, std::ref(failures)).join();
+        return failures > 0;
+    }
+
+    class RegionPoolHeapFailures : public Base {
+    public:
+        RegionPoolHeapFailures() : Base("Fault::Region::PoolHeapFailures") {}
+        bool
+        run() override {
+            return region_pool_heap_failures_are_recoverable();
+        }
+    };
+
+    RegionPoolHeapFailures region_pool_heap_failures;
+
     /// Space with two solutions whose portfolio hub keeps its branchers
     class PortfolioSpace : public Space {
     public:
