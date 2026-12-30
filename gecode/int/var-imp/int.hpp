@@ -180,14 +180,6 @@ namespace Gecode::Int {
         return r;
     }
 
-    forceinline InlineBits
-    InlineBits::and_not(const InlineBits& b) const {
-        InlineBits r;
-        r.w[0] = w[0] & ~b.w[0];
-        r.w[1] = w[1] & ~b.w[1];
-        return r;
-    }
-
     /*
      * RangePair and internal helpers
      *

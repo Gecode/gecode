@@ -36,6 +36,7 @@
 
 #include <gecode/int.hh>
 
+#include <algorithm>
 #include <cstring>
 
 namespace Gecode::Int {
@@ -85,11 +86,6 @@ namespace Gecode::Int {
         return n >= p->min;
     }
 
-    /*
-     * Ranges-mode normalization
-     *
-     */
-
     InlineBits
     IntVarImp::ranges_to_bits(const RangePair* p, unsigned int n, int base) {
         InlineBits w = InlineBits{};
@@ -98,26 +94,46 @@ namespace Gecode::Int {
         return w;
     }
 
-    forceinline void
-    IntVarImp::normalize_ranges(Space& home) {
-        assert((_holes != 0U) || (_r.n == 1U));
+    /*
+     * Scalar tell operations
+     *
+     */
+
+    ModEvent
+    IntVarImp::bounds_pruned(Space& home, int lo, int hi) {
+        IntDelta d(lo, hi);
+        return notify(home, assigned() ? ME_INT_VAL : ME_INT_BND, d);
+    }
+
+    ModEvent
+    IntVarImp::notify_interior(Space& home, int lo, int hi) {
+        IntDelta d(lo, hi);
+        return notify(home, ME_INT_DOM, d);
+    }
+
+    forceinline ModEvent
+    IntVarImp::interior_pruned(Space& home, int lo, int hi) {
+        return unobserved(PC_INT_DOM) ? ME_INT_DOM : notify_interior(home, lo, hi);
+    }
+
+    ModEvent
+    IntVarImp::leave_ranges(Space& home, int lo, int hi) {
         if (_r.n == 1U) {
             free_ranges(home);
             _holes = 0U;
-            return;
-        }
-        if (small()) {
+        } else {
             InlineBits w = ranges_to_bits(_r.first, _r.n, _min);
             free_ranges(home);
             _base = _min;
             _w = w;
         }
+        return bounds_pruned(home, lo, hi);
     }
 
-    /*
-     * Scalar tell operations
-     *
-     */
+    forceinline ModEvent
+    IntVarImp::trimmed_ranges(Space& home, int lo, int hi) {
+        return ((_r.n > 1U) && !small()) ? bounds_pruned(home, lo, hi) : leave_ranges(home, lo, hi);
+    }
 
     ModEvent
     IntVarImp::lq_full(Space& home, int n) {
@@ -130,29 +146,23 @@ namespace Gecode::Int {
             _max = _base + static_cast<int>(_w.last());
             _holes = width() - _w.count();
         } else {
-            RangePair* last = _r.first + (_r.n - 1U);
-            if (n >= last->min) {
-                _max = n;
-                last->max = n;
-            } else {
-                const RangePair* it =
-                    Support::partition_point(_r.first, _r.first + _r.n, [n](const RangePair& r) { return r.min <= n; });
-                assert(it > _r.first);
-                unsigned int k = static_cast<unsigned int>((it - _r.first) - 1);
-                unsigned int h = 0U;
-                for (unsigned int j = k; j + 1U < _r.n; ++j) {
-                    h += offset(_r.first[j + 1U].min, _r.first[j].max) - 1U;
-                }
-                _holes -= h;
-                _r.n = k + 1U;
-                int nmax = (n < _r.first[k].max) ? n : _r.first[k].max;
-                _max = nmax;
-                _r.first[k].max = nmax;
-            }
-            normalize_ranges(home);
+            return lq_ranges(home, n);
         }
-        IntDelta d(_max + 1, old_max);
-        return notify(home, assigned() ? ME_INT_VAL : ME_INT_BND, d);
+        return bounds_pruned(home, _max + 1, old_max);
+    }
+
+    ModEvent
+    IntVarImp::lq_ranges(Space& home, int n) {
+        const int old_max = _max;
+        RangePair* last = _r.first + (_r.n - 1U);
+        unsigned int gaps = 0U;
+        for (; n < last->min; --last)
+            gaps += offset(last[0].min, last[-1].max) - 1U;
+        _holes -= gaps;
+        last->max = std::min(n, last->max);
+        _max = last->max;
+        _r.n = static_cast<unsigned int>(last - _r.first) + 1U;
+        return trimmed_ranges(home, _max + 1, old_max);
     }
 
     ModEvent
@@ -166,64 +176,48 @@ namespace Gecode::Int {
             _min = _base + static_cast<int>(_w.first());
             _holes = width() - _w.count();
         } else {
-            if (n <= _r.first[0].max) {
-                _min = n;
-                _r.first[0].min = n;
-            } else {
-                const RangePair* it = Support::partition_point(_r.first + 1, _r.first + _r.n,
-                                                               [n](const RangePair& r) { return r.max < n; });
-                assert(it < _r.first + _r.n);
-                unsigned int k = static_cast<unsigned int>(it - _r.first);
-                unsigned int h = 0U;
-                for (unsigned int j = 0U; j < k; ++j) {
-                    h += offset(_r.first[j + 1U].min, _r.first[j].max) - 1U;
-                }
-                _holes -= h;
-                drop_front(k);
-                int nmin = (n > _r.first[0].min) ? n : _r.first[0].min;
-                _min = nmin;
-                _r.first[0].min = nmin;
-            }
-            normalize_ranges(home);
+            return gq_ranges(home, n);
         }
-        IntDelta d(old_min, _min - 1);
-        return notify(home, assigned() ? ME_INT_VAL : ME_INT_BND, d);
+        return bounds_pruned(home, old_min, _min - 1);
+    }
+
+    ModEvent
+    IntVarImp::gq_ranges(Space& home, int n) {
+        const int old_min = _min;
+        const RangePair* p = _r.first;
+        unsigned int gaps = 0U;
+        for (; p->max < n; ++p)
+            gaps += offset(p[1].min, p[0].max) - 1U;
+        if (gaps != 0U) {
+            _holes -= gaps;
+            drop_front(static_cast<unsigned int>(p - _r.first));
+        }
+        _r.first->min = std::max(n, _r.first->min);
+        _min = _r.first->min;
+        return trimmed_ranges(home, old_min, _min - 1);
     }
 
     ModEvent
     IntVarImp::eq_full(Space& home, int n) {
         assert((n >= _min) && (n <= _max) && !assigned());
         if (_holes != 0U) {
-            if (small()) {
-                if (!_w.test(offset(n, _base)))
-                    return fail(home);
-            } else {
-                if (!in_full(n))
-                    return fail(home);
+            if (!in(n))
+                return fail(home);
+            if (!small())
                 free_ranges(home);
-            }
         }
-        _min = n;
-        _max = n;
+        _min = _max = n;
         _holes = 0U;
-        IntDelta d;
-        return notify(home, ME_INT_VAL, d);
+        return bounds_pruned(home);
     }
 
     forceinline void
-    IntVarImp::make_hole(Space& home, int rmin, int rmax) {
-        assert((_holes == 0U) && (_min < rmin) && (rmin <= rmax) && (rmax < _max));
-        if (small()) {
-            InlineBits full = InlineBits::interval(0U, offset(_max, _min));
-            InlineBits hole = InlineBits::interval(offset(rmin, _min), offset(rmax, _min));
-            _base = _min;
-            _w = full.and_not(hole);
-        } else {
-            RangePair* p = alloc_pairs(home, 2U);
-            p[0] = RangePair(_min, rmin - 1);
-            p[1] = RangePair(rmax + 1, _max);
-            install_ranges(p, 2U, 2U);
-        }
+    IntVarImp::split_bounds(Space& home, int rmin, int rmax) {
+        assert((_holes == 0U) && !small() && (_min < rmin) && (rmin <= rmax) && (rmax < _max));
+        RangePair* p = alloc_pairs(home, 2U);
+        p[0] = RangePair(_min, rmin - 1);
+        p[1] = RangePair(rmax + 1, _max);
+        install_ranges(p, 2U, 2U);
         _holes = range_width(rmin, rmax);
     }
 
@@ -233,52 +227,51 @@ namespace Gecode::Int {
         if (_holes == 0U) {
             if (_min == _max)
                 return fail(home);
-            ModEvent me;
             if (n == _min) {
                 _min = n + 1;
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
             } else if (n == _max) {
                 _max = n - 1;
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
+            } else if (small()) {
+                _base = _min;
+                _w = InlineBits::interval(0U, offset(_max, _min));
+                _w.clear(offset(n, _min));
+                _holes = 1U;
+                return interior_pruned(home, n, n);
             } else {
-                make_hole(home, n, n);
-                me = ME_INT_DOM;
+                return nq_ranges(home, n);
             }
-            IntDelta d(n, n);
-            return notify(home, me, d);
-        }
-        if (small()) {
+        } else if (small()) {
             unsigned int o = offset(n, _base);
             if (!_w.test(o))
                 return ME_INT_NONE;
             _w.clear(o);
-            ModEvent me;
             if (n == _min) {
                 // Bits outside the domain are clear, so the new minimum is the first bit
                 unsigned int no = _w.first();
                 _min = _base + static_cast<int>(no);
                 _holes -= (no - o) - 1U;
-                assert(_holes == width() - _w.count());
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
             } else if (n == _max) {
                 unsigned int po = _w.last();
                 _max = _base + static_cast<int>(po);
                 _holes -= (o - po) - 1U;
-                assert(_holes == width() - _w.count());
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
             } else {
                 ++_holes;
-                me = ME_INT_DOM;
+                return interior_pruned(home, n, n);
             }
-            IntDelta d(n, n);
-            return notify(home, me, d);
+            assert(_holes == width() - _w.count());
+        } else {
+            return nq_ranges(home, n);
         }
-        return nq_ranges(home, n);
+        return bounds_pruned(home, n, n);
     }
 
     ModEvent
     IntVarImp::nq_ranges(Space& home, int n) {
-        assert((_holes != 0U) && !small() && (n >= _min) && (n <= _max));
+        assert(!small() && (n >= _min) && (n <= _max));
+        if (_holes == 0U) {
+            split_bounds(home, n, n);
+            return interior_pruned(home, n, n);
+        }
         unsigned int k;
         if (n <= _r.first[0].max) {
             k = 0U;
@@ -293,51 +286,35 @@ namespace Gecode::Int {
         if (n < p.min)
             return ME_INT_NONE;
 
-        ModEvent me = ME_INT_DOM;
         if (p.min == p.max) {
             if (k == 0U) {
-                unsigned int gap = offset(_r.first[1].min, n) - 1U;
-                _holes -= gap;
+                _holes -= offset(_r.first[1].min, n) - 1U;
                 drop_front(1U);
                 _min = _r.first[0].min;
-                normalize_ranges(home);
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
             } else if (k == _r.n - 1U) {
-                unsigned int gap = offset(n, _r.first[k - 1U].max) - 1U;
-                _holes -= gap;
+                _holes -= offset(n, _r.first[k - 1U].max) - 1U;
                 --_r.n;
-                _max = _r.first[_r.n - 1U].max;
-                normalize_ranges(home);
-                me = assigned() ? ME_INT_VAL : ME_INT_BND;
+                _max = _r.first[k - 1U].max;
             } else {
                 std::memmove(&_r.first[k], &_r.first[k + 1U], (_r.n - k - 1U) * sizeof(RangePair));
                 --_r.n;
-                ++_holes;
             }
         } else if (n == p.min) {
             p.min = n + 1;
-            if (k == 0U) {
+            if (k == 0U)
                 _min = n + 1;
-                normalize_ranges(home);
-                me = ME_INT_BND;
-            } else {
-                ++_holes;
-            }
         } else if (n == p.max) {
             p.max = n - 1;
-            if (k == _r.n - 1U) {
+            if (k == _r.n - 1U)
                 _max = n - 1;
-                normalize_ranges(home);
-                me = ME_INT_BND;
-            } else {
-                ++_holes;
-            }
         } else {
             split_range_at(home, k, n - 1, n + 1);
-            ++_holes;
         }
-        IntDelta d(n, n);
-        return notify(home, me, d);
+        if ((n > _min) && (n < _max)) {
+            ++_holes;
+            return interior_pruned(home, n, n);
+        }
+        return trimmed_ranges(home, n, n);
     }
 
     namespace {
@@ -387,20 +364,13 @@ namespace Gecode::Int {
     ModEvent
     IntVarImp::minus_interior(Space& home, int rmin, int rmax) {
         assert((_min < rmin) && (rmin <= rmax) && (rmax < _max));
-        if (_holes == 0U) {
-            make_hole(home, rmin, rmax);
-            IntDelta d;
-            return notify(home, ME_INT_DOM, d);
-        }
         if (small()) {
-            InlineBits m = InlineBits::interval(offset(rmin, _base), offset(rmax, _base));
-            InlineBits removed = _w & m;
-            if (removed.empty())
-                return ME_INT_NONE;
-            _w = _w.and_not(m);
-            _holes += removed.count();
-            IntDelta d;
-            return notify(home, ME_INT_DOM, d);
+            const int base = small_base();
+            return small_tell(home, ~InlineBits::interval(offset(rmin, base), offset(rmax, base)));
+        }
+        if (_holes == 0U) {
+            split_bounds(home, rmin, rmax);
+            return interior_pruned(home);
         }
         const RangePair* it =
             Support::partition_point(_r.first, _r.first + _r.n, [rmin](const RangePair& r) { return r.max < rmin; });
@@ -411,8 +381,7 @@ namespace Gecode::Int {
         if ((_r.first[k].min < rmin) && (rmax < _r.first[k].max)) {
             split_range_at(home, k, rmin - 1, rmax + 1);
             _holes += range_width(rmin, rmax);
-            IntDelta d;
-            return notify(home, ME_INT_DOM, d);
+            return interior_pruned(home);
         }
         unsigned int removed = 0U;
         unsigned int j = k;
@@ -437,8 +406,7 @@ namespace Gecode::Int {
         }
         assert((removed > 0U) && (_r.n >= 2U));
         _holes += removed;
-        IntDelta d;
-        return notify(home, ME_INT_DOM, d);
+        return interior_pruned(home);
     }
 
     /*
@@ -457,15 +425,14 @@ namespace Gecode::Int {
         const int base = small_base();
         const int nmin = base + static_cast<int>(res.first());
         const int nmax = base + static_cast<int>(res.last());
-        const ModEvent me = (nmin == nmax) ? ME_INT_VAL : ((nmin != _min) || (nmax != _max)) ? ME_INT_BND : ME_INT_DOM;
+        const bool interior = (nmin == _min) && (nmax == _max);
         _min = nmin;
         _max = nmax;
         _holes = width() - res.count();
         // In bounds mode these are not read
         _base = base;
         _w = res;
-        IntDelta d;
-        return notify(home, me, d);
+        return interior ? interior_pruned(home) : bounds_pruned(home);
     }
 
     ModEvent
@@ -476,12 +443,10 @@ namespace Gecode::Int {
         assert((nmin > _min) || (nmax < _max));
         if ((_holes != 0U) && !small())
             free_ranges(home);
-        ModEvent me = (nmin == nmax) ? ME_INT_VAL : ME_INT_BND;
         _min = nmin;
         _max = nmax;
         _holes = 0U;
-        IntDelta d;
-        return notify(home, me, d);
+        return bounds_pruned(home);
     }
 
     void
@@ -544,7 +509,7 @@ namespace Gecode::Int {
         }
         const int nmin = e.dst[0].min;
         const int nmax = e.dst[k - 1U].max;
-        const ModEvent me = (nmin == nmax) ? ME_INT_VAL : ((nmin != _min) || (nmax != _max)) ? ME_INT_BND : ME_INT_DOM;
+        const bool interior = (nmin == _min) && (nmax == _max);
         const unsigned int holes = range_width(nmin, nmax) - e.values;
         if ((k == 1U) || (offset(nmax, nmin) < inline_span)) {
             // Bounds or bits mode: no range array is kept
@@ -561,8 +526,7 @@ namespace Gecode::Int {
         _min = nmin;
         _max = nmax;
         _holes = holes;
-        IntDelta d;
-        return notify(home, me, d);
+        return interior ? interior_pruned(home) : bounds_pruned(home);
     }
 
     /*
