@@ -583,14 +583,10 @@ What:   change
 Rank:   minor
 [DESCRIPTION]
 Domain updates by iterator (narrow_r, inter_r, minus_r, and their value
-iterator versions) leave the iterator at an unspecified position. With
-depends set to false, inter_r and inter_v now also update the domain while
-they read the iterator, as narrow_r and minus_r already did. An iterator
-that reads the variable being updated must be passed with depends set to
-true. IntVarValues now derives from Int::IntVarImpValues, which reads the
-domain directly, instead of Iter::Ranges::ToValues. Its interface is
-unchanged; only code that uses it through the ToValues base class is
-affected.
+iterator versions) leave the iterator at an unspecified position.
+IntVarValues now derives from Int::IntVarImpValues, which reads the domain
+directly, instead of Iter::Ranges::ToValues. Its interface is unchanged; only
+code that uses it through the ToValues base class is affected.
 
 [ENTRY]
 Module: int

@@ -796,11 +796,28 @@ namespace Test::Int::Basic {
             return true;
         }
 
+        /// Intersect a domain with an iterator that reads the same domain
+        static bool
+        self_inter() {
+            using namespace Gecode::Int;
+            // Domain [0,21] and 24, 27, ..., 138
+            SparseSpace s(Gecode::IntSet(0, 138));
+            IntView x(s.x);
+            for (int v = 22; v < 138; ++v)
+                if ((v % 3 != 0) && Gecode::me_failed(x.nq(s, v)))
+                    return false;
+            ViewRanges<OffsetView> i(OffsetView(x, 30));
+            int expected[37][2];
+            for (int k = 0; k < 37; ++k)
+                expected[k][0] = expected[k][1] = 30 + 3 * k;
+            return (x.inter_r(s, i, false) == ME_INT_BND) && matches_ranges(s.x, expected, 37);
+        }
+
     public:
         IteratorTellOrdering() : Test::Base("Int::Basic::IteratorTellOrdering") {}
         bool
         run() override {
-            return stopping_tells() && bounds_tells() && in_place_tells();
+            return stopping_tells() && bounds_tells() && in_place_tells() && self_inter();
         }
     };
 
