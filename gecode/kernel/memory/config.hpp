@@ -46,9 +46,17 @@
  */
 namespace Gecode::Kernel::MemoryConfig {
     /**
-     * \brief How many heap chunks should be cached at most
+     * \brief How many heap chunks for regions should be cached at most
      */
     const unsigned int n_hc_cache = 4 * 4;
+
+    /**
+     * \brief How much memory in heap chunks for spaces should be cached
+     *
+     * The cache should hold the chunks of an entire space, so that search
+     * reuses them when it deletes one space and clones another.
+     */
+    const size_t hc_cache_size = 16 * 1024 * 1024;
 
     /**
      * \brief Minimal size of a heap chunk requested from the OS
@@ -79,6 +87,19 @@ namespace Gecode::Kernel::MemoryConfig {
      * for the clone is halfed.
      */
     const int hcsz_dec_ratio = 8;
+
+    /**
+     * \brief How many freed blocks to try before requesting a heap chunk
+     *
+     * When the current heap area is used up, allocation continues in one of
+     * the \a n_reuse_tries blocks freed last that has at least \a reuse_min
+     * bytes and is large enough for the request.
+     */
+    const unsigned int n_reuse_tries = 16;
+    /**
+     * \brief Minimal size of a freed block to continue allocation in
+     */
+    const size_t reuse_min = 256;
 
     /**
      * \brief Unit size for free lists

@@ -40,11 +40,29 @@ namespace Gecode::Kernel {
         return _m;
     }
 
+    forceinline bool
+    MemoryManager::alloc_slack(size_t sz) {
+        MemoryChunk** p = &slack;
+        for (unsigned int i = MemoryConfig::n_reuse_tries; (i > 0U) && (*p != nullptr); i--) {
+            MemoryChunk* m = *p;
+            const size_t s = m->size & ~(GECODE_MEMORY_ALIGNMENT - 1);
+            if ((s >= sz) && (s >= MemoryConfig::reuse_min)) {
+                *p = m->next;
+                start = ptr_cast<char*>(m);
+                lsz = s;
+                return true;
+            }
+            p = &m->next;
+        }
+        return false;
+    }
+
     void
     MemoryManager::alloc_refill(SharedMemory& sm, size_t sz) {
         char* unused = start;
         const size_t unused_sz = lsz;
-        alloc_fill(sm, sz, false);
+        if (!alloc_slack(sz))
+            alloc_fill(sm, sz, false);
         // Try to reuse the not used memory, now that allocation has succeeded
         reuse(unused, unused_sz);
     }
