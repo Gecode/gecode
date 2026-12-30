@@ -125,6 +125,55 @@ namespace Test::Set::Sequence {
     SeqU _sequ1(1);
     SeqU _sequ3(3);
 
+    /// %Test for sequence constraint where a set occurs twice, which must be empty
+    class SequenceShared : public SetTest {
+    public:
+        /// Create and register test
+        SequenceShared() : SetTest("Sequence::Shared", 2, ds_33, false) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            CountableSetRanges x0(x.lub, x[0]);
+            return !x0();
+        }
+        /// Post constraint on \a x
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            Gecode::sequence(home, SetVarArgs({x[0], x[1], x[0]}));
+        }
+    };
+    SequenceShared _sequence_shared;
+
+    /// %Test for sequential-union constraint where sets occur several times
+    class SeqUShared : public SetTest {
+    private:
+        /// How often the union occurs in the sequence
+        int n;
+
+    public:
+        /// Create and register test
+        SeqUShared(int n0) : SetTest("Sequence::SeqU::Shared::" + str(n0), 2, ds_33, false), n(n0) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            CountableSetRanges x0(x.lub, x[0]);
+            CountableSetRanges x1(x.lub, x[1]);
+            // The union can only be non-empty if it occurs exactly once
+            return !x0() && ((n == 1) || !x1());
+        }
+        /// Post constraint on \a x
+        void
+        post(Space& home, SetVarArray& x, IntVarArray&) override {
+            SetVarArgs xs({x[0], x[0], x[0]});
+            for (int i = 0; i < n; i++)
+                xs[i] = x[1];
+            Gecode::sequence(home, xs, x[1]);
+        }
+    };
+    SeqUShared _sequ_shared0(0);
+    SeqUShared _sequ_shared1(1);
+    SeqUShared _sequ_shared2(2);
+
     /// %Test that sequence without a union rejects an empty array
     class SeqEmpty : public Base {
     private:

@@ -53,8 +53,6 @@ namespace Gecode::Set::Sequence {
 
     forceinline ExecStatus
     Seq::post(Home home, ViewArray<SetView> x) {
-        if (shared(x))
-            return ES_FAILED;
         (void)new (home) Seq(home, x);
         return ES_OK;
     }

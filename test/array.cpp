@@ -434,6 +434,24 @@ namespace Test {
             }
         } shared_data_copy_only_test;
 
+        /// %Class for testing whether a view occurs twice in a view array
+        class SharedViews : public Test::Base {
+        public:
+            /// Initialize test
+            SharedViews() : Test::Base("Array::View::Shared") {}
+            /// Perform actual tests
+            bool
+            run() override {
+                using namespace Gecode;
+                TestSpace home;
+                IntVar x(home, 0, 1);
+                IntVar y(home, 0, 1);
+                ViewArray<Int::IntView> once(home, IntVarArgs({x, y}));
+                ViewArray<Int::IntView> twice(home, IntVarArgs({x, x}));
+                return !shared(once) && shared(twice);
+            }
+        } shared_views_test;
+
     } // namespace Array
 } // namespace Test
 

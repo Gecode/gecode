@@ -1479,7 +1479,7 @@ namespace Gecode {
         for (int i = 0; i < x.size(); i++)
             if (!x[i].assigned() && x[i].varimp())
                 px[j++] = x[i].varimp();
-        return (j > 2) && Kernel::duplicates(px, j);
+        return (j > 1) && Kernel::duplicates(px, j);
     }
 
     /*

@@ -62,8 +62,18 @@ namespace Gecode::Set::Sequence {
         case 1:
             return Rel::Eq<SetView, SetView>::post(home, x[0], y);
         default:
-            if (shared(x) || shared(x, y))
-                return ES_FAILED;
+            if (shared(x, y)) {
+                // The union y occurs in x, so all other sets are empty
+                int n = 0;
+                for (auto& xi : x)
+                    if (xi == y)
+                        n++;
+                    else
+                        GECODE_ME_CHECK(xi.card_max(home, 0));
+                if (n > 1)
+                    GECODE_ME_CHECK(y.card_max(home, 0));
+                return ES_OK;
+            }
             (void)new (home) SeqU(home, x, y);
             return ES_OK;
         }
