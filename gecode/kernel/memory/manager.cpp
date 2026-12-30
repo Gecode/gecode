@@ -42,9 +42,11 @@ namespace Gecode::Kernel {
 
     void
     MemoryManager::alloc_refill(SharedMemory& sm, size_t sz) {
-        // Try to reuse the not used memory
-        reuse(start, lsz);
+        char* unused = start;
+        const size_t unused_sz = lsz;
         alloc_fill(sm, sz, false);
+        // Try to reuse the not used memory, now that allocation has succeeded
+        reuse(unused, unused_sz);
     }
 
 } // namespace Gecode::Kernel
