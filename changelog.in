@@ -219,6 +219,14 @@ copying them, avoid argument-array copies in examples, reserve worker-control
 storage, and buffer multi-line output while flushing complete records.
 
 [ENTRY]
+Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Propagate domain-consistent distinct, circuit, path, and channel constraints
+on bitsets when all values fit within a range of 128 values.
+
+[ENTRY]
 Module: gist
 What:   removed
 Rank:   minor

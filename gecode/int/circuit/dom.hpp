@@ -84,13 +84,8 @@ namespace Gecode::Int::Circuit {
             return home.ES_FIX_PARTIAL(*this, View::med(Int::ME_INT_DOM));
         }
 
-        if (dc.available()) {
-            GECODE_ES_CHECK(dc.sync());
-        } else {
-            GECODE_ES_CHECK(dc.init(home, y));
-        }
         bool assigned;
-        GECODE_ES_CHECK(dc.propagate(home, assigned));
+        GECODE_ES_CHECK(dc.propagate(home, y, assigned));
 
         ExecStatus esc = connected(home);
         if (esc != ES_FIX)
