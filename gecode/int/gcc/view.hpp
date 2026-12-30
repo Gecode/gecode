@@ -410,7 +410,7 @@ namespace Gecode::Int {
 
     forceinline void
     ViewRanges<GCC::CardView>::init(const GCC::CardView& x) {
-        Gecode::Int::ViewRanges<IntView> xi(x.base());
+        Gecode::Int::ViewRanges<IntView>::init(x.base());
     }
 
 } // namespace Gecode::Int

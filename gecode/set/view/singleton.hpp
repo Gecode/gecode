@@ -191,20 +191,8 @@ namespace Gecode::Set {
 
     forceinline ModEvent
     SingletonView::exclude(Space& home, int j, int k) {
-        ModEvent me1 = me_inttoset(x.gr(home, j));
-        ModEvent me2 = me_inttoset(x.le(home, k));
-        if (me_failed(me1) || me_failed(me2))
-            return ME_SET_FAILED;
-        switch (me1) {
-        case ME_SET_NONE:
-        case ME_SET_LUB:
-            return me2;
-        case ME_SET_VAL:
-            return ME_SET_VAL;
-        default:
-            GECODE_NEVER;
-            return ME_SET_VAL;
-        }
+        Iter::Ranges::Singleton r(j, k);
+        return me_inttoset(x.minus_r(home, r, false));
     }
 
     template <class I>

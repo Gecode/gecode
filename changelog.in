@@ -122,6 +122,15 @@ size to IntArgs. LDSB also computes bitset spans and offsets without signed
 overflow when symmetric values span more than INT_MAX.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Fix view functions not used by Gecode's own propagators: le(), gr(), and
+range() on Int::ScaleView, exclude() with a range on Set::SingletonView,
+and init() on the range iterator for Int::GCC::CardView.
+
+[ENTRY]
 Module: kernel
 What:   bug
 Rank:   minor

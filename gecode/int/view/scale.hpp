@@ -123,7 +123,7 @@ namespace Gecode::Int {
     template <class Val, class UnsVal>
     forceinline bool
     ScaleView<Val, UnsVal>::range() const {
-        return x.range();
+        return (a == 1) ? x.range() : x.assigned();
     }
     template <class Val, class UnsVal>
     forceinline bool
@@ -144,7 +144,7 @@ namespace Gecode::Int {
     template <class Val, class UnsVal>
     forceinline ModEvent
     ScaleView<Val, UnsVal>::le(Space& home, Val n) {
-        return (n > max()) ? ME_INT_NONE : x.le(home, floor_div_xp(n, static_cast<Val>(a)));
+        return (n > max()) ? ME_INT_NONE : x.le(home, ceil_div_xp(n, static_cast<Val>(a)));
     }
 
     template <class Val, class UnsVal>
@@ -155,7 +155,7 @@ namespace Gecode::Int {
     template <class Val, class UnsVal>
     forceinline ModEvent
     ScaleView<Val, UnsVal>::gr(Space& home, Val n) {
-        return (n < min()) ? ME_INT_NONE : x.gr(home, ceil_div_xp(n, static_cast<Val>(a)));
+        return (n < min()) ? ME_INT_NONE : x.gr(home, floor_div_xp(n, static_cast<Val>(a)));
     }
 
     template <class Val, class UnsVal>
