@@ -46,9 +46,17 @@
  */
 namespace Gecode::Kernel::MemoryConfig {
     /**
-     * \brief How many heap chunks should be cached at most
+     * \brief How many heap chunks for regions should be cached at most
      */
     const unsigned int n_hc_cache = 4 * 4;
+
+    /**
+     * \brief How much memory in heap chunks for spaces should be cached
+     *
+     * The cache should hold the chunks of an entire space, so that search
+     * reuses them when it deletes one space and clones another.
+     */
+    const size_t hc_cache_size = 16 * 1024 * 1024;
 
     /**
      * \brief Minimal size of a heap chunk requested from the OS

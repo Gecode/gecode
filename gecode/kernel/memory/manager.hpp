@@ -62,8 +62,8 @@ namespace Gecode::Kernel {
     private:
         /// The components for shared heap memory
         struct {
-            /// How many heap chunks are available for caching
-            unsigned int n_hc;
+            /// Size of all cached heap chunks
+            size_t size;
             /// A list of cached heap chunks
             HeapChunk* hc;
         } heap;
@@ -191,7 +191,7 @@ namespace Gecode::Kernel {
 
     forceinline
     SharedMemory::SharedMemory() {
-        heap.n_hc = 0;
+        heap.size = 0U;
         heap.hc = nullptr;
     }
     forceinline SharedMemory::~SharedMemory() {
@@ -207,19 +207,19 @@ namespace Gecode::Kernel {
         // To protect from exceptions from heap.ralloc()
         Support::Lock guard(m());
         while ((heap.hc != nullptr) && (heap.hc->size < l)) {
-            heap.n_hc--;
             HeapChunk* hc = heap.hc;
+            heap.size -= hc->size;
             heap.hc = static_cast<HeapChunk*>(hc->next);
             Gecode::heap.rfree(hc);
         }
         HeapChunk* hc;
         if (heap.hc == nullptr) {
-            assert(heap.n_hc == 0);
+            assert(heap.size == 0U);
             hc = static_cast<HeapChunk*>(Gecode::heap.ralloc(s));
             hc->size = s;
         } else {
-            heap.n_hc--;
             hc = heap.hc;
+            heap.size -= hc->size;
             heap.hc = static_cast<HeapChunk*>(hc->next);
         }
         return hc;
@@ -227,10 +227,10 @@ namespace Gecode::Kernel {
     forceinline void
     SharedMemory::free(HeapChunk* hc) {
         Support::Lock guard(m());
-        if (heap.n_hc == MemoryConfig::n_hc_cache) {
+        if (heap.size >= MemoryConfig::hc_cache_size) {
             Gecode::heap.rfree(hc);
         } else {
-            heap.n_hc++;
+            heap.size += hc->size;
             hc->next = heap.hc;
             heap.hc = hc;
         }
@@ -360,12 +360,14 @@ namespace Gecode::Kernel {
     forceinline void
     MemoryManager::release(SharedMemory& sm) {
         // Release all allocated heap chunks
-        HeapChunk* hc = cur_hc;
-        do {
+        HeapChunk* hc = static_cast<HeapChunk*>(cur_hc->next);
+        while (hc != nullptr) {
             HeapChunk* t = hc;
             hc = static_cast<HeapChunk*>(hc->next);
             sm.free(t);
-        } while (hc != nullptr);
+        }
+        // The next clone first asks for a chunk like the first one, so free it last
+        sm.free(cur_hc);
     }
 
     /*

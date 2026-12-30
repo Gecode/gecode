@@ -572,6 +572,15 @@ record their value, so later updates affect neither recomputation nor
 no-goods.
 
 [ENTRY]
+Module: kernel
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Keep up to 16 MiB of unused space memory per root space, instead of 16
+memory chunks. Search then reuses memory from deleted spaces for large
+models too, rather than returning it to the operating system.
+
+[ENTRY]
 Module: int
 What:   performance
 Rank:   major
