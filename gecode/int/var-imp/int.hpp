@@ -1026,9 +1026,17 @@ namespace Gecode::Int {
         InlineBits m = InlineBits{};
         while (i() && (i.val() < _min))
             ++i;
-        while (i() && (i.val() <= _max)) {
-            m.set(offset(i.val(), base));
-            ++i;
+        // The values are increasing, so collect one word after the other in a
+        // register: setting bits in memory waits for the previous store
+        for (unsigned int k = 0U; k < InlineBits::words; k++) {
+            std::uint64_t w = 0ULL;
+            for (; i() && (i.val() <= _max); ++i) {
+                unsigned int o = offset(i.val(), base);
+                if (o >= 64U * (k + 1U))
+                    break;
+                w |= 1ULL << (o & 63U);
+            }
+            m.w[k] = w;
         }
         return m;
     }
