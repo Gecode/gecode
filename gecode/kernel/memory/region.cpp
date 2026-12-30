@@ -36,9 +36,8 @@
 
 namespace Gecode {
 
-    Region::Pool::Pool() : c(new Chunk), n_c(2U) {
-        c->next = new Chunk;
-        c->next->next = nullptr;
+    Region::Pool::Pool() : c(new Chunk), n_c(1U) {
+        c->next = nullptr;
     }
     Region::Chunk*
     Region::Pool::chunk() {

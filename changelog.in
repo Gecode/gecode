@@ -132,6 +132,14 @@ tie-breaking merit function, earlier selectors were not disposed. Any merit,
 value, or commit functions they held then leaked along with captured state.
 
 [ENTRY]
+Module: kernel
+What:   bug
+Rank:   minor
+[DESCRIPTION]
+Do not leak a memory chunk when memory runs out while a thread creates its
+first Region.
+
+[ENTRY]
 Module: search
 What:   bug
 Rank:   minor
