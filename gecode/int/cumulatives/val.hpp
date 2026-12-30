@@ -121,38 +121,42 @@ namespace Gecode::Int::Cumulatives {
             std::clamp(n, static_cast<long long int>(Limits::min), static_cast<long long int>(Limits::max)));
     }
 
-    /// Types of events for the sweep-line
-    enum class EventType { EVENT_CHECK, EVENT_PROF, EVENT_PRUNE };
+    /// Types of events for the sweep-line, in the order used for equal dates
+    enum class EventType { EVENT_PROF, EVENT_CHECK, EVENT_PRUNE };
     using enum EventType;
     /// An event collects the information for one event for the sweep-line
     class Event {
+    private:
+        /// The date times four plus the type, so that one comparison orders events
+        long long int key;
+
     public:
-        /// The type of the event
-        EventType e;
         /// The task this event refers to
         int task;
-        /// The date of this event
-        int date;
         /// The quantity changed by this event (if any)
         int inc;
         /// Simple constructor
-        Event(EventType _e, int _task, int _date, int _inc = 0) : e(_e), task(_task), date(_date), inc(_inc) {}
+        Event(EventType e, int _task, int date, int _inc = 0)
+            : key(static_cast<long long int>(date) * 4 + static_cast<int>(e)), task(_task), inc(_inc) {}
 
         // Default constructor for region-allocated memory
         // NOLINTNEXTLINE(modernize-use-equals-default)
         Event() {}
 
-        /// Order events based on date.
+        /// Return type of event
+        EventType
+        type() const {
+            return static_cast<EventType>(key & 3);
+        }
+        /// Return date of event
+        int
+        date() const {
+            return static_cast<int>(key >> 2);
+        }
+        /// Order events based on date and type
         bool
         operator<(const Event& ev) const {
-            if (date == ev.date) {
-                if (e == EVENT_PROF && ev.e != EVENT_PROF)
-                    return true;
-                if (e == EVENT_CHECK && ev.e == EVENT_PRUNE)
-                    return true;
-                return false;
-            }
-            return date < ev.date;
+            return key < ev.key;
         }
     };
 
@@ -298,21 +302,21 @@ namespace Gecode::Int::Cumulatives {
             for (int i = s.size(); i--;)
                 contribution[i] = 0;
 
-            d = events[ei].date;
+            d = events[ei].date();
             while (ei < events_size) {
-                if (events[ei].e != EVENT_PRUNE) {
-                    if (d != events[ei].date) {
-                        GECODE_ES_CHECK(prune(home, d, events[ei].date - 1, r, ntask, su, contribution, prune_tasks,
+                if (events[ei].type() != EVENT_PRUNE) {
+                    if (d != events[ei].date()) {
+                        GECODE_ES_CHECK(prune(home, d, events[ei].date() - 1, r, ntask, su, contribution, prune_tasks,
                                               prune_tasks_size));
-                        d = events[ei].date;
+                        d = events[ei].date();
                     }
-                    if (events[ei].e == EVENT_CHECK) {
+                    if (events[ei].type() == EVENT_CHECK) {
                         ntask += events[ei].inc;
-                    } else /* if (events[ei].e == EVENT_PROF) */ {
+                    } else /* if (events[ei].type() == EVENT_PROF) */ {
                         su += events[ei].inc;
                         contribution[events[ei].task] += events[ei].inc;
                     }
-                } else /* if (events[ei].e == EVENT_PRUNE) */ {
+                } else /* if (events[ei].type() == EVENT_PRUNE) */ {
                     assert(prune_tasks_size < s.size());
                     prune_tasks[prune_tasks_size++] = events[ei].task;
                 }
