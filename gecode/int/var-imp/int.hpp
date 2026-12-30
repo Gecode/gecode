@@ -284,6 +284,10 @@ namespace Gecode::Int {
      */
 
     forceinline
+    IntVarImp::IntVarImp()
+        : _min(assigned_min + static_cast<int>(this - s_assigned)), _max(_min), _holes(0U) {}
+
+    forceinline
     IntVarImp::IntVarImp(Space& home, int min, int max)
         : IntVarImpBase(home), _min(min), _max(max), _holes(0U) {}
 
@@ -1327,7 +1331,14 @@ namespace Gecode::Int {
 
     forceinline IntVarImp*
     IntVarImp::copy(Space& home) {
-        return copied() ? static_cast<IntVarImp*>(forward()) : perform_copy(home);
+        if (copied())
+            return static_cast<IntVarImp*>(forward());
+        if (_min == _max) {
+            const unsigned int i = static_cast<unsigned int>(_min) - static_cast<unsigned int>(assigned_min);
+            if (i < assigned_n)
+                return &s_assigned[i];
+        }
+        return perform_copy(home);
     }
 
     forceinline ModEventDelta
