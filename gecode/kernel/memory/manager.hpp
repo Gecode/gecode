@@ -141,6 +141,8 @@ namespace Gecode::Kernel {
         void alloc_refill(SharedMemory& sm, size_t s);
         /// Do the real work for refilling
         void alloc_fill(SharedMemory& sm, size_t s, bool first);
+        /// Try to continue in a freed block that has room for a request of size \a s
+        bool alloc_slack(size_t s);
 
     public:
         /**

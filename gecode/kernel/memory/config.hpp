@@ -89,6 +89,19 @@ namespace Gecode::Kernel::MemoryConfig {
     const int hcsz_dec_ratio = 8;
 
     /**
+     * \brief How many freed blocks to try before requesting a heap chunk
+     *
+     * When the current heap area is used up, allocation continues in one of
+     * the \a n_reuse_tries blocks freed last that has at least \a reuse_min
+     * bytes and is large enough for the request.
+     */
+    const unsigned int n_reuse_tries = 16;
+    /**
+     * \brief Minimal size of a freed block to continue allocation in
+     */
+    const size_t reuse_min = 256;
+
+    /**
      * \brief Unit size for free lists
      *
      * The unit size (given as binary logarithm) defines how big
