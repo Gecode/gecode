@@ -173,6 +173,14 @@ namespace Gecode::Int {
     }
 
     forceinline InlineBits
+    InlineBits::operator~() const {
+        InlineBits r;
+        r.w[0] = ~w[0];
+        r.w[1] = ~w[1];
+        return r;
+    }
+
+    forceinline InlineBits
     InlineBits::and_not(const InlineBits& b) const {
         InlineBits r;
         r.w[0] = w[0] & ~b.w[0];
@@ -1130,13 +1138,9 @@ namespace Gecode::Int {
     forceinline ModEvent
     IntVarImp::narrow_r(Space& home, I& i, bool depends) {
         if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = mask_r(i, base);
-            assert(res.and_not(cur).empty());
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            const InlineBits keep = mask_r(i, small_base());
+            assert((keep & small_domain()) == keep);
+            return small_tell(home, keep);
         }
         return narrow_r_large(home, i, depends);
     }
@@ -1144,14 +1148,8 @@ namespace Gecode::Int {
     template <class I>
     forceinline ModEvent
     IntVarImp::inter_r(Space& home, I& i, bool) {
-        if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = cur & mask_r(i, base);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
-        }
+        if (small())
+            return small_tell(home, mask_r(i, small_base()));
         return inter_r_large(home, i);
     }
 
@@ -1184,11 +1182,7 @@ namespace Gecode::Int {
             int lo = (rmin < _min) ? _min : rmin;
             int hi = (rmax > _max) ? _max : rmax;
             m.set_range(offset(lo, base), offset(hi, base));
-            InlineBits cur = small_domain();
-            InlineBits res = cur.and_not(m);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            return small_tell(home, ~m);
         }
         return minus_r_large(home, i, rmin, rmax, depends);
     }
@@ -1245,13 +1239,9 @@ namespace Gecode::Int {
     forceinline ModEvent
     IntVarImp::narrow_v(Space& home, I& i, bool depends) {
         if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = mask_v(i, base);
-            assert(res.and_not(cur).empty());
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            const InlineBits keep = mask_v(i, small_base());
+            assert((keep & small_domain()) == keep);
+            return small_tell(home, keep);
         }
         Iter::Values::ToRanges<I> r(i);
         return narrow_r_large(home, r, depends);
@@ -1260,14 +1250,8 @@ namespace Gecode::Int {
     template <class I>
     forceinline ModEvent
     IntVarImp::inter_v(Space& home, I& i, bool) {
-        if (small()) {
-            int base = small_base();
-            InlineBits cur = small_domain();
-            InlineBits res = cur & mask_v(i, base);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
-        }
+        if (small())
+            return small_tell(home, mask_v(i, small_base()));
         ValuesUpTo<I> in_domain(i, _max);
         Iter::Values::ToRanges<ValuesUpTo<I>> r(in_domain);
         return inter_r_large(home, r);
@@ -1290,11 +1274,7 @@ namespace Gecode::Int {
             int base = small_base();
             InlineBits m = mask_v(i, base);
             m.set(offset(v0, base));
-            InlineBits cur = small_domain();
-            InlineBits res = cur.and_not(m);
-            if (res == cur)
-                return ME_INT_NONE;
-            return small_tell(home, res, base);
+            return small_tell(home, ~m);
         }
         // Extend v0 to a run [v0, v1], scanning no further than the domain
         int v1 = v0;

@@ -125,6 +125,8 @@ namespace Gecode::Int {
         bool operator==(const InlineBits& b) const;
         /// Bitwise intersection
         InlineBits operator&(const InlineBits& b) const;
+        /// Bitwise complement
+        InlineBits operator~() const;
         /// Bitwise difference (*this & ~b)
         InlineBits and_not(const InlineBits& b) const;
     };
@@ -243,8 +245,8 @@ namespace Gecode::Int {
         int small_base() const;
         /// Return current small domain as an InlineBits relative to small_base()
         InlineBits small_domain() const;
-        /// Commit a small-domain bitset result relative to \a base
-        GECODE_INT_EXPORT ModEvent small_tell(Space& home, InlineBits res, int base);
+        /// Restrict a small domain to the values in \a keep, relative to small_base()
+        GECODE_INT_EXPORT ModEvent small_tell(Space& home, InlineBits keep);
         /// Replace the domain by the result ranges built by \a e
         GECODE_INT_EXPORT ModEvent commit_edit(Space& home, RangeEditor& e);
         /// Hold the result ranges of \a e, at least two, in a space array

@@ -447,26 +447,23 @@ namespace Gecode::Int {
      */
 
     ModEvent
-    IntVarImp::small_tell(Space& home, InlineBits res, int base) {
-        assert(small());
-        assert(base == small_base());
-        assert(res.and_not(small_domain()).empty());
-        assert(!(res == small_domain()));
+    IntVarImp::small_tell(Space& home, InlineBits keep) {
+        const InlineBits cur = small_domain();
+        const InlineBits res = cur & keep;
+        if (res == cur)
+            return ME_INT_NONE;
         if (res.empty())
             return fail(home);
-        unsigned int min_o = offset(_min, base);
-        unsigned int max_o = offset(_max, base);
-        unsigned int lo = res.test(min_o) ? min_o : res.first();
-        unsigned int hi = res.test(max_o) ? max_o : res.last();
-        const ModEvent me = (lo == hi) ? ME_INT_VAL : ((lo != min_o) || (hi != max_o)) ? ME_INT_BND : ME_INT_DOM;
-        unsigned int nh = (hi - lo + 1U) - res.count();
-        _min = base + static_cast<int>(lo);
-        _max = base + static_cast<int>(hi);
-        _holes = nh;
-        if (nh != 0U) {
-            _base = base;
-            _w = res;
-        }
+        const int base = small_base();
+        const int nmin = base + static_cast<int>(res.first());
+        const int nmax = base + static_cast<int>(res.last());
+        const ModEvent me = (nmin == nmax) ? ME_INT_VAL : ((nmin != _min) || (nmax != _max)) ? ME_INT_BND : ME_INT_DOM;
+        _min = nmin;
+        _max = nmax;
+        _holes = width() - res.count();
+        // In bounds mode these are not read
+        _base = base;
+        _w = res;
         IntDelta d;
         return notify(home, me, d);
     }
