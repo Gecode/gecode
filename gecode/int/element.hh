@@ -169,6 +169,8 @@ namespace Gecode::Int::Element {
         void prune_val();
         /// Prune when \a x1 is assigned
         static ExecStatus assigned_val(Space& home, IntSharedArray& c, V0 x0, V1 x1);
+        /// Propagate without index-value pairs, for \a x1 of at most InlineBits::bits values
+        ExecStatus propagate_bits(Space& home);
         /// Constructor for cloning \a p
         Int(Space& home, Int& p);
         /// Constructor for creation

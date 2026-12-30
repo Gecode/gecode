@@ -275,6 +275,34 @@ namespace Gecode::Int::Element {
 
     template <class V0, class V1, class Idx, class Val>
     ExecStatus
+    Int<V0, V1, Idx, Val>::propagate_bits(Space& home) {
+        assert(x1.width() <= InlineBits::bits);
+        const int min = x1.min();
+        const InlineBits val = domain_bits(x1, min);
+        // Collect the values that have an index, and the indices that have no value
+        InlineBits found = InlineBits{};
+        Region r;
+        int* none = r.alloc<int>(x0.size());
+        int n = 0;
+        for (ViewValues<V0> i(x0); i(); ++i) {
+            // Values smaller than min wrap around to offsets that are not in val
+            const unsigned int v = static_cast<unsigned int>(c[i.val()]) - static_cast<unsigned int>(min);
+            if ((v < InlineBits::bits) && val.test(v))
+                found.set(v);
+            else
+                none[n++] = i.val();
+        }
+        Iter::Values::Array i0(none, n);
+        GECODE_ME_CHECK(x0.minus_v(home, i0, false));
+        IntVarImpFwd i1(found, min);
+        GECODE_ME_CHECK(x1.inter_r(home, i1, false));
+        if (shared(x0, x1))
+            return ES_NOFIX;
+        return (x0.assigned() || x1.assigned()) ? home.ES_SUBSUMED(*this) : ES_FIX;
+    }
+
+    template <class V0, class V1, class Idx, class Val>
+    ExecStatus
     Int<V0, V1, Idx, Val>::propagate(Space& home, const ModEventDelta&) {
         if (x0.assigned()) {
             GECODE_ME_CHECK(x1.eq(home, c[x0.val()]));
@@ -285,6 +313,9 @@ namespace Gecode::Int::Element {
             GECODE_ES_CHECK(assigned_val(home, c, x0, x1));
             return home.ES_SUBSUMED(*this);
         }
+
+        if ((iv == nullptr) && (x1.width() <= InlineBits::bits))
+            return propagate_bits(home);
 
         if ((static_cast<ValSize>(x1.size()) == s1) && (static_cast<IdxSize>(x0.size()) != s0)) {
             assert(iv != nullptr);
@@ -335,29 +366,10 @@ namespace Gecode::Int::Element {
             // Create val links sorted by val
             Region r;
             Idx* by_val = r.alloc<Idx>(size);
-            if (x1.width() <= 128) {
-                int n_buckets = static_cast<int>(x1.width());
-                int* pos = r.alloc<int>(n_buckets);
-                int* buckets = pos - x1.min();
-                for (int i = 0; i < n_buckets; i++)
-                    pos[i] = 0;
-                for (Idx i = 0; i < size; i++)
-                    buckets[by_idx[i].val]++;
-                int p = 0;
-                for (int i = 0; i < n_buckets; i++) {
-                    int n = pos[i];
-                    pos[i] = p;
-                    p += n;
-                }
-                assert(p == size);
-                for (Idx i = 0; i < size; i++)
-                    by_val[buckets[by_idx[i].val]++] = i + 1;
-            } else {
-                for (Idx i = 0; i < size; i++)
-                    by_val[i] = i + 1;
-                ByVal less(iv);
-                Support::quicksort<Idx>(by_val, size, less);
-            }
+            for (Idx i = 0; i < size; i++)
+                by_val[i] = i + 1;
+            ByVal less(iv);
+            Support::quicksort<Idx>(by_val, size, less);
             // Create val links
             for (Idx i = 0; i < size - 1; i++) {
                 by_idx[i].idx_next = i + 2;
