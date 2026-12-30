@@ -865,15 +865,17 @@ namespace Gecode::Int {
      *    the range array from its first slot. A write never passes the read
      *    position: when one would, the unread ranges move into the free slots
      *    at the end of the array, or, when there are none, writing continues
-     *    in a new space array while reading continues in the old one.
+     *    in a heap array while reading continues in the domain.
      *  - \b Stack: otherwise the result goes to a small stack buffer, which
-     *    spills into a space array when it fills.
+     *    spills into a heap array when it fills.
      *
-     * commit_edit() installs the result and adopts or frees a space array the
-     * editor allocated. Until then the domain is unchanged, except that in
-     * \b Domain mode its ranges already read are overwritten. If allocation
-     * fails during such an edit, the variable is left inconsistent and the
-     * space must be discarded.
+     * The result does not spill into space memory, as that is rarely reused:
+     * each tell on a domain with many ranges would make the space grow.
+     *
+     * commit_edit() installs the result. Until then the domain is unchanged,
+     * except that in \b Domain mode its ranges already read are overwritten. If
+     * allocation fails during such an edit, the variable is left inconsistent
+     * and the space must be discarded.
      */
     class IntVarImp::RangeEditor {
     public:
@@ -881,7 +883,7 @@ namespace Gecode::Int {
         enum class Out : unsigned char {
             Domain, ///< Over the domain's own range array
             Stack,  ///< Into \a stack
-            Space   ///< Into an array allocated from the space
+            Heap    ///< Into an array allocated from the heap
         };
         /// Capacity of the stack buffer
         static constexpr unsigned int stack_cap = 64U;
@@ -911,6 +913,8 @@ namespace Gecode::Int {
         // Invariant: written <= cap, and in domain mode also
         // written <= read_pos <= end <= cap
 
+        /// Free the heap array
+        ~RangeEditor();
         /// Prepare to read the domain of \a x; write in place if \a in_place
         void init_read(IntVarImp& x, bool in_place);
         /// Prepare to write a new domain for \a x; write in place if \a in_place
@@ -920,12 +924,17 @@ namespace Gecode::Int {
         /// Read the next range
         RangePair next();
         /// Write the range [\a lo, \a hi], which follows the previous one
-        void push(Space& home, int lo, int hi);
+        void push(int lo, int hi);
         /// Write all ranges left to read
-        void push_rest(Space& home);
+        void push_rest();
         /// Make room for one more result range
-        GECODE_INT_EXPORT void make_room(Space& home);
+        GECODE_INT_EXPORT void make_room();
     };
+
+    forceinline IntVarImp::RangeEditor::~RangeEditor() {
+        if (out == Out::Heap) [[unlikely]]
+            heap.rfree(dst);
+    }
 
     forceinline void
     IntVarImp::RangeEditor::init_read(IntVarImp& x, bool in_place) {
@@ -988,12 +997,12 @@ namespace Gecode::Int {
     }
 
     forceinline void
-    IntVarImp::RangeEditor::push(Space& home, int lo, int hi) {
+    IntVarImp::RangeEditor::push(int lo, int hi) {
         assert(lo <= hi);
         assert((written == 0U) ||
                (static_cast<long long int>(dst[written - 1U].max) + 1LL < static_cast<long long int>(lo)));
         if (written == ((out == Out::Domain) ? read_pos : cap)) [[unlikely]]
-            make_room(home);
+            make_room();
         dst[written].min = lo;
         dst[written].max = hi;
         ++written;
@@ -1001,7 +1010,7 @@ namespace Gecode::Int {
     }
 
     forceinline void
-    IntVarImp::RangeEditor::push_rest(Space& home) {
+    IntVarImp::RangeEditor::push_rest() {
         if ((out == Out::Domain) && (written == read_pos)) {
             // The unread ranges are already in place
             for (; read_pos < end; ++read_pos, ++written)
@@ -1010,7 +1019,7 @@ namespace Gecode::Int {
         }
         while (more()) {
             RangePair p = next();
-            push(home, p.min, p.max);
+            push(p.min, p.max);
         }
     }
 
@@ -1056,9 +1065,9 @@ namespace Gecode::Int {
             return set_bounds(home, lo, hi);
         RangeEditor e;
         e.init_write(*this, !depends);
-        e.push(home, lo, hi);
+        e.push(lo, hi);
         do {
-            e.push(home, i.min(), i.max());
+            e.push(i.min(), i.max());
             ++i;
         } while (i());
         return commit_edit(home, e);
@@ -1086,7 +1095,7 @@ namespace Gecode::Int {
                     break;
                 s = e.next();
             } else {
-                e.push(home, (s.min > i.min()) ? s.min : i.min(), (s.max < i.max()) ? s.max : i.max());
+                e.push((s.min > i.min()) ? s.min : i.min(), (s.max < i.max()) ? s.max : i.max());
                 if (i.max() <= s.max) {
                     ++i;
                     if (!i())
@@ -1116,13 +1125,13 @@ namespace Gecode::Int {
                 rmax = i.max();
                 ++i;
             } else if (s.max < rmin) {
-                e.push(home, s.min, s.max);
+                e.push(s.min, s.max);
                 if (!e.more())
                     return commit_edit(home, e);
                 s = e.next();
             } else {
                 if (s.min < rmin)
-                    e.push(home, s.min, rmin - 1);
+                    e.push(s.min, rmin - 1);
                 if (rmax < s.max) {
                     s.min = rmax + 1;
                 } else {
@@ -1132,8 +1141,8 @@ namespace Gecode::Int {
                 }
             }
         }
-        e.push(home, s.min, s.max);
-        e.push_rest(home);
+        e.push(s.min, s.max);
+        e.push_rest();
         return commit_edit(home, e);
     }
 

@@ -488,7 +488,7 @@ namespace Gecode::Int {
     }
 
     void
-    IntVarImp::RangeEditor::make_room(Space& home) {
+    IntVarImp::RangeEditor::make_room() {
         assert(written == ((out == Out::Domain) ? read_pos : cap));
         if ((out == Out::Domain) && (end < cap)) {
             // Move the unread ranges into the free slots at the end of the array
@@ -498,49 +498,41 @@ namespace Gecode::Int {
             end = cap;
             return;
         }
-        // Continue writing in a larger space array; reading is unaffected
+        // Continue writing in a larger heap array; reading is unaffected
         unsigned int ncap = grow_cap(cap);
-        RangePair* np = alloc_pairs(home, ncap);
+        RangePair* np = heap.alloc<RangePair>(ncap);
         std::memcpy(np, dst, written * sizeof(RangePair));
-        if (out == Out::Space)
-            free_pairs(home, dst, cap);
+        if (out == Out::Heap)
+            heap.rfree(dst);
         dst = np;
         cap = ncap;
-        out = Out::Space;
+        out = Out::Heap;
     }
 
     forceinline void
     IntVarImp::install_edit(Space& home, RangeEditor& e) {
-        using Out = RangeEditor::Out;
         const unsigned int k = e.written;
         const bool had_ranges = (_holes != 0U);
-        switch (e.out) {
-        case Out::Domain:
+        if (e.out == RangeEditor::Out::Domain) {
             install_ranges(e.dst, k, e.cap);
-            break;
-        case Out::Space:
+            return;
+        }
+        if (had_ranges && (k <= array_cap())) {
+            install_ranges(array_begin(), k, array_cap());
+        } else {
+            // Allocate first, so a failure does not touch the array. A domain
+            // that has outgrown its array gets free slots for more ranges
+            const unsigned int cap = had_ranges ? grow_cap(k - 1U) : k;
+            RangePair* p = alloc_pairs(home, cap);
             if (had_ranges)
                 free_ranges(home);
-            install_ranges(e.dst, k, e.cap);
-            break;
-        case Out::Stack:
-            if (had_ranges && (k <= array_cap())) {
-                install_ranges(array_begin(), k, array_cap());
-            } else {
-                // Allocate first, so a failure leaves the domain intact
-                RangePair* p = alloc_pairs(home, k);
-                if (had_ranges)
-                    free_ranges(home);
-                install_ranges(p, k, k);
-            }
-            std::memcpy(_r.first, e.dst, k * sizeof(RangePair));
-            break;
+            install_ranges(p, k, cap);
         }
+        std::memcpy(_r.first, e.dst, k * sizeof(RangePair));
     }
 
     ModEvent
     IntVarImp::commit_edit(Space& home, RangeEditor& e) {
-        using Out = RangeEditor::Out;
         const unsigned int k = e.written;
         if (k == 0U)
             return fail(home);
@@ -549,11 +541,8 @@ namespace Gecode::Int {
         assert(e.values <= size());
         if (e.values == size()) {
             // An in-place result may have moved to the array's start
-            if (e.out == Out::Domain) {
+            if (e.out == RangeEditor::Out::Domain)
                 install_ranges(e.dst, k, e.cap);
-            } else if (e.out == Out::Space) {
-                free_pairs(home, e.dst, e.cap);
-            }
             return ME_INT_NONE;
         }
         const int nmin = e.dst[0].min;
@@ -563,8 +552,6 @@ namespace Gecode::Int {
         if ((k == 1U) || (offset(nmax, nmin) < inline_span)) {
             // Bounds or bits mode: no range array is kept
             InlineBits bits = (k > 1U) ? ranges_to_bits(e.dst, k, nmin) : InlineBits{};
-            if (e.out == Out::Space)
-                free_pairs(home, e.dst, e.cap);
             if (_holes != 0U)
                 free_ranges(home);
             if (k > 1U) {
