@@ -530,6 +530,14 @@ operator|, operator&, and operator|=. Test bits with (ipl & IPL_BASIC) !=
 IPL_DEF; remove IPL_BITS_.
 
 [ENTRY]
+Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Order the events of the cumulatives propagator with a single comparison of
+date and type.
+
+[ENTRY]
 Module: kernel
 What:   new
 Rank:   minor
