@@ -621,6 +621,14 @@ constructing an empty IntSet from an empty initializer list.
 
 [ENTRY]
 Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Propagate the pair constraint behind matrix element constraints in a single
+pass over the values of the combined index.
+
+[ENTRY]
+Module: int
 What:   change
 Rank:   minor
 [DESCRIPTION]
