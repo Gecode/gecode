@@ -238,26 +238,26 @@ namespace Gecode::Int::Distinct {
      * performing incremental domain consistent distinct propagation
      * so that the routines can be reused easily.
      *
+     * If all values are within a range of InlineBits::bits values, propagation
+     * is performed on bitsets. Otherwise, it is performed on a view-value
+     * graph, which is then kept.
+     *
      * Requires \code #include <gecode/int/distinct.hh> \endcode
      * \ingroup FuncIntProp
      */
     template <class View>
     class DomCtrl {
     protected:
-        /// Propagation is performed on a view-value graph
+        /// View-value graph
         Graph<View> g;
+        /// Perform propagation on bitsets, where \a min is the smallest value
+        static ExecStatus propagate_bits(Space& home, ViewArray<View>& x, int min, bool& assigned);
 
     public:
         /// Initialize with non-initialized view-value graph
         DomCtrl() = default;
-        /// Check whether a view-value graph is available
-        bool available();
-        /// Initialize view-value graph for views \a x
-        ExecStatus init(Space& home, ViewArray<View>& x);
-        /// Synchronize available view-value graph
-        ExecStatus sync();
-        /// Perform propagation, \a assigned is true if a view gets assigned
-        ExecStatus propagate(Space& home, bool& assigned);
+        /// Perform propagation for \a x, \a assigned is true if a view gets assigned
+        ExecStatus propagate(Space& home, ViewArray<View>& x, bool& assigned);
     };
 
     /**

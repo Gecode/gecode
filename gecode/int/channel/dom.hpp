@@ -236,16 +236,11 @@ namespace Gecode::Int::Channel {
         GECODE_ES_CHECK((prop_val<View, Offset, DomInfo<View, Offset>>(home, n, x, ox, y, oy, n_na, xa, ya)));
 
         // Perform domain consistent propagation for distinct on the x views
-        if (dc.available()) {
-            GECODE_ES_CHECK(dc.sync());
-        } else {
-            ViewArray<View> xv(r, n);
-            for (int i = 0; i < n; i++)
-                xv[i] = x[i].view;
-            GECODE_ES_CHECK(dc.init(home, xv));
-        }
+        ViewArray<View> xv(r, n);
+        for (int i = 0; i < n; i++)
+            xv[i] = x[i].view;
         bool assigned;
-        GECODE_ES_CHECK(dc.propagate(home, assigned));
+        GECODE_ES_CHECK(dc.propagate(home, xv, assigned));
         if (assigned) {
             // This has assigned some more views in x which goes unnoticed
             // (that is, not recorded in xa). This must be checked and propagated

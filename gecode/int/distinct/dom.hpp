@@ -113,14 +113,8 @@ namespace Gecode::Int::Distinct {
         if (x.size() == 3)
             GECODE_REWRITE(*this, TerDom<View>::post(home(*this), x[0], x[1], x[2]));
 
-        if (dc.available()) {
-            GECODE_ES_CHECK(dc.sync());
-        } else {
-            GECODE_ES_CHECK(dc.init(home, x));
-        }
-
         bool assigned;
-        GECODE_ES_CHECK(dc.propagate(home, assigned));
+        GECODE_ES_CHECK(dc.propagate(home, x, assigned));
 
         return ES_FIX;
     }
