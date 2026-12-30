@@ -306,6 +306,54 @@ namespace Test::Int::Unary {
 
     LongTaskOverload long_task_overload;
 
+    /// Space with a mandatory task and an optional task that must overlap it
+    class OverlappingTasks : public Gecode::Space {
+    public:
+        /// Whether the optional task runs
+        Gecode::BoolVar m;
+        /// Start the mandatory task at \a start, and post the optional task first if \a optional_first
+        OverlappingTasks(int start, bool optional_first) : m(*this, 0, 1) {
+            using namespace Gecode;
+            // The optional task runs from 1 to 4 for both start times
+            const IntVar s(*this, 0, 1);
+            const IntVar t(*this, start, start);
+            const BoolVar one(*this, 1, 1);
+            if (optional_first)
+                unary(*this, IntVarArgs({s, t}), IntArgs({4, 1}), BoolVarArgs({m, one}), IPL_BASIC);
+            else
+                unary(*this, IntVarArgs({t, s}), IntArgs({1, 4}), BoolVarArgs({one, m}), IPL_BASIC);
+        }
+        /// Constructor for cloning \a home
+        OverlappingTasks(OverlappingTasks& home) : Gecode::Space(home) {
+            m.update(*this, home.m);
+        }
+        /// Copy during cloning
+        Gecode::Space*
+        copy() override {
+            return new OverlappingTasks(*this);
+        }
+    };
+
+    /// %Test that an optional task is excluded if its required part overlaps that of a mandatory task
+    class OptionalOverlap : public Base {
+    public:
+        /// Create and register test
+        OptionalOverlap() : Base("Int::Unary::OptionalOverlap") {}
+        /// Run test
+        bool
+        run() override {
+            for (int start : {1, 2, 3})
+                for (bool optional_first : {false, true}) {
+                    OverlappingTasks home(start, optional_first);
+                    if ((home.status() == Gecode::SS_FAILED) || !home.m.zero())
+                        return false;
+                }
+            return true;
+        }
+    };
+
+    OptionalOverlap optional_overlap;
+
     /**
      * \brief Space with a task that cannot be last and an optional task
      *
