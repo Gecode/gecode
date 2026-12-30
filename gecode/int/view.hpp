@@ -1702,6 +1702,37 @@ namespace Gecode::Int {
 namespace Gecode::Int {
 
     /**
+     * \defgroup TaskActorIntBits Domains of integer views as bits
+     *
+     * A propagator that combines domains of at most InlineBits::bits values
+     * can do so on bitsets, instead of going through their ranges.
+     *
+     * \ingroup TaskActorInt
+     */
+
+    //@{
+    /**
+     * \brief Return the values of view \a x as offsets from \a base
+     *
+     * Values below \a base or above \a base + InlineBits::bits - 1 are left out.
+     */
+    template <class View>
+    InlineBits domain_bits(const View& x, long long int base);
+    /// Return the values of view \a x as offsets from \a base
+    InlineBits domain_bits(const IntView& x, long long int base);
+    /// Return the values of view \a x as offsets from \a base
+    InlineBits domain_bits(const OffsetView& x, long long int base);
+
+    /// Test whether views \a x and \a y have a common value
+    template <class VX, class VY>
+    bool overlap(const VX& x, const VY& y);
+
+    /// Restrict view \a y to the union of the \a n views \a x(0), ..., \a x(n-1)
+    template <class View, class Views>
+    ModEvent inter_union(Space& home, View y, int n, Views x);
+    //@}
+
+    /**
      * \defgroup TaskActorIntTest Testing relations between integer views
      * \ingroup TaskActorInt
      */
@@ -1798,6 +1829,7 @@ namespace Gecode::Int {
 
 } // namespace Gecode::Int
 
+#include <gecode/int/view/bits.hpp>
 #include <gecode/int/view/rel-test.hpp>
 #include <gecode/int/view/bool-test.hpp>
 

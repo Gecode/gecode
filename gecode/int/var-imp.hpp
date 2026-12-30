@@ -97,6 +97,8 @@ namespace Gecode::Int {
 
         /// Return bitset with offsets in [\a lo, \a hi] set
         static InlineBits interval(unsigned int lo, unsigned int hi);
+        /// Return bitset with those offsets in [\a lo, \a hi] set that exist
+        static InlineBits clipped(long long int lo, long long int hi);
         /// Test whether offset \a o is set
         bool test(unsigned int o) const;
         /// Set offset \a o
@@ -125,8 +127,12 @@ namespace Gecode::Int {
         bool operator==(const InlineBits& b) const;
         /// Bitwise intersection
         InlineBits operator&(const InlineBits& b) const;
+        /// Bitwise union
+        InlineBits operator|(const InlineBits& b) const;
         /// Bitwise complement
         InlineBits operator~() const;
+        /// Return bitset with \a d added to all offsets, without those that no longer exist
+        InlineBits shifted(long long int d) const;
     };
 
     /**
@@ -349,6 +355,8 @@ namespace Gecode::Int {
         bool in(int n) const;
         /// Test whether \a n is contained in domain
         bool in(long long int n) const;
+        /// Return values as offsets from \a base (see Gecode::Int::domain_bits)
+        InlineBits domain_bits(long long int base) const;
         //@}
 
     private:
@@ -513,6 +521,8 @@ namespace Gecode::Int {
         IntVarImpFwd() = default;
         /// Initialize with ranges from variable implementation \a x
         IntVarImpFwd(const IntVarImp* x);
+        /// Initialize with ranges of the values with offsets \a b from \a base
+        IntVarImpFwd(const InlineBits& b, int base);
         /// Initialize with ranges from variable implementation \a x
         void init(const IntVarImp* x);
         //@}

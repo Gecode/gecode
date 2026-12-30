@@ -60,6 +60,13 @@ namespace Gecode::Int {
         return r;
     }
 
+    forceinline InlineBits
+    InlineBits::clipped(long long int lo, long long int hi) {
+        lo = std::max(lo, 0LL);
+        hi = std::min(hi, bits - 1LL);
+        return (lo <= hi) ? interval(static_cast<unsigned int>(lo), static_cast<unsigned int>(hi)) : InlineBits{};
+    }
+
     forceinline bool
     InlineBits::test(unsigned int o) const {
         assert(o < bits);
@@ -173,10 +180,36 @@ namespace Gecode::Int {
     }
 
     forceinline InlineBits
+    InlineBits::operator|(const InlineBits& b) const {
+        InlineBits r;
+        r.w[0] = w[0] | b.w[0];
+        r.w[1] = w[1] | b.w[1];
+        return r;
+    }
+
+    forceinline InlineBits
     InlineBits::operator~() const {
         InlineBits r;
         r.w[0] = ~w[0];
         r.w[1] = ~w[1];
+        return r;
+    }
+
+    forceinline InlineBits
+    InlineBits::shifted(long long int d) const {
+        InlineBits r = InlineBits{};
+        if ((d >= 0) && (d < 64)) {
+            r.w[0] = w[0] << d;
+            // Two shifts, as a shift by 64 is undefined
+            r.w[1] = (w[1] << d) | ((w[0] >> 1) >> (63 - d));
+        } else if ((d >= 64) && (d < 128)) {
+            r.w[1] = w[0] << (d - 64);
+        } else if ((d < 0) && (d > -64)) {
+            r.w[0] = (w[0] >> -d) | ((w[1] << 1) << (63 + d));
+            r.w[1] = w[1] >> -d;
+        } else if ((d <= -64) && (d > -128)) {
+            r.w[0] = w[1] >> (-d - 64);
+        }
         return r;
     }
 
@@ -391,6 +424,18 @@ namespace Gecode::Int {
             return false;
         return in(static_cast<int>(n));
     }
+    forceinline InlineBits
+    IntVarImp::domain_bits(long long int base) const {
+        if (_holes == 0U)
+            return InlineBits::clipped(_min - base, _max - base);
+        if (small())
+            return _w.shifted(_base - base);
+        InlineBits b = InlineBits{};
+        const RangePair* end = _r.first + _r.n;
+        for (const RangePair* p = _r.first; (p < end) && (p->min < base + InlineBits::bits); ++p)
+            b = b | InlineBits::clipped(p->min - base, p->max - base);
+        return b;
+    }
 
     /*
      * Support for delta information
@@ -503,6 +548,11 @@ namespace Gecode::Int {
     forceinline
     IntVarImpFwd::IntVarImpFwd(const IntVarImp* x) {
         init(x);
+    }
+    forceinline
+    IntVarImpFwd::IntVarImpFwd(const InlineBits& b, int base)
+        : _base(base), _kind(Kind::Bits), _b{b.w[0], b.w[1]} {
+        next_bits();
     }
     forceinline void
     IntVarImpFwd::init(const IntVarImp* x) {

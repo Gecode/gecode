@@ -590,6 +590,17 @@ code that uses it through the ToValues base class is affected.
 
 [ENTRY]
 Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Combine domains as bitsets when all values fit within a range of 128
+values, for reified domain-consistent equality and for the union of views
+in domain-consistent element, count, and maximum constraints. The functions
+Int::domain_bits, Int::overlap, and Int::inter_union are also available to
+user-defined propagators.
+
+[ENTRY]
+Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]

@@ -405,13 +405,7 @@ namespace Gecode::Int::Element {
                     return shared(x0, x1) ? ES_NOFIX : ES_FIX;
             return ES_FAILED;
         }
-        Region r;
-        ViewRanges<VA>* i_view = r.alloc<ViewRanges<VA>>(iv.size());
-        for (int i = 0; i < iv.size(); i++)
-            i_view[i].init(iv[i].view);
-        Iter::Ranges::NaryUnion i_val(r, i_view, iv.size());
-        ModEvent me = x1.inter_r(home, i_val);
-        r.free<ViewRanges<VA>>(i_view, iv.size());
+        ModEvent me = inter_union(home, x1, iv.size(), [this](int i) { return iv[i].view; });
         GECODE_ME_CHECK(me);
         return (shared(x0, x1) || me_modified(me)) ? ES_NOFIX : ES_FIX;
     }
