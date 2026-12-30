@@ -89,7 +89,7 @@ namespace Gecode::Int::Unary {
                 if (!free)
                     for (Iter::Values::BitSet<Support::BitSet<Region>> j(tasks); j(); ++j)
                         // Task j cannot run from time to next time - 1
-                        if (t[j.val()].mandatory())
+                        if (t[j.val()].mandatory() || conditional_bounds<Task>)
                             GECODE_ME_CHECK(
                                 t[j.val()].norun(home, (t[j.val()].pmin() > 0) ? time : zltime, e->time() - 1));
 

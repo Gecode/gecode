@@ -156,6 +156,17 @@ namespace Gecode::Int {
     template <class Task>
     class TaskTraits {};
 
+    /**
+     * \brief Whether the bounds of an optional task only hold if it is mandatory
+     *
+     * If so, filtering can tighten the bounds of an optional task, and a
+     * task whose bounds become empty is excluded. Otherwise the bounds belong
+     * to variables that are also constrained if the task is excluded, and
+     * an optional task can only be excluded.
+     */
+    template <class TaskView>
+    constexpr bool conditional_bounds = false;
+
 } // namespace Gecode::Int
 
 namespace Gecode::Int {

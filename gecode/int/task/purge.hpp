@@ -43,7 +43,7 @@ namespace Gecode::Int {
             }
         t.size(n);
 
-        return (t.size() < 2) ? home.ES_SUBSUMED(p) : ES_OK;
+        return ES_OK;
     }
 
     template <class OptTask, class PL, class Cap>
