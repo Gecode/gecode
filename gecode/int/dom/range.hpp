@@ -110,22 +110,11 @@ namespace Gecode::Int::Dom {
         if (!x0.range()) {
             ViewRanges<View> i_x(x0);
             Iter::Ranges::Singleton i_mm(min, max);
-
-            switch (Iter::Ranges::compare(i_x, i_mm)) {
-            case Iter::Ranges::CS_SUBSET:
-                if (rm != RM_IMP)
-                    GECODE_ME_CHECK(b.one_none(home));
-                return home.ES_SUBSUMED(*this);
-            case Iter::Ranges::CS_DISJOINT:
+            if (Iter::Ranges::disjoint(i_x, i_mm)) {
                 if (rm != RM_RIMP)
                     GECODE_ME_CHECK(b.zero_none(home));
                 return home.ES_SUBSUMED(*this);
-            case Iter::Ranges::CS_NONE:
-                break;
-            default:
-                GECODE_NEVER;
             }
-            return ES_FIX;
         }
         return ES_FIX;
     }

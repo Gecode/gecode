@@ -288,12 +288,7 @@ namespace Gecode::Int::Count {
     prune(Space& home, ViewArray<VX>& x, VX y) {
         if (x.size() == 0)
             return ES_OK;
-        Region r;
-        ViewRanges<VX>* rx = r.alloc<ViewRanges<VX>>(x.size());
-        for (int i = 0; i < x.size(); i++)
-            rx[i] = ViewRanges<VX>(x[i]);
-        Iter::Ranges::NaryUnion u(r, rx, x.size());
-        GECODE_ME_CHECK(y.inter_r(home, u, false));
+        GECODE_ME_CHECK(inter_union(home, y, x.size(), [&x](int i) { return x[i]; }));
         return ES_OK;
     }
 

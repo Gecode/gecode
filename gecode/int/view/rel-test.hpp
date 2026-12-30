@@ -46,29 +46,12 @@ namespace Gecode::Int {
     }
 
     template <class VX, class VY>
-    RelTest
-    rtest_eq_dom_check(VX x, VY y) {
-        ViewRanges<VX> rx(x);
-        ViewRanges<VY> ry(y);
-        while (rx() && ry()) {
-            if (rx.max() < ry.min()) {
-                ++rx;
-            } else if (ry.max() < rx.min()) {
-                ++ry;
-            } else {
-                return RT_MAYBE;
-            }
-        }
-        return RT_FALSE;
-    }
-
-    template <class VX, class VY>
     forceinline RelTest
     rtest_eq_dom(VX x, VY y) {
         RelTest rt = rtest_eq_bnd(x, y);
         if (rt != RT_MAYBE)
             return rt;
-        return (x.range() && y.range()) ? RT_MAYBE : rtest_eq_dom_check(x, y);
+        return ((x.range() && y.range()) || overlap(x, y)) ? RT_MAYBE : RT_FALSE;
     }
 
     template <class VX>
@@ -80,21 +63,11 @@ namespace Gecode::Int {
     }
 
     template <class VX>
-    RelTest
-    rtest_eq_dom_check(VX x, int n) {
-        ViewRanges<VX> rx(x);
-        while (n > rx.max())
-            ++rx;
-        return (n >= rx.min()) ? RT_MAYBE : RT_FALSE;
-    }
-
-    template <class VX>
     forceinline RelTest
     rtest_eq_dom(VX x, int n) {
-        RelTest rt = rtest_eq_bnd(x, n);
-        if (rt != RT_MAYBE)
-            return rt;
-        return x.range() ? RT_MAYBE : rtest_eq_dom_check(x, n);
+        if (!x.in(n))
+            return RT_FALSE;
+        return x.assigned() ? RT_TRUE : RT_MAYBE;
     }
 
     /*
@@ -112,28 +85,11 @@ namespace Gecode::Int {
 
     template <class VX, class VY>
     forceinline RelTest
-    rtest_nq_dom_check(VX x, VY y) {
-        ViewRanges<VX> rx(x);
-        ViewRanges<VY> ry(y);
-        while (rx() && ry()) {
-            if (rx.max() < ry.min()) {
-                ++rx;
-            } else if (ry.max() < rx.min()) {
-                ++ry;
-            } else {
-                return RT_MAYBE;
-            }
-        }
-        return RT_TRUE;
-    }
-
-    template <class VX, class VY>
-    forceinline RelTest
     rtest_nq_dom(VX x, VY y) {
         RelTest rt = rtest_nq_bnd(x, y);
         if (rt != RT_MAYBE)
             return rt;
-        return (x.range() && y.range()) ? RT_MAYBE : rtest_nq_dom_check(x, y);
+        return ((x.range() && y.range()) || overlap(x, y)) ? RT_MAYBE : RT_TRUE;
     }
 
     template <class VX>
@@ -146,20 +102,10 @@ namespace Gecode::Int {
 
     template <class VX>
     forceinline RelTest
-    rtest_nq_dom_check(VX x, int n) {
-        ViewRanges<VX> rx(x);
-        while (n > rx.max())
-            ++rx;
-        return (n >= rx.min()) ? RT_MAYBE : RT_TRUE;
-    }
-
-    template <class VX>
-    forceinline RelTest
     rtest_nq_dom(VX x, int n) {
-        RelTest rt = rtest_nq_bnd(x, n);
-        if (rt != RT_MAYBE)
-            return rt;
-        return x.range() ? RT_MAYBE : rtest_nq_dom_check(x, n);
+        if (!x.in(n))
+            return RT_TRUE;
+        return x.assigned() ? RT_FALSE : RT_MAYBE;
     }
 
     /*

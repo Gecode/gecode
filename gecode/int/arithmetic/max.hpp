@@ -370,14 +370,7 @@ namespace Gecode::Int::Arithmetic {
             return (es == ES_FIX) ? home.ES_FIX_PARTIAL(*this, View::med(ME_INT_DOM))
                                   : home.ES_NOFIX_PARTIAL(*this, View::med(ME_INT_DOM));
         }
-        Region r;
-        ViewRanges<View>* i_x = r.alloc<ViewRanges<View>>(x.size());
-        for (int i = 0; i < x.size(); i++) {
-            ViewRanges<View> i_xi(x[i]);
-            i_x[i] = i_xi;
-        }
-        Iter::Ranges::NaryUnion u(r, i_x, x.size());
-        GECODE_ME_CHECK(y.inter_r(home, u, false));
+        GECODE_ME_CHECK(inter_union(home, y, x.size(), [this](int i) { return x[i]; }));
         for (int i = x.size(); i--;)
             if (rtest_nq_dom(x[i], y) == RT_TRUE) {
                 GECODE_ES_CHECK((Rel::Lq<View, View>::post(Home(home), x[i], y)));

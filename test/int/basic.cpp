@@ -1182,6 +1182,43 @@ namespace Test::Int::Basic {
 
     CompactDomainEdgeCases compact_domain_edge_cases;
 
+    /// %Test for domains of views as bits
+    class ViewBits : public Base {
+    private:
+        /// Test whether the bits of \a x are its values from \a base on
+        template <class View>
+        static bool
+        matches(const View& x, int base) {
+            const Gecode::Int::InlineBits b = Gecode::Int::domain_bits(x, base);
+            for (int i = 0; i < 128; i++)
+                if (b.test(static_cast<unsigned int>(i)) != x.in(base + i))
+                    return false;
+            return true;
+        }
+
+    public:
+        /// Create and register test
+        ViewBits() : Base("Int::Basic::View::Bits") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode;
+            using namespace Gecode::Int;
+            // A single range, a small domain, and a domain with many values
+            for (const IntSet& d :
+                 {IntSet(-20, 40), IntSet({-70, -7, -6, 3, 57}), IntSet({-300, -70, 0, 1, 60, 900})}) {
+                SparseSpace home(d);
+                IntView x(home.x);
+                for (int base : {-250, -200, -133, -100, -71, -70, -69, -7, -6, 0, 57, 58})
+                    if (!matches(x, base) || !matches(OffsetView(x, 5), base) || !matches(MinusView(x), base))
+                        return false;
+            }
+            return true;
+        }
+    };
+
+    ViewBits view_bits;
+
     /// %Test for comparing integer sets
     class IntSetCompare : public Base {
     public:
