@@ -243,6 +243,25 @@ namespace Test::Set::Var {
 
     ViewCompare view_compare;
 
+    /// %Test for excluding a range from a singleton view
+    class SingletonExclude : public SetTest {
+    public:
+        /// Create and register test
+        SingletonExclude() : SetTest("Var::Singleton::Exclude", 1, IntSet(0, 3), false, 1) {}
+        /// %Test whether \a x is solution
+        bool
+        solution(const SetAssignment& x) const override {
+            return (x.ints()[0] < 1) || (x.ints()[0] > 2);
+        }
+        /// Post constraint on \a y
+        void
+        post(Space& home, SetVarArray&, IntVarArray& y) override {
+            Gecode::Set::SingletonView s(y[0]);
+            GECODE_ME_FAIL(s.exclude(home, 1, 2));
+        }
+    };
+    SingletonExclude _singleton_exclude;
+
     /// %Test default construction of value iterators
     class DefaultValues : public ::Test::Base {
     private:

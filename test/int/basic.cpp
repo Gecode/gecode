@@ -32,6 +32,8 @@
 
 #include "test/int.hh"
 
+#include <gecode/int/gcc.hh>
+
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -1231,6 +1233,31 @@ namespace Test::Int::Basic {
     };
 
     ViewCompare view_compare;
+
+    /// %Test for functions of views that the propagators do not use
+    class ViewFunctions : public Base {
+    public:
+        /// Create and register test
+        ViewFunctions() : Base("Int::Basic::View::Functions") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode::Int;
+            SparseSpace home(Gecode::IntSet(0, 10));
+            IntView x(home.x);
+            IntScaleView y(2, x);
+            // 5 < 2 * x < 15
+            if ((y.gr(home, 5) != ME_INT_BND) || (y.le(home, 15) != ME_INT_BND) || (x.min() != 3) || (x.max() != 7))
+                return false;
+            GCC::CardView c;
+            c.init(x, 0);
+            ViewRanges<GCC::CardView> r;
+            r.init(c);
+            return !y.range() && IntScaleView(1, x).range() && r() && (r.min() == 3) && (r.max() == 7);
+        }
+    };
+
+    ViewFunctions view_functions;
     //@}
 
 } // namespace Test::Int::Basic
