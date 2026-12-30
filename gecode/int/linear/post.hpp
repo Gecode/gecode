@@ -42,13 +42,12 @@ namespace Gecode::Int::Linear {
         long long int max = c;
         for (int i = 0; i < n; i++) {
             long long int a = t[i].a;
-            if (a > 0) {
-                min += a * t[i].x.min();
-                max += a * t[i].x.max();
-            } else {
-                max += a * t[i].x.min();
-                min += a * t[i].x.max();
-            }
+            long long int l_i = a * ((a > 0) ? t[i].x.min() : t[i].x.max());
+            long long int u_i = a * ((a > 0) ? t[i].x.max() : t[i].x.min());
+            if (Limits::overflow_add(min, l_i) || Limits::overflow_add(max, u_i))
+                throw OutOfLimits("Int::linear");
+            min += l_i;
+            max += u_i;
         }
         min = std::max<long long>(min, Limits::min);
         min = std::min<long long>(min, Limits::max);

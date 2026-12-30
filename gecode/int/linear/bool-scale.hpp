@@ -153,7 +153,7 @@ namespace Gecode::Int::Linear {
 
     template <class SBAP, class SBAN, class VX, PropCond pcx>
     forceinline
-    LinBoolScale<SBAP, SBAN, VX, pcx>::LinBoolScale(Home home, SBAP& p0, SBAN& n0, VX x0, int c0)
+    LinBoolScale<SBAP, SBAN, VX, pcx>::LinBoolScale(Home home, SBAP& p0, SBAN& n0, VX x0, long long int c0)
         : Propagator(home), p(p0), n(n0), x(x0), c(c0) {
         x.subscribe(home, *this, pcx);
         p.subscribe(home, *this);
@@ -186,7 +186,8 @@ namespace Gecode::Int::Linear {
 
     template <class SBAP, class SBAN, class VX, PropCond pcx>
     forceinline
-    LinBoolScale<SBAP, SBAN, VX, pcx>::LinBoolScale(Space& home, Propagator& pr, SBAP& p0, SBAN& n0, VX x0, int c0)
+    LinBoolScale<SBAP, SBAN, VX, pcx>::LinBoolScale(Space& home, Propagator& pr, SBAP& p0, SBAN& n0, VX x0,
+                                                    long long int c0)
         : Propagator(home, pr), c(c0) {
         x.update(home, x0);
         p.update(home, p0);
@@ -200,12 +201,12 @@ namespace Gecode::Int::Linear {
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    EqBoolScale<SBAP, SBAN, VX>::EqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c)
+    EqBoolScale<SBAP, SBAN, VX>::EqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_BND>(home, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    EqBoolScale<SBAP, SBAN, VX>::EqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c)
+    EqBoolScale<SBAP, SBAN, VX>::EqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_BND>(home, pr, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
@@ -235,8 +236,8 @@ namespace Gecode::Int::Linear {
     template <class SBAP, class SBAN, class VX>
     ExecStatus
     EqBoolScale<SBAP, SBAN, VX>::propagate(Space& home, const ModEventDelta& med) {
-        int sl_p = 0; // Lower bound, computed positive
-        int su_n = 0; // Upper bound, computed negative
+        long long int sl_p = 0; // Lower bound, computed positive
+        long long int su_n = 0; // Upper bound, computed negative
         if (BoolView::me(med) == ME_BOOL_VAL) {
             // Eliminate assigned positive views while keeping order
             {
@@ -334,7 +335,7 @@ namespace Gecode::Int::Linear {
                 }
                 // Propagate lower bound for integer view
                 {
-                    const int x_min = x.min();
+                    const long long int x_min = x.min();
                     ModEvent me = x.gq(home, x.max() - sl_p);
                     if (me_failed(me))
                         return ES_FAILED;
@@ -375,7 +376,7 @@ namespace Gecode::Int::Linear {
                 }
                 // Propagate upper bound for integer view
                 {
-                    const int x_max = x.max();
+                    const long long int x_max = x.max();
                     ModEvent me = x.lq(home, x.min() + su_n);
                     if (me_failed(me))
                         return ES_FAILED;
@@ -415,12 +416,12 @@ namespace Gecode::Int::Linear {
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    LqBoolScale<SBAP, SBAN, VX>::LqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c)
+    LqBoolScale<SBAP, SBAN, VX>::LqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_BND>(home, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    LqBoolScale<SBAP, SBAN, VX>::LqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c)
+    LqBoolScale<SBAP, SBAN, VX>::LqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_BND>(home, pr, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
@@ -450,7 +451,7 @@ namespace Gecode::Int::Linear {
     template <class SBAP, class SBAN, class VX>
     ExecStatus
     LqBoolScale<SBAP, SBAN, VX>::propagate(Space& home, const ModEventDelta& med) {
-        int sl = 0;
+        long long int sl = 0;
         if (BoolView::me(med) == ME_BOOL_VAL) {
             // Eliminate assigned positive views while keeping order
             {
@@ -521,7 +522,7 @@ namespace Gecode::Int::Linear {
         ExecStatus es = ES_FIX;
         // Propagate lower bound for integer view
         {
-            const int slx = x.max() - sl;
+            const long long int slx = x.max() - sl;
             ModEvent me = x.gq(home, slx);
             if (me_failed(me))
                 return ES_FAILED;
@@ -559,12 +560,12 @@ namespace Gecode::Int::Linear {
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    NqBoolScale<SBAP, SBAN, VX>::NqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c)
+    NqBoolScale<SBAP, SBAN, VX>::NqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_VAL>(home, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
     forceinline
-    NqBoolScale<SBAP, SBAN, VX>::NqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c)
+    NqBoolScale<SBAP, SBAN, VX>::NqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c)
         : LinBoolScale<SBAP, SBAN, VX, PC_INT_VAL>(home, pr, p, n, x, c) {}
 
     template <class SBAP, class SBAN, class VX>
@@ -635,7 +636,7 @@ namespace Gecode::Int::Linear {
         }
 
         if (x.assigned()) {
-            int r = x.val() + c;
+            long long int r = x.val() + c;
             if (p.empty() && (n.size() == 1)) {
                 if (r == -n.fst()->a) {
                     GECODE_ME_CHECK(n.fst()->x.zero_none(home));

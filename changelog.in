@@ -122,6 +122,27 @@ size to IntArgs. LDSB also computes bitset spans and offsets without signed
 overflow when symmetric values span more than INT_MAX.
 
 [ENTRY]
+Module: int
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Fix linear constraints over integer variables with large coefficients or
+values. Propagators could compute with 32 bits although a single term or the
+sum of some terms did not fit, and then remove solutions or accept
+assignments that are not solutions. Constraints that fit into 64 bits are no
+longer refused, and constraints that do not fit now throw Int::OutOfLimits
+instead of overflowing.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   major
+[DESCRIPTION]
+Fix overflow in linear constraints over Boolean variables with an integer
+variable as result, where large coefficients or a large constant could give
+wrong results or a crash.
+
+[ENTRY]
 Module: kernel
 What:   bug
 Rank:   minor

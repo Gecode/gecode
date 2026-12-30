@@ -491,6 +491,11 @@ namespace Gecode::Int::Linear {
             Limits::check(su, "Int::linear");
         }
 
+        // Propagators for unit coefficients use int also for the right-hand side
+        // without x, which can exceed the limits even if the sum with x does not
+        unit = unit && Limits::valid(static_cast<long long int>(c) - n_p) &&
+               Limits::valid(static_cast<long long int>(c) + n_n);
+
         if (unit && (n_n == 0)) {
             /// All coefficients are 1
             post_pos_unit(home, t_p, n_p, irt, x, c);

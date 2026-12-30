@@ -218,6 +218,8 @@ namespace Gecode::Int::Linear {
 
         int mod = mod_sl | mod_su;
 
+        // Bounds are updated by first removing the old and then adding the new
+        // term, as the difference between the two might overflow
         do {
             if (mod & mod_sl) {
                 mod -= mod_sl;
@@ -228,7 +230,7 @@ namespace Gecode::Int::Linear {
                     if (me_failed(me))
                         return ES_FAILED;
                     if (me_modified(me)) {
-                        su += xi_max - x[i].max();
+                        su = su + xi_max - x[i].max();
                         mod |= mod_su;
                     }
                 }
@@ -239,7 +241,7 @@ namespace Gecode::Int::Linear {
                     if (me_failed(me))
                         return ES_FAILED;
                     if (me_modified(me)) {
-                        su += y[i].min() - yi_min;
+                        su = su - yi_min + y[i].min();
                         mod |= mod_su;
                     }
                 }
@@ -253,7 +255,7 @@ namespace Gecode::Int::Linear {
                     if (me_failed(me))
                         return ES_FAILED;
                     if (me_modified(me)) {
-                        sl += xi_min - x[i].min();
+                        sl = sl + xi_min - x[i].min();
                         mod |= mod_sl;
                     }
                 }
@@ -264,7 +266,7 @@ namespace Gecode::Int::Linear {
                     if (me_failed(me))
                         return ES_FAILED;
                     if (me_modified(me)) {
-                        sl += y[i].max() - yi_max;
+                        sl = sl - yi_max + y[i].max();
                         mod |= mod_sl;
                     }
                 }
