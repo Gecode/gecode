@@ -634,6 +634,15 @@ now detected at the root, and search trees of scheduling models can change
 zero minimum duration are unaffected.
 
 [ENTRY]
+Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Read each domain once per propagation in domain-consistent linear equality
+constraints (IPL_DOM), instead of restarting iteration at each step of the
+support search.
+
+[ENTRY]
 Module: set
 What:   bug
 Rank:   minor
