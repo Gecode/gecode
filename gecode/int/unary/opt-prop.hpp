@@ -77,15 +77,23 @@ namespace Gecode::Int::Unary {
         // Did one of the Boolean views change?
         if (BoolView::me(med) == ME_BOOL_VAL)
             GECODE_ES_CHECK((purge<OptTask, PL>(home, *this, t)));
+        if (t.size() < 2)
+            return home.ES_SUBSUMED(*this);
 
         GECODE_ES_CHECK((overload<OptTask, PL>(home, *this, t)));
+        if (t.size() < 2)
+            return home.ES_SUBSUMED(*this);
 
         if (PL::basic)
             GECODE_ES_CHECK(timetabling(home, *this, t));
 
         if (PL::advanced) {
             GECODE_ES_CHECK((detectable<OptTask, PL>(home, *this, t)));
+            if (t.size() < 2)
+                return home.ES_SUBSUMED(*this);
             GECODE_ES_CHECK((not_first_not_last<OptTask, PL>(home, *this, t)));
+            if (t.size() < 2)
+                return home.ES_SUBSUMED(*this);
 
             // Partition into mandatory and optional activities
             int n = t.size();

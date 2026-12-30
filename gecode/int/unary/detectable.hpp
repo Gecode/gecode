@@ -86,17 +86,19 @@ namespace Gecode::Int::Unary {
         }
 
         int n = t.size();
-        for (int i = n; i--;)
-            if (t[i].mandatory()) {
+        for (int i = n; i--;) {
+            if (t[i].mandatory() || conditional_bounds<OptTaskView>)
                 GECODE_ME_CHECK(t[i].est(home, est[i]));
-            } else if (est[i] > t[i].lst()) {
+            else if (est[i] > t[i].lst())
                 GECODE_ME_CHECK(t[i].excluded(home));
+            if (t[i].excluded()) {
                 t[i].cancel(home, p, PL::pc);
                 t[i] = t[--n];
             }
+        }
         t.size(n);
 
-        return (t.size() < 2) ? home.ES_SUBSUMED(p) : ES_OK;
+        return ES_OK;
     }
 
     template <class OptTask, class PL>
@@ -104,6 +106,8 @@ namespace Gecode::Int::Unary {
     detectable(Space& home, Propagator& p, TaskArray<OptTask>& t) {
         TaskViewArray<typename TaskTraits<OptTask>::TaskViewFwd> f(t);
         GECODE_ES_CHECK((detectable<typename TaskTraits<OptTask>::TaskViewFwd, PL>(home, p, f)));
+        if (t.size() < 2)
+            return ES_OK;
         TaskViewArray<typename TaskTraits<OptTask>::TaskViewBwd> b(t);
         return detectable<typename TaskTraits<OptTask>::TaskViewBwd, PL>(home, p, b);
     }
