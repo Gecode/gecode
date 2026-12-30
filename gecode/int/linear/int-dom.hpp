@@ -82,6 +82,16 @@ namespace Gecode::Int::Linear {
     template <class Val>
     class SupportIter {
     protected:
+        /// Range of values
+        class Range {
+        public:
+            /// Smallest value
+            int min;
+            /// Largest value
+            int max;
+            /// Position of smallest value
+            unsigned int p;
+        };
         /// Integer coefficient for view
         int a;
         /// Integer view
@@ -96,6 +106,12 @@ namespace Gecode::Int::Linear {
         Val l;
         /// Upper bound information for value
         Val u;
+        /// The ranges of \a x, stored in an array as they are iterated many times
+        Range* rs;
+        /// Number of ranges
+        int n;
+        /// Current range
+        int i;
 
     public:
         /// Initialize view
@@ -113,8 +129,6 @@ namespace Gecode::Int::Linear {
     template <class Val>
     class PosSupportIter : public SupportIter<Val> {
     private:
-        /// Iterate ranges of integer view in increasing order
-        IntVarImpFwd i;
         // Using-declarations for dependant names
         using SupportIter<Val>::a;
         using SupportIter<Val>::x;
@@ -123,6 +137,9 @@ namespace Gecode::Int::Linear {
         using SupportIter<Val>::p;
         using SupportIter<Val>::l;
         using SupportIter<Val>::u;
+        using SupportIter<Val>::rs;
+        using SupportIter<Val>::n;
+        using SupportIter<Val>::i;
 
     public:
         /// Reset iterator to beginning and adjust \arg d accordingly
@@ -138,8 +155,6 @@ namespace Gecode::Int::Linear {
     template <class Val>
     class NegSupportIter : public SupportIter<Val> {
     private:
-        /// Iterate ranges of integer view in decreasing order
-        IntVarImpBwd i;
         // Using-declarations for dependant names
         using SupportIter<Val>::a;
         using SupportIter<Val>::x;
@@ -148,6 +163,9 @@ namespace Gecode::Int::Linear {
         using SupportIter<Val>::p;
         using SupportIter<Val>::l;
         using SupportIter<Val>::u;
+        using SupportIter<Val>::rs;
+        using SupportIter<Val>::n;
+        using SupportIter<Val>::i;
 
     public:
         /// Reset iterator to beginning and adjust \arg d accordingly
@@ -218,6 +236,18 @@ namespace Gecode::Int::Linear {
         l = l0;
         u = u0;
         s.init(r, x.size());
+        n = 0;
+        for (ViewRanges<IntView> xr(x); xr(); ++xr)
+            n++;
+        rs = r.alloc<Range>(n);
+        i = 0;
+        p = 0;
+        for (ViewRanges<IntView> xr(x); xr(); ++xr, i++) {
+            rs[i].min = xr.min();
+            rs[i].max = xr.max();
+            rs[i].p = p;
+            p += xr.width();
+        }
     }
     template <class Val>
     forceinline void
@@ -240,18 +270,15 @@ namespace Gecode::Int::Linear {
         // Way too small, no value can make it big enough
         if (d + static_cast<Val>(a) * x.max() < u)
             return false;
-        // Restart iterator and position of values
-        i.init(x.varimp());
-        p = 0;
         // Skip all ranges which are too small
-        while (d + static_cast<Val>(a) * i.max() < u) {
-            p += i.width();
-            ++i;
-        }
+        i = 0;
+        while (d + static_cast<Val>(a) * rs[i].max < u)
+            i++;
         // There is at least one range left (check of max)
-        assert(i());
-        // Initialize current range and adjust value
-        c = i.min();
+        assert(i < n);
+        // Initialize current value and its position
+        c = rs[i].min;
+        p = rs[i].p;
         // Skip all values which are too small
         while (d + static_cast<Val>(a) * c < u) {
             p++;
@@ -271,16 +298,16 @@ namespace Gecode::Int::Linear {
         // Move to next position (number of value)
         p++;
         // Still in the same range
-        if (c < i.max()) {
+        if (c < rs[i].max) {
             // Decrement current values
             c += 1;
             v += a;
         } else {
             // Go to next range
-            ++i;
-            if (!i())
+            i++;
+            if (i == n)
                 return false;
-            c = i.min();
+            c = rs[i].min;
             v = static_cast<Val>(a) * c;
         }
         // Is d with the current value too large?
@@ -301,18 +328,15 @@ namespace Gecode::Int::Linear {
         // Way too small, no value can make it big enough
         if (d + static_cast<Val>(a) * x.min() < u)
             return false;
-        // Restart iterator and position of values
-        i.init(x.varimp());
-        p = x.size() - 1;
         // Skip all ranges which are too small
-        while (d + static_cast<Val>(a) * i.min() < u) {
-            p -= i.width();
-            ++i;
-        }
+        i = n - 1;
+        while (d + static_cast<Val>(a) * rs[i].min < u)
+            i--;
         // There is at least one range left (check of max)
-        assert(i());
-        // Initialize current range
-        c = i.max();
+        assert(i >= 0);
+        // Initialize current value and its position
+        c = rs[i].max;
+        p = rs[i].p + static_cast<unsigned int>(rs[i].max - rs[i].min);
         // Skip all values which are too small
         while (d + static_cast<Val>(a) * c < u) {
             p--;
@@ -332,16 +356,16 @@ namespace Gecode::Int::Linear {
         // Move to next position (number of value)
         p--;
         // Still in the same range
-        if (c > i.min()) {
+        if (c > rs[i].min) {
             // Decrement current values
             c -= 1;
             v -= a;
         } else {
             // Go to next range
-            ++i;
-            if (!i())
+            i--;
+            if (i < 0)
                 return false;
-            c = i.max();
+            c = rs[i].max;
             v = static_cast<Val>(a) * c;
         }
         // Is d with the current value too large?
