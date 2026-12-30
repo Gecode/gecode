@@ -103,7 +103,7 @@ namespace Gecode::Iter::Ranges {
     }
     forceinline unsigned int
     MinMax::width() const {
-        return static_cast<unsigned int>(ma - mi) + 1;
+        return static_cast<unsigned int>(ma) - static_cast<unsigned int>(mi) + 1U;
     }
 
 } // namespace Gecode::Iter::Ranges
