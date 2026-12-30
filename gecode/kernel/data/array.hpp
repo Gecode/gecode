@@ -488,7 +488,11 @@ namespace Gecode {
          * Note that assigned views are ignored.
          */
         bool same(const View& y) const;
-        /// Remove all duplicate views from array (changes element order)
+        /**
+         * \brief Remove all duplicate views from array (changes element order)
+         *
+         * Note that assigned views are ignored, so all of them are kept.
+         */
         void unique();
         //@}
 
@@ -1406,7 +1410,7 @@ namespace Gecode {
         int b = 0;
         bkt[o[0].i] = b;
         for (int i = 1; i < n; i++) {
-            if (o[i - 1].x != o[i].x)
+            if ((o[i - 1].x != o[i].x) || o[i].x.assigned())
                 b++;
             bkt[o[i].i] = b;
         }

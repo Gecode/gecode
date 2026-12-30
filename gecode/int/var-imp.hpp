@@ -186,6 +186,13 @@ namespace Gecode::Int {
         template <class I>
         class ValuesUpTo;
 
+        /// Smallest value of the variables in \a s_assigned
+        static constexpr int assigned_min = -128;
+        /// Number of variables in \a s_assigned
+        static constexpr unsigned int assigned_n = 1152U;
+        /// Variables assigned to \a assigned_min and up, shared by all clones
+        GECODE_INT_EXPORT static IntVarImp s_assigned[assigned_n];
+
         /// Compute width of range [\a min, \a max] without signed overflow
         static unsigned int range_width(int min, int max);
         /// Offset of \a v from \a base <= \a v, without signed overflow
@@ -284,6 +291,8 @@ namespace Gecode::Int {
 
         /// Constructor for cloning \a x
         IntVarImp(Space& home, IntVarImp& x);
+        /// Initialize element of \a s_assigned
+        IntVarImp();
 
     public:
         /// Initialize with range domain

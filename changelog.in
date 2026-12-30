@@ -579,6 +579,17 @@ mean of run times).
 
 [ENTRY]
 Module: int
+What:   performance
+Rank:   minor
+[DESCRIPTION]
+Share a single variable implementation across clones for integer variables
+assigned to the same value between -128 and 1023, instead of copying each
+one. Two assigned variables in a clone can therefore share the same
+implementation, as was already the case for Boolean variables. The function
+ViewArray::unique() now keeps all assigned views.
+
+[ENTRY]
+Module: int
 What:   change
 Rank:   minor
 [DESCRIPTION]

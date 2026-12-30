@@ -601,6 +601,8 @@ namespace Gecode::Int {
         }
     }
 
+    IntVarImp IntVarImp::s_assigned[IntVarImp::assigned_n];
+
     IntVarImp*
     IntVarImp::perform_copy(Space& home) {
         return new (home) IntVarImp(home, *this);
