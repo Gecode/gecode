@@ -514,28 +514,14 @@ namespace Gecode::Int {
         } else if (x->small()) {
             _kind = Kind::Bits;
             int base = x->_base;
-            unsigned int hi = IntVarImp::offset(x->_max, base);
-            if (hi < 64U) {
-                std::uint64_t m = x->_w.w[0];
-                unsigned int lo = IntVarImp::offset(x->_min, base);
-                std::uint64_t t = m + (1ULL << lo);
-                assert(t != 0ULL);
-                _min = x->_min;
-                _max = base + static_cast<int>(63U - Support::count_leading_zeros_64_nz(m & ~t));
-                _base = base;
-                _b.cur = m & t;
-                _b.next = 0ULL;
-                return;
-            }
             std::uint64_t m = x->_w.w[0];
-            std::uint64_t next = x->_w.w[1];
+            _b.next = x->_w.w[1];
             if (m == 0ULL) [[unlikely]] {
-                m = next;
-                next = 0ULL;
+                m = _b.next;
+                _b.next = 0ULL;
                 base += 64;
             }
             _base = base;
-            _b.next = next;
             extract_bits(m, base);
         } else {
             const IntVarImp::RangePair* p = x->_r.first;
@@ -555,27 +541,21 @@ namespace Gecode::Int {
     forceinline void
     IntVarImpFwd::extract_bits(std::uint64_t m, int base) {
         assert(m != 0ULL);
-        // Adding the lowest set bit carries across the lowest contiguous 1-run:
-        // (m & ~t) isolates that run; (m & t) clears it; t == 0 iff the run
-        // reaches bit 63 and may continue into bit 0 of _b.next.
+        // Adding the lowest set bit carries across the lowest contiguous 1-run
+        // into the 0-bit after it, which becomes the lowest set bit of t
         std::uint64_t t = m + (m & (~m + 1ULL));
-        unsigned int lo = Support::count_trailing_zeros_64_nz(m);
-        unsigned int hi = 63U - Support::count_leading_zeros_64_nz(m & ~t);
+        _min = base + static_cast<int>(Support::count_trailing_zeros_64_nz(m));
         if (t == 0ULL) [[unlikely]] {
+            // The run reaches bit 63 and continues with the low 1-bits of _b.next
             std::uint64_t next = _b.next;
-            if ((next & 1ULL) != 0ULL) {
-                std::uint64_t inv = ~next;
-                unsigned int ext = (inv != 0ULL) ? Support::count_trailing_zeros_64_nz(inv) : 64U;
-                _min = base + static_cast<int>(lo);
-                _max = base + static_cast<int>(63U + ext);
-                _base = base + 64;
-                _b.cur = (ext < 64U) ? (next & (~0ULL << ext)) : 0ULL;
-                _b.next = 0ULL;
-                return;
-            }
+            unsigned int ext = static_cast<unsigned int>(std::countr_one(next));
+            _max = base + static_cast<int>(63U + ext);
+            _base = base + 64;
+            _b.cur = next & (next + 1ULL);
+            _b.next = 0ULL;
+            return;
         }
-        _min = base + static_cast<int>(lo);
-        _max = base + static_cast<int>(hi);
+        _max = base + static_cast<int>(Support::count_trailing_zeros_64_nz(t)) - 1;
         _b.cur = m & t;
     }
 
