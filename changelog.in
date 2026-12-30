@@ -607,6 +607,16 @@ Module: int
 What:   bug
 Rank:   minor
 [DESCRIPTION]
+Fix domain-consistent channel constraints (IPL_DOM) that share variables
+between the two arrays. When a domain had many values, the propagator
+pruned a domain while iterating over it, which could remove solutions. It
+could also stop before reaching a fixpoint.
+
+[ENTRY]
+Module: int
+What:   bug
+Rank:   minor
+[DESCRIPTION]
 Handle empty arrays when posting no_overlap, count (global cardinality),
 bin_packing, LDSB branching (int, Bool, set), and open-list distinct instead
 of aborting on assertions in Debug builds.

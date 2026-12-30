@@ -123,17 +123,28 @@ namespace Test::Int::Channel {
 
     /// %Test channel with shared variables
     class ChannelShared : public Test {
+    private:
+        /// Whether the first three variables are rotated in the second array
+        bool rotated;
+        /// Return which variable is at position \a i of the second array
+        int
+        shared(int i) const {
+            return (rotated && (i < 3)) ? (i + 2) % 3 : i;
+        }
+
     public:
         /// Construct and register test
-        ChannelShared(Gecode::IntPropLevel ipl)
-            : Test(TestTags::sweep(), "Channel::Shared::" + str(ipl), 6, 0, 5, false, ipl) {
+        ChannelShared(bool rotated0, Gecode::IntPropLevel ipl)
+            : Test(TestTags::sweep(), "Channel::Shared::" + std::string(rotated0 ? "Rotated::" : "") + str(ipl), 6, 0,
+                   5, false, ipl),
+              rotated(rotated0) {
             consistency_test_level = CTL_NONE;
         }
         /// Check whether \a x is solution
         bool
         solution(const Assignment& x) const override {
             for (int i = 0; i < 6; i++)
-                if (x[x[i]] != i)
+                if (x[shared(x[i])] != i)
                     return false;
             return true;
         }
@@ -141,7 +152,60 @@ namespace Test::Int::Channel {
         void
         post(Gecode::Space& home, Gecode::IntVarArray& x) override {
             using namespace Gecode;
-            channel(home, x, x, ipl);
+            IntVarArgs y(6);
+            for (int i = 0; i < 6; i++)
+                y[i] = x[shared(i)];
+            channel(home, x, y, ipl);
+        }
+    };
+
+    /// %Test domain propagation for channel with shared variables
+    class ChannelSharedDomain : public Base {
+    private:
+        /// Space with variables shared between both arrays
+        class ChannelSpace : public Gecode::Space {
+        public:
+            /// The variables
+            Gecode::IntVarArray x;
+            /// Initialize with \a n variables
+            ChannelSpace(int n) : x(*this, n, 0, n - 1) {}
+            /// Constructor for cloning \a s
+            ChannelSpace(ChannelSpace& s) : Gecode::Space(s) {
+                x.update(*this, s.x);
+            }
+            /// Copy during cloning
+            Gecode::Space*
+            copy() override {
+                return new ChannelSpace(*this);
+            }
+        };
+
+    public:
+        /// Construct and register test
+        ChannelSharedDomain() : Base("Int::Channel::Shared::Domain") {}
+        /// Perform actual tests
+        bool
+        run() override {
+            using namespace Gecode;
+            // Pruning a domain with many values must keep the values not yet read
+            ChannelSpace s(200);
+            dom(s, s.x[4], IntSet({0, 2, 6, 8, 199}));
+            IntVarArgs sy(s.x);
+            sy[2] = s.x[4];
+            sy[4] = s.x[8];
+            sy[8] = s.x[2];
+            channel(s, s.x, sy, IPL_DOM);
+            if ((s.status() == SS_FAILED) || !s.x[2].in(4) || !s.x[4].in(8) || !s.x[8].in(2))
+                return false;
+            // Pruning through another occurrence of a variable must be propagated
+            ChannelSpace t(4);
+            dom(t, t.x[0], 0, 1);
+            dom(t, t.x[1], 0, 2);
+            dom(t, t.x[3], 1, 2);
+            IntVarArgs ty(t.x);
+            ty[1] = IntVar(t, 0, 3);
+            channel(t, t.x, ty, IPL_DOM);
+            return (t.status() != SS_FAILED) && (t.x[1].max() == 1);
         }
     };
 
@@ -218,8 +282,11 @@ namespace Test::Int::Channel {
     ChannelHalf chd(Gecode::IPL_DOM);
     ChannelHalf chv(Gecode::IPL_VAL);
 
-    ChannelShared csd(Gecode::IPL_DOM);
-    ChannelShared csv(Gecode::IPL_VAL);
+    ChannelShared csd(false, Gecode::IPL_DOM);
+    ChannelShared csv(false, Gecode::IPL_VAL);
+    ChannelShared csrd(true, Gecode::IPL_DOM);
+    ChannelShared csrv(true, Gecode::IPL_VAL);
+    ChannelSharedDomain csdom;
 
     ChannelLinkSingle cls;
 

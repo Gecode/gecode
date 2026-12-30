@@ -63,8 +63,6 @@ namespace Gecode::Int::Channel {
         void assigned();
         /// Record that one value got removed
         void removed(int i);
-        /// Update the size and bounds information after pruning
-        void done(Offset& o);
     };
 
     template <class View, class Offset>
@@ -113,26 +111,25 @@ namespace Gecode::Int::Channel {
             max--;
     }
 
-    template <class View, class Offset>
-    forceinline void
-    DomInfo<View, Offset>::done(Offset& o) {
-        size = view.size();
-        min = o(view).min();
-        max = o(view).max();
-    }
-
     // Propagate domain information from x to y
     template <class View, class Offset>
     ExecStatus
     prop_dom(Space& home, int n, DomInfo<View, Offset>* x, Offset& ox, DomInfo<View, Offset>* y, Offset& oy,
              ProcessStack& ya) {
         for (int i = 0; i < n; i++)
-            // Only views with not yet propagated missing values
-            if (x[i].dodom()) {
+            // Only views with not yet propagated missing values, prop_val handles assigned views
+            if (x[i].dodom() && !x[i].view.assigned()) {
+                // Pruning y[j] can also prune x[i], that is propagated later
+                const unsigned int size = x[i].view.size();
+                const int min = ox(x[i].view).min();
+                const int max = ox(x[i].view).max();
                 // Iterate the values in the complement of x[i]
                 ViewRanges<typename Offset::ViewType> xir(ox(x[i].view));
                 Iter::Ranges::ComplVal<ViewRanges<typename Offset::ViewType>> xirc(x[i].min, x[i].max, xir);
-                Iter::Ranges::ToValues<Iter::Ranges::ComplVal<ViewRanges<typename Offset::ViewType>>> jv(xirc);
+                // y[j] can be the same variable as x[i], so read x[i] completely before pruning
+                Region r;
+                Iter::Ranges::Cache missing(r, xirc);
+                Iter::Ranges::ToValues<Iter::Ranges::Cache> jv(missing);
                 while (jv()) {
                     // j is not in the domain of x[i], so prune i from y[j]
                     int j = jv.val();
@@ -151,7 +148,9 @@ namespace Gecode::Int::Channel {
                     ++jv;
                 }
                 // Update which values have been propagated and what are the new bounds
-                x[i].done(ox);
+                x[i].size = size;
+                x[i].min = min;
+                x[i].max = max;
             }
         return ES_OK;
     }
@@ -284,7 +283,7 @@ namespace Gecode::Int::Channel {
 
         if (shared) {
             for (int i = 0; i < 2 * n; i++)
-                if (!xy[i].view.assigned())
+                if (!xy[i].view.assigned() || xy[i].doval())
                     return ES_NOFIX;
             return home.ES_SUBSUMED(*this);
         }
