@@ -82,10 +82,10 @@ namespace Gecode::Int::GCC {
             int* v = r.alloc<int>(k.size());
             for (int i = k.size(); i--;)
                 v[i] = k[i].card();
-            Support::quicksort(v, k.size());
+            IntSet d(v, k.size());
             for (int i = x.size(); i--;) {
-                Iter::Values::Array iv(v, k.size());
-                GECODE_ME_CHECK(x[i].inter_v(home, iv, false));
+                IntSetRanges dr(d);
+                GECODE_ME_CHECK(x[i].inter_r(home, dr, false));
             }
         }
 
