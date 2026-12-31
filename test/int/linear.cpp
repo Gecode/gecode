@@ -75,10 +75,10 @@ namespace Test::Int::Linear {
         /// %Test whether \a x is solution
         bool
         solution(const Assignment& x) const override {
-            double e = 0.0;
+            long long int e = 0;
             for (int i = 0; i < x.size(); i++)
-                e += a[i] * x[i];
-            return cmp(e, irt, static_cast<double>(c));
+                e += static_cast<long long int>(a[i]) * x[i];
+            return cmp(e, irt, static_cast<long long int>(c));
         }
         /// Post constraint on \a x
         void
@@ -319,6 +319,183 @@ namespace Test::Int::Linear {
     };
     Empty empty;
 
+    /**
+     * \brief %Test sums that fit into 32 bits although some of their parts do not
+     *
+     * Each variable has its own two values, whereas the constraint fixture
+     * uses the same domain for all variables.
+     */
+    class IntParts : public Base {
+    protected:
+        /// Whether the constraint accepts exactly the solutions among all assignments
+        static bool
+        is_correct(const Gecode::IntArgs& a, const Gecode::IntArgs& min, const Gecode::IntArgs& max,
+                   Gecode::IntRelType irt, int c, bool reify) {
+            using namespace Gecode;
+            const int n = a.size();
+            // The bits select the values, the control value, and the order of assignment
+            for (int bits = 0; bits < (1 << (n + 2)); bits++) {
+                const int b = (bits >> n) & 1;
+                const bool reverse = ((bits >> (n + 1)) & 1) != 0;
+                EmptyFixture home;
+                IntVarArgs x(n);
+                IntArgs v(n);
+                long long int sum = 0;
+                for (int i = 0; i < n; i++) {
+                    x[i] = Gecode::IntVar(home, IntSet(IntArgs({min[i], max[i]})));
+                    v[i] = ((bits >> i) & 1) != 0 ? max[i] : min[i];
+                    sum += static_cast<long long int>(a[i]) * v[i];
+                }
+                if (reify)
+                    linear(home, a, x, irt, c, Reify(home.b));
+                else
+                    linear(home, a, x, irt, c);
+                for (int i = 0; (i < n) && (home.status() != SS_FAILED); i++) {
+                    const int j = reverse ? n - 1 - i : i;
+                    rel(home, x[j], IRT_EQ, v[j]);
+                }
+                if (home.status() != SS_FAILED)
+                    rel(home, home.b, IRT_EQ, b);
+                const bool holds = ::Test::Int::Test::cmp(sum, irt, static_cast<long long int>(c));
+                if ((home.status() != SS_FAILED) != (reify ? holds == (b == 1) : holds))
+                    return false;
+            }
+            return true;
+        }
+
+    public:
+        /// Create and register test
+        IntParts() : Base("Int::Linear::Int::Parts") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode;
+            // The first term can be 2200000000
+            const IntArgs min_term({700000000, -700000000});
+            const IntArgs max_term({1100000000, -400000000});
+            // The sum of the first two terms can be -2300000000
+            const IntArgs min_sum({-900000000, -1400000000, -1950000000});
+            const IntArgs max_sum({-800000000, -1050000000, -1900000000});
+            for (IntRelTypes irts; irts(); ++irts)
+                for (bool reify : {false, true})
+                    if (!is_correct(IntArgs({2, 1}), min_term, max_term, irts.irt(), 1000000000, reify) ||
+                        !is_correct(IntArgs({-2, -1}), min_term, max_term, irts.irt(), -1000000000, reify) ||
+                        !is_correct(IntArgs({1, 1, -1}), min_sum, max_sum, irts.irt(), -350000000, reify))
+                        return false;
+            return true;
+        }
+    };
+    IntParts int_parts;
+
+    /**
+     * \brief %Test which linear constraints are refused as out of limits
+     *
+     * With m = Int::Limits::max = 2^31 - 2, coefficients that add up to
+     * 2m + 8 for variables with maximum m give the largest sum
+     * m(2m + 8) = 2^63 - 8. Hence, right-hand sides close to 8 decide whether
+     * the constraint fits into 64 bits.
+     */
+    class IntLimits : public Base {
+    protected:
+        /// Largest integer value
+        static constexpr int m = Gecode::Int::Limits::max;
+        /// Whether posting for variables with domain \a min .. \a max is refused
+        static bool
+        is_refused(const Gecode::IntArgs& a, int min, int max, Gecode::IntRelType irt, int c, bool reify) {
+            EmptyFixture home;
+            Gecode::IntVarArgs x(home, a.size(), min, max);
+            try {
+                if (reify)
+                    Gecode::linear(home, a, x, irt, c, Gecode::Reify(home.b));
+                else
+                    Gecode::linear(home, a, x, irt, c);
+            } catch (const Gecode::Int::OutOfLimits&) {
+                return true;
+            }
+            return false;
+        }
+        /// Whether posting a sum of terms with an integer variable as result is refused
+        static bool
+        is_refused_var(const Gecode::IntArgs& a) {
+            EmptyFixture home;
+            Gecode::IntVarArgs x(home, a.size(), 0, m);
+            Gecode::IntVar y(home, 0, 10);
+            try {
+                Gecode::linear(home, a, x, Gecode::IRT_EQ, y);
+            } catch (const Gecode::Int::OutOfLimits&) {
+                return true;
+            }
+            return false;
+        }
+
+    public:
+        /// Create and register test
+        IntLimits() : Base("Int::Linear::Int::Limits") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode;
+            const IntArgs pos({m, m - 1, 9});
+            const IntArgs neg({-m, -(m - 1), -9});
+            const IntArgs pos_large({m, m - 1, 10});
+            const IntArgs neg_large({-m, -(m - 1), -10});
+            for (bool reify : {false, true}) {
+                for (IntRelType irt : {IRT_EQ, IRT_NQ, IRT_LQ}) {
+                    if (is_refused(pos, 0, m, irt, -7, reify) || !is_refused(pos, 0, m, irt, -8, reify) ||
+                        is_refused(neg, 0, m, irt, 6, reify) || !is_refused(neg, 0, m, irt, 8, reify))
+                        return false;
+                }
+                for (IntRelTypes irts; irts(); ++irts) {
+                    // Terms with a single sign
+                    if (is_refused(pos, -m, -1, irts.irt(), 0, reify) || is_refused(neg, -m, -1, irts.irt(), 0, reify))
+                        return false;
+                    // The sum without the right-hand side is too large
+                    if (!is_refused(pos_large, 0, m, irts.irt(), 0, reify) ||
+                        !is_refused(neg_large, 0, m, irts.irt(), 0, reify))
+                        return false;
+                }
+            }
+            return is_refused_var(IntArgs({m, m, m}));
+        }
+    };
+    IntLimits int_limits;
+
+    /**
+     * \brief %Test linear constraints over Boolean variables close to the limits
+     *
+     * The result variable must not contain 0 and 1, whereas the constraint
+     * fixture uses the same domain for all variables.
+     */
+    class BoolLimits : public Base {
+    public:
+        /// Create and register test
+        BoolLimits() : Base("Int::Linear::Bool::Limits") {}
+        /// Perform test
+        bool
+        run() override {
+            using namespace Gecode;
+            // The sum of the coefficients is 2^31 + 2
+            EmptyFixture scale;
+            BoolVarArgs x(scale, 2, 0, 1);
+            Gecode::IntVar y(scale, 10, 20);
+            linear(scale, IntArgs({1073741825, 1073741825}), x, IRT_LQ, y);
+            rel(scale, x, IRT_EQ, 1);
+            if (scale.status() != SS_FAILED)
+                return false;
+            // Three unit terms remain, and the sum can reach 2^31
+            EmptyFixture unit;
+            BoolVarArgs z(unit, 3, 0, 1);
+            z << Gecode::BoolVar(unit, 1, 1);
+            Gecode::IntVar u(unit, 2147483600, 2147483646);
+            linear(unit, IntArgs({1, 1, 1, 2147483645}), z, IRT_EQ, u);
+            if ((unit.status() == SS_FAILED) || (u.min() != 2147483645) || (u.max() != 2147483646))
+                return false;
+            rel(unit, z[0], IRT_EQ, 1);
+            return (unit.status() != SS_FAILED) && (u.min() == 2147483646) && z[1].zero() && z[2].zero();
+        }
+    };
+    BoolLimits bool_limits;
+
     /// Help class to create and register tests
     class Create {
     public:
@@ -394,6 +571,15 @@ namespace Test::Int::Linear {
                         (void)new IntVar("15", d1, a5, IRT_EQ, IPL_DOM);
                     }
                 }
+            }
+            {
+                // Sums reach -(2^63 - 8) and 2^63 - 8
+                const int m = Gecode::Int::Limits::max;
+                IntSet d_llong(IntArgs({-m, -5, 0, m}));
+                IntArgs a_llong({m, -(m - 1), 9});
+                for (IntRelTypes irts; irts(); ++irts)
+                    (void)new IntInt(TestTags::standard(), "LongLong", d_llong, a_llong, irts.irt(), -5);
+                (void)new IntInt(TestTags::standard(), "LongLong", d_llong, a_llong, IRT_EQ, -5, IPL_DOM);
             }
             {
                 const int av1[10] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};

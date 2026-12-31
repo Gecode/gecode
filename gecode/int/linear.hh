@@ -1243,14 +1243,19 @@ namespace Gecode::Int::Linear {
         SBAN n;
         /// Integer view on right-hand side
         VX x;
-        /// Integer constant on right-hand side
-        int c;
+        /**
+         * \brief Integer constant on right-hand side
+         *
+         * Moving assigned terms to the right-hand side can exceed the integer
+         * limits, even though the sum with all of its terms does not.
+         */
+        long long int c;
 
     public:
         /// Constructor for creation
-        LinBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c);
+        LinBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c);
         /// Constructor for cloning \a pr
-        LinBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c);
+        LinBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c);
         /// Cost function (defined as low linear)
         PropCost cost(const Space& home, const ModEventDelta& med) const override;
         /// Schedule function
@@ -1275,9 +1280,9 @@ namespace Gecode::Int::Linear {
 
     public:
         /// Constructor for creation
-        EqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c);
+        EqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c);
         /// Constructor for cloning \a pr
-        EqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c);
+        EqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c);
         /// Create copy during cloning
         Actor* copy(Space& home) override;
         /// Perform propagation
@@ -1302,9 +1307,9 @@ namespace Gecode::Int::Linear {
 
     public:
         /// Constructor for creation
-        LqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c);
+        LqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c);
         /// Constructor for cloning \a pr
-        LqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c);
+        LqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c);
         /// Create copy during cloning
         Actor* copy(Space& home) override;
         /// Perform propagation
@@ -1329,9 +1334,9 @@ namespace Gecode::Int::Linear {
 
     public:
         /// Constructor for creation
-        NqBoolScale(Home home, SBAP& p, SBAN& n, VX x, int c);
+        NqBoolScale(Home home, SBAP& p, SBAN& n, VX x, long long int c);
         /// Constructor for cloning \a pr
-        NqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, int c);
+        NqBoolScale(Space& home, Propagator& pr, SBAP& p, SBAN& n, VX x, long long int c);
         /// Create copy during cloning
         Actor* copy(Space& home) override;
         /// Perform propagation
@@ -1366,7 +1371,8 @@ namespace Gecode::Int::Linear {
      * Estimates the boundaries for a linear expression
      * \f$\sum_{i=0}^{n-1}t_i + c\f$. If the boundaries exceed
      * the limits as defined in Limits::Int, these boundaries
-     * are returned.
+     * are returned. Throws OutOfLimits if they cannot be computed with
+     * <tt>long long int</tt> precision.
      *
      * \param t array of linear terms
      * \param n size of array

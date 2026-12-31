@@ -60,10 +60,14 @@ namespace Gecode::Int::Linear {
         case IRT_LQ:
             break;
         case IRT_LT:
+            if (Limits::overflow_sub(d, 1LL))
+                throw OutOfLimits("Int::linear");
             d--;
             irt = IRT_LQ;
             break;
         case IRT_GR:
+            if (Limits::overflow_add(d, 1LL))
+                throw OutOfLimits("Int::linear");
             d++;
             /* fall through */
         case IRT_GQ:
@@ -77,69 +81,47 @@ namespace Gecode::Int::Linear {
         }
     }
 
-    /// Decide the required precision and check for overflow
+    /**
+     * \brief Decide the required precision and check for overflow
+     *
+     * Propagators add up terms in the order in which the views are stored,
+     * and move terms to the right-hand side as views become assigned. Hence,
+     * they can compute the sum of any subset of the terms, a single term
+     * included, for any values in the domains and both with and without
+     * subtracting \a d.
+     *
+     * Returns true only if all these values are within Limits, so that \c int
+     * is sufficient. Throws OutOfLimits if they do not even fit into
+     * <tt>long long int</tt>. In both cases there is room for the additional
+     * one that reified inequalities need for negation.
+     */
     static forceinline bool
     precision(Term<IntView>* t_p, int n_p, Term<IntView>* t_n, int n_n, long long int d) {
+        // Smallest and largest sum of any subset of the terms
         long long int sl = 0;
         long long int su = 0;
 
         for (int i = 0; i < n_p; i++) {
-            long long int axmin = t_p[i].a * static_cast<long long int>(t_p[i].x.min());
-            if (Limits::overflow_add(sl, axmin))
+            long long int axmin = t_p[i].a * std::min(0LL, static_cast<long long int>(t_p[i].x.min()));
+            long long int axmax = t_p[i].a * std::max(0LL, static_cast<long long int>(t_p[i].x.max()));
+            if (Limits::overflow_add(sl, axmin) || Limits::overflow_add(su, axmax))
                 throw OutOfLimits("Int::linear");
-            sl = sl + axmin;
-            long long int axmax = t_p[i].a * static_cast<long long int>(t_p[i].x.max());
-            if (Limits::overflow_add(sl, axmax))
-                throw OutOfLimits("Int::linear");
-            su = su + axmax;
+            sl += axmin;
+            su += axmax;
         }
         for (int i = 0; i < n_n; i++) {
-            long long int axmax = t_n[i].a * static_cast<long long int>(t_n[i].x.max());
-            if (Limits::overflow_sub(sl, axmax))
+            long long int axmin = t_n[i].a * std::min(0LL, static_cast<long long int>(t_n[i].x.min()));
+            long long int axmax = t_n[i].a * std::max(0LL, static_cast<long long int>(t_n[i].x.max()));
+            if (Limits::overflow_sub(sl, axmax) || Limits::overflow_sub(su, axmin))
                 throw OutOfLimits("Int::linear");
-            sl = sl - axmax;
-            long long int axmin = t_n[i].a * static_cast<long long int>(t_n[i].x.min());
-            if (Limits::overflow_sub(su, axmin))
-                throw OutOfLimits("Int::linear");
-            su = su - axmin;
+            sl -= axmax;
+            su -= axmin;
         }
 
-        bool is_ip = (sl >= Limits::min) && (su <= Limits::max);
-
-        if (Limits::overflow_sub(sl, d))
+        if (Limits::overflow_sub(sl, d) || Limits::overflow_sub(sl - d, 1LL) || Limits::overflow_sub(su, d))
             throw OutOfLimits("Int::linear");
-        sl = sl - d;
-        if (Limits::overflow_sub(su, d))
-            throw OutOfLimits("Int::linear");
-        su = su - d;
 
-        is_ip = is_ip && (sl >= Limits::min) && (su <= Limits::max);
-
-        for (int i = 0; i < n_p; i++) {
-            long long int axmin = t_p[i].a * static_cast<long long int>(t_p[i].x.min());
-            if (Limits::overflow_sub(sl, axmin))
-                throw OutOfLimits("Int::linear");
-            if (sl - axmin < Limits::min)
-                is_ip = false;
-            long long int axmax = t_p[i].a * static_cast<long long int>(t_p[i].x.max());
-            if (Limits::overflow_sub(su, axmax))
-                throw OutOfLimits("Int::linear");
-            if (su - axmax > Limits::max)
-                is_ip = false;
-        }
-        for (int i = 0; i < n_n; i++) {
-            long long int axmin = t_n[i].a * static_cast<long long int>(t_n[i].x.min());
-            if (Limits::overflow_add(sl, axmin))
-                throw OutOfLimits("Int::linear");
-            if (sl + axmin < Limits::min)
-                is_ip = false;
-            long long int axmax = t_n[i].a * static_cast<long long int>(t_n[i].x.max());
-            if (Limits::overflow_add(su, axmax))
-                throw OutOfLimits("Int::linear");
-            if (su + axmax > Limits::max)
-                is_ip = false;
-        }
-        return is_ip;
+        return Limits::valid(sl) && Limits::valid(su) && Limits::valid(sl - d) && Limits::valid(su - d);
     }
 
     /**
