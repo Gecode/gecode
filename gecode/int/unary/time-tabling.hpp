@@ -82,16 +82,17 @@ namespace Gecode::Int::Unary {
                             return ES_FAILED;
                         free = false;
                         zltime = time + 1;
-                    } else if (t[e->idx()].optional() && !free) {
-                        GECODE_ME_CHECK(t[e->idx()].excluded(home));
                     }
 
-                if (!free)
+                if (!free) {
                     for (Iter::Values::BitSet<Support::BitSet<Region>> j(tasks); j(); ++j)
                         // Task j cannot run from time to next time - 1
                         if (t[j.val()].mandatory())
                             GECODE_ME_CHECK(
                                 t[j.val()].norun(home, (t[j.val()].pmin() > 0) ? time : zltime, e->time() - 1));
+                        else if (t[j.val()].optional() && (t[j.val()].lst() <= time) && (t[j.val()].ect() > time))
+                            GECODE_ME_CHECK(t[j.val()].excluded(home));
+                }
 
             } while (e->type() != Event::END);
         }
